@@ -682,6 +682,9 @@
   }
 
   let nodes = [], map = new Map(), levels = [], pos = new Map();
+  /* 画布世界范围 = 自动布局外再扩一圈空白边距：节点可拖出布局盒、画布可拖到布局之外，
+     上下左右四个方向都有余量，而不是只能在自动布局那一小块里移动 */
+  let worldX0 = 0, worldY0 = 0, worldW = 0, worldH = 0;
   /* 唯一的拖动约束：不与其它设备卡片重叠。层级由 parent 决定，位置可自由摆放 */
   function spotFree(n, x, y) {
     for (const other of nodes) {
@@ -692,8 +695,8 @@
     return true;
   }
   const clampPos = (x, y) => ({
-    x: Math.max(NODE_W / 2 + 8, Math.min(baseW - NODE_W / 2 - 8, x)),
-    y: Math.max(NODE_H / 2 + 8, Math.min(baseH - NODE_H / 2 - 8, y)),
+    x: Math.max(worldX0 + NODE_W / 2 + 8, Math.min(worldX0 + worldW - NODE_W / 2 - 8, x)),
+    y: Math.max(worldY0 + NODE_H / 2 + 8, Math.min(worldY0 + worldH - NODE_H / 2 - 8, y)),
   });
   function buildLayout() {
     nodes = allNodes();
@@ -742,6 +745,8 @@
     const designDepth = direction === 'tb' ? Math.max(minDepth, crossSize / 1.4) : Math.max(minDepth, crossSize * 1.4);
     baseW = direction === 'tb' ? crossSize : designDepth;
     baseH = direction === 'tb' ? designDepth : crossSize;
+    const mx = Math.max(260, Math.round(baseW * 0.6)), my = Math.max(220, Math.round(baseH * 0.6));
+    worldX0 = -mx; worldY0 = -my; worldW = baseW + mx * 2; worldH = baseH + my * 2;
     stage.classList.toggle('narrow', narrow);
     const swipeHint = $('topoSwipeHint');
     if (swipeHint) swipeHint.hidden = !narrow;
@@ -785,9 +790,26 @@
   }
 
   function fitView() { zoom = 1; panX = 0; panY = 0; }
+  function clampPan() {
+    const vw = baseW / zoom, vh = baseH / zoom;
+    const minX = worldX0, maxX = worldX0 + worldW - vw;
+    const minY = worldY0, maxY = worldY0 + worldH - vh;
+    panX = maxX < minX ? (minX + maxX) / 2 : Math.max(minX, Math.min(maxX, panX));
+    panY = maxY < minY ? (minY + maxY) / 2 : Math.max(minY, Math.min(maxY, panY));
+  }
   function applyView(svg) {
     if (!svg) return;
+    clampPan();
     svg.setAttribute('viewBox', `${panX} ${panY} ${baseW / zoom} ${baseH / zoom}`);
+    /* 点阵背景随画布一起平移，拖拽时四个方向都有可见的位移反馈 */
+    const stage = $('topoStage');
+    if (stage) {
+      const r = svg.getBoundingClientRect();
+      const vw = baseW / zoom, vh = baseH / zoom;
+      const sc = Math.min(r.width / vw, r.height / vh) || 1;
+      const ox = (r.width - vw * sc) / 2, oy = (r.height - vh * sc) / 2;
+      stage.style.backgroundPosition = `${(ox - panX * sc).toFixed(1)}px ${(oy - panY * sc).toFixed(1)}px`;
+    }
     const label = $('topoZoomLabel'); if (label) label.textContent = Math.round(zoom * 100) + '%';
   }
   function zoomAt(factor, cx, cy) {
@@ -913,7 +935,7 @@
       /* 涌动速度取决于本条链路的下级设备下行速率；上级设备后加也不影响 */
       const dur = flowDuration(n.id);
       const d = curve(from, to);
-      /* 物理链路=蓝色实线、无线链路=紫色虚线、代理隧道=棕黄虚线（与图例 / 编辑选项一致） */
+      /* 物理链路=蓝色实线、无线链路=紫色虚线、代理隧道=品红虚线（与图例 / 编辑选项一致） */
       const lt = linkTypeOf(n, parent);
       const linkCls = lt === 'tunnel' ? 'lnk-tunnel' : lt === 'wireless' ? 'lnk-wireless' : 'lnk-physical';
       links.push(`<path class="topo-link ${linkCls}${dur ? ' flowing' : ''}" data-from="${esc(parent.id)}" data-to="${esc(n.id)}" style="--flow-dur:${dur || 2}s" d="${d}"/>`);
@@ -1238,8 +1260,8 @@
     draw();
     if (zoom < 1) zoom = 1;
     const vw = baseW / zoom, vh = baseH / zoom;
-    panX = Math.max(0, Math.min(baseW - vw, p.x - vw / 2));
-    panY = Math.max(0, Math.min(baseH - vh, p.y - vh / 2));
+    panX = p.x - vw / 2;
+    panY = p.y - vh / 2;
     applyView($('topoStage') && $('topoStage').querySelector('svg'));
   }
 
@@ -1261,13 +1283,20 @@
       const step = Math.max(-1.5, Math.min(1.5, e.deltaY / 100));
       zoomAt(Math.pow(1.045, -step), pt.x, pt.y);
     }, { passive: false });
-    svg.addEventListener('mousedown', (e) => {
-      if (e.target.closest('.topo-node')) return;
-      panDrag = { x: e.clientX, y: e.clientY, px: panX, py: panY, rect: svg.getBoundingClientRect() };
-      svg.classList.add('panning');
-    });
-    document.addEventListener('mousemove', onPanMove);
-    document.addEventListener('mouseup', onPanUp);
+    /* 平移在整个画布区域（含节点之外的所有空白）都可起手；stage 元素跨重绘存活，只绑一次 */
+    const stage = $('topoStage');
+    if (stage && !stage.dataset.panBound) {
+      stage.dataset.panBound = '1';
+      stage.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest('.topo-node')) return;
+        const s = stage.querySelector('svg'); if (!s) return;
+        panDrag = { x: e.clientX, y: e.clientY, px: panX, py: panY, rect: s.getBoundingClientRect() };
+        s.classList.add('panning');
+      });
+      document.addEventListener('mousemove', onPanMove);
+      document.addEventListener('mouseup', onPanUp);
+    }
     svg.querySelectorAll('.topo-node').forEach((g) => {
       const n = map.get(g.dataset.id); if (!n) return;
       g.addEventListener('click', (ev) => {
@@ -1633,7 +1662,7 @@
           ${field(L('链路类型', 'Link type'), `<select id="tnLinkType">
             <option value="physical"${linkTypeOf(node) === 'physical' ? ' selected' : ''}>${esc(L('物理链路（实线）', 'Physical (solid)'))}</option>
             <option value="wireless"${linkTypeOf(node) === 'wireless' ? ' selected' : ''}>${esc(L('无线链路（虚线）', 'Wireless (dashed)'))}</option>
-            <option value="tunnel"${linkTypeOf(node) === 'tunnel' ? ' selected' : ''}>${esc(L('代理隧道（棕黄虚线）', 'Proxy tunnel (amber dashed)'))}</option>
+            <option value="tunnel"${linkTypeOf(node) === 'tunnel' ? ' selected' : ''}>${esc(L('代理隧道（品红虚线）', 'Proxy tunnel (magenta dashed)'))}</option>
           </select>`, L('决定与上级设备之间连线的样式与颜色', 'Sets the style and color of the line to the parent'))}
           ${field(L('统计分类', 'Category'), `<select id="tnCategory">
             ${['client', 'ap', 'node'].map((c) => `<option value="${c}"${categoryOf(node) === c ? ' selected' : ''}>${esc(categoryLabel(c))}</option>`).join('')}

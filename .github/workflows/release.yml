@@ -152,6 +152,12 @@ jobs:
 
           **Windows**：运行 `.msi` 或 `.exe`，可创建开始菜单/桌面快捷方式并卸载。数据与配置在
           `%LOCALAPPDATA%\ROS Center\`。未签名程序如出现 SmartScreen，点「更多信息 → 仍要运行」。
+          Windows 版不会弹出常驻 CMD 黑框；退出时会自动结束整棵本地服务进程树。
+
+          **启动失败排查**：若窗口显示「ROS Center 启动失败」，请查看
+          `data/desktop-server.log`（Windows 在 `%LOCALAPPDATA%\ROS Center\data\`，
+          macOS 在 `~/Library/Application Support/ROS Center/data/`）。
+          桌面壳会按 `data/app-runtime.json` 中的真实端口连接，改过 WebUI 端口也可正常使用。
 
           ### 应用内更新
           `ros-center-app-*.zip` 是仅含程序源码的轻量更新包（约 200KB），由

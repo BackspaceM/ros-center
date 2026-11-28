@@ -182,13 +182,33 @@
 .ui-v2 .content.pg-connstats .cs-pager-info { font: 10.5px/1 var(--v2-mono); color: var(--v2-muted); padding: 0 4px; white-space: nowrap; }
 
 /* 用户与权限：头像 / 2FA / 权限矩阵 */
-.ui-v2 .content.dash .u-avatar.has-photo { overflow: hidden; padding: 0; }
-.ui-v2 .content.dash .u-avatar.has-photo img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.ui-v2 .u-avatar i { font-style: normal; }
+.ui-v2 .u-avatar.has-photo { overflow: hidden; padding: 0; }
+.ui-v2 .u-avatar.has-photo i { display: none; }
+.ui-v2 .u-avatar.has-photo img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
 .ui-v2 .content.dash .u-avatar.sm { width: 22px; height: 22px; font-size: 9px; }
-.ui-v2 .av-up-wrap { display: flex; align-items: center; gap: 12px; padding: 10px 0 2px; }
-.ui-v2 .av-up-wrap .u-avatar { width: 42px; height: 42px; font-size: 14px; }
-.ui-v2 .av-up-wrap b { display: block; font-size: 12px; color: var(--v2-ink); }
-.ui-v2 .av-up-wrap small { display: block; font-size: 10px; color: var(--v2-faint); margin-top: 3px; }
+/* 上传头像弹窗：预览 + 拖拽投放区，与设计稿弹窗语言一致 */
+.ui-v2 .av-up { display: flex; flex-direction: column; gap: 14px; }
+.ui-v2 .av-up-head { display: flex; align-items: center; gap: 13px; padding: 12px 14px; border: 1px solid var(--v2-line-soft); border-radius: 10px; background: var(--v2-surface-2); }
+.ui-v2 .av-up-preview .u-avatar { width: 52px; height: 52px; font-size: 17px; display: grid; place-items: center; flex: none; border-radius: 50%; background: var(--v2-accent-soft); color: var(--v2-accent-ink); font-weight: 650; box-shadow: 0 0 0 3px var(--v2-surface), 0 0 0 4px var(--v2-line); }
+.ui-v2 .av-up-id { min-width: 0; }
+.ui-v2 .av-up-id b { display: block; font-size: 13px; font-weight: 650; color: var(--v2-ink); letter-spacing: -.1px; }
+.ui-v2 .av-up-id small { display: block; margin-top: 3px; font-size: 10.5px; line-height: 1.5; color: var(--v2-faint); }
+.ui-v2 .av-up-drop {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  padding: 26px 18px; border: 1.5px dashed var(--v2-line); border-radius: 10px;
+  background: var(--v2-surface-2); color: var(--v2-muted); text-align: center; cursor: pointer;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.ui-v2 .av-up-drop svg { width: 26px; height: 26px; color: var(--v2-accent); }
+.ui-v2 .av-up-drop b { font-size: 12px; font-weight: 600; color: var(--v2-ink-2); }
+.ui-v2 .av-up-drop small { font-size: 10px; color: var(--v2-faint); }
+.ui-v2 .av-up-drop:hover, .ui-v2 .av-up-drop.is-over { border-color: var(--v2-accent); background: var(--v2-accent-soft); }
+.ui-v2 .av-up-drop.is-over b, .ui-v2 .av-up-drop:hover b { color: var(--v2-accent-ink); }
+.ui-v2 .av-up-drop.has-file { border-style: solid; border-color: color-mix(in srgb, var(--v2-green) 45%, var(--v2-line)); }
+.ui-v2 .av-up-file { display: flex; align-items: center; gap: 9px; padding: 8px 11px; border: 1px solid var(--v2-line-soft); border-radius: 8px; background: var(--v2-surface-2); }
+.ui-v2 .av-up-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 600; color: var(--v2-ink); }
+.ui-v2 .av-up-file-size { flex: none; font: 10.5px/1 var(--v2-mono); color: var(--v2-faint); }
 .ui-v2 .twofa-secret { flex-direction: column; align-items: stretch; gap: 7px; }
 .ui-v2 .twofa-secret code { display: block; padding: 8px 10px; border: 1px solid var(--v2-line); border-radius: 7px; background: var(--v2-surface-3); color: var(--v2-ink-2); font-size: 11px; word-break: break-all; }
 .ui-v2 .twofa-secret .ui-btn { align-self: flex-start; }

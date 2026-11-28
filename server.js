@@ -2866,6 +2866,25 @@ function runtimeInfo() {
    镜像源端点与代理仍可自定义，但「检测哪一个源」不再让用户选错。 */
 function derivedSource() { return runtimeInfo().selfUpdate === 'docker' ? 'dockerhub' : 'github'; }
 function runtimeUpdateConfig() { return { ...updateState.config, source: derivedSource() }; }
+/* 落盘的检查结果来自上一次运行：升级后 current / hasUpdate 会过期，
+   读取时按当前运行版本重新判定，避免「已是最新却仍提示有更新」。 */
+function freshUpdateStatus() {
+  const st = updateState.status;
+  if (!st || st.ok === false) return st;
+  const current = runtimeInfo();
+  const latest = st.latest || {};
+  let hasUpdate = !!st.hasUpdate, reason = st.reason;
+  if (st.source === 'dockerhub' && current.digest && latest.digest) {
+    hasUpdate = current.digest !== latest.digest;
+    reason = hasUpdate ? 'new-digest' : 'same-digest';
+  } else {
+    const cmp = updates.compareVersion(latest.version, current.version);
+    if (cmp !== null) { hasUpdate = cmp > 0; reason = hasUpdate ? 'new-version' : 'up-to-date'; }
+  }
+  const prev = st.current || {};
+  if (hasUpdate === !!st.hasUpdate && prev.version === current.version && prev.digest === current.digest) return st;
+  return { ...st, current, hasUpdate, reason };
+}
 function publicUpdateConfig() {
   const cfg = runtimeUpdateConfig();
   return {
@@ -2897,10 +2916,10 @@ async function downloadUpdateAsset(asset, automatic) {
    需要真正重新请求时用 force（前端「强制检查」或定时自动检查）。 */
 const UPDATE_CACHE_MS = 60 * 1000;
 async function performUpdateCheck(trigger, force = false) {
-  if (updateChecking) return updateState.status;
+  if (updateChecking) return freshUpdateStatus();
   const st = updateState.status;
   if (!force && st && st.ok && st.checkedAt && Date.now() - Date.parse(st.checkedAt) < UPDATE_CACHE_MS) {
-    return st;   // 缓存新鲜，直接返回，UI 秒开
+    return freshUpdateStatus();   // 缓存新鲜，直接返回，UI 秒开
   }
   updateChecking = true;
   const current = runtimeInfo();
@@ -3076,6 +3095,8 @@ const server = http.createServer(async (req, res) => {
   /* ---- 登录：无需鉴权 ---- */
   if (p === '/api/health') return json(res, 200, { ok: true, app: 'ros-center', version: runtimeInfo().version, pid: process.pid, port: PORT, ts: Date.now() });
   if (p === '/login' || p === '/login.html') return serveStatic(req, res, '/login.html');
+  /* 登录页自身的品牌资源必须在鉴权之前放行，否则未登录时 logo / favicon 全部 401 */
+  if (p === '/logo.svg' || p === '/favicon.svg' || p === '/favicon.png' || p === '/apple-touch-icon.png') return serveStatic(req, res, p);
   if (p === '/api/auth' && req.method === 'GET') {
     const su = sessionUser(req);
     const authed = !authEnabled() || !!su;
@@ -3103,6 +3124,47 @@ const server = http.createServer(async (req, res) => {
       saveAuthConfig(user, password, true, role);
       console.log(`[auth] user added ${user} role=${role} by=${req.socket.remoteAddress}`);
       return json(res, 200, { ok: true, users: authUsers().map((u) => ({ user: u.user, role: u.role || 'admin' })) });
+    } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+  /* 编辑 WebUI 本机账户：改名 / 改密码；与 RouterOS 用户体系完全独立 */
+  if (p === '/api/webui/users/edit' && req.method === 'POST') {
+    if (needLogin(req)) return json(res, 401, { error: 'Unauthorized', loginRequired: true });
+    if (sessionRole(req) !== 'admin') return json(res, 403, { error: '仅管理员可编辑账户 / Admins only' });
+    if (!authEnabled()) return json(res, 400, { error: '请先设置首个 WebUI 账户 / Set the first account first' });
+    try {
+      const b = await readBody(req);
+      const oldName = String(b.user || '').trim();
+      /* 先取会话名：改名后旧名字立即失效，之后再读就拿不到了 */
+      const sess = sessionUser(req);
+      const hit = authUsers().find((u) => u.user === oldName);
+      if (!hit) throw new Error('账户不存在 / Account not found');
+      if (hit.source === 'env') throw new Error('环境变量账户请在部署环境中修改 / Environment accounts are managed by deployment env');
+      const newName = String(b.newName || oldName).trim();
+      if (!/^[A-Za-z0-9_.\-]{1,32}$/.test(newName)) throw new Error('用户名需为 1-32 位字母/数字/_/./-');
+      if (newName !== oldName && authUsers().some((u) => u.user === newName)) throw new Error('账户已存在 / Account already exists');
+      const password = b.password == null ? '' : String(b.password);
+      if (password && password.length < 6) throw new Error('密码至少 6 位 / password too short (min 6)');
+      const wasFirst = authUsers()[0] === hit;
+      hit.user = newName;
+      if (password) {
+        hit.salt = crypto.randomBytes(16).toString('hex');
+        hit.hash = crypto.scryptSync(password, hit.salt, 32).toString('hex');
+      }
+      const users = authUsers();
+      const twoFactor = authCfg.twoFactor;
+      if (twoFactor && twoFactor.user === oldName) twoFactor.user = newName;
+      const keepDefault = !!(authCfg.defaultPassword && !(password && wasFirst));
+      authCfg = { user: users[0].user, salt: users[0].salt, hash: users[0].hash, source: 'webui', users, twoFactor: twoFactor || null, defaultPassword: keepDefault };
+      /* 头像随改名迁移，避免改名后顶栏回退首字母 */
+      if (newName !== oldName) {
+        const safe = (s) => String(s).replace(/[^a-zA-Z0-9_\-]/g, '');
+        const from = path.join(AVATAR_DIR, safe(oldName) + '.png'), to = path.join(AVATAR_DIR, safe(newName) + '.png');
+        try { if (fs.existsSync(from) && !fs.existsSync(to)) fs.renameSync(from, to); } catch (e) { /* 无头像时忽略 */ }
+      }
+      saveAuthFile();
+      if (sess === oldName) setSessionCookie(res, signSession(newName));
+      console.log(`[auth] user edited ${oldName} -> ${newName} pwd=${password ? 'yes' : 'no'} by=${req.socket.remoteAddress}`);
+      return json(res, 200, { ok: true, user: newName, users: authUsers().map((u) => ({ user: u.user, source: u.source, createdAt: u.createdAt || 0, role: u.role || 'admin' })) });
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
   if (p === '/api/login' && req.method === 'POST') {
@@ -3189,11 +3251,16 @@ const server = http.createServer(async (req, res) => {
   /* WebUI 用户头像：保存到 /data/user/avatar/<user>.png；GET 直接返回图片（带 cookie 鉴权） */
   if (p === '/api/user/avatar' && req.method === 'GET') {
     if (!authorized(req)) return deny(res, req, p);
-    const user = String(sessionUser(req) || (authCfg ? authCfg.user : 'default') || 'default').replace(/[^a-zA-Z0-9_\-]/g, '');
+    const who = url.searchParams.get('user') || sessionUser(req) || (authCfg ? authCfg.user : 'default') || 'default';
+    const user = String(who).replace(/[^a-zA-Z0-9_\-]/g, '');
     const fp = path.join(AVATAR_DIR, user + '.png');
     try {
       const buf = fs.readFileSync(fp);
-      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+      /* 上传时统一落盘 .png，但内容可能是 JPEG/WebP/GIF：按魔数回真实 MIME */
+      const mime = buf.slice(0, 3).toString('hex') === 'ffd8ff' ? 'image/jpeg'
+        : buf.slice(0, 4).toString('ascii') === 'RIFF' ? 'image/webp'
+          : buf.slice(0, 3).toString('ascii') === 'GIF' ? 'image/gif' : 'image/png';
+      res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store' });
       return res.end(buf);
     } catch (e) { res.writeHead(404, { 'Content-Length': 0 }); return res.end(); }
   }
@@ -3201,16 +3268,21 @@ const server = http.createServer(async (req, res) => {
     if (needLogin(req)) return json(res, 401, { error: 'Unauthorized', loginRequired: true });
     if (!authEnabled()) return json(res, 400, { error: '请先设置 WebUI 账户 / Set an account first' });
     try {
-      const b = await readBody(req);
+      /* 2MB 图片 base64 后约 2.7MB：通用 readBody 的 128KB 上限会直接 destroy 连接（前端表现为 Failed to fetch） */
+      const b = await readBodyLimit(req, 3 * 1024 * 1024);
       const data = String(b.data || '');
       const m = data.match(/^data:image\/(png|jpe?g|webp|gif);base64,(.+)$/i);
       if (!m) throw new Error('图片格式不正确 / Invalid image');
       const buf = Buffer.from(m[2], 'base64');
       if (!buf.length || buf.length > 2 * 1024 * 1024) throw new Error('图片过大（上限 2 MB）/ Image too large');
       fs.mkdirSync(AVATAR_DIR, { recursive: true });
-      const user = String(sessionUser(req) || authCfg.user).replace(/[^a-zA-Z0-9_\-]/g, '');
+      const who = String(b.user || sessionUser(req) || authCfg.user).trim();
+      /* 头像只属于 WebUI 账户；RouterOS 用户不再与头像体系联动 */
+      if (!authUsers().some((u) => u.user === who)) throw new Error('仅 WebUI 账户可设置头像 / WebUI accounts only');
+      const user = who.replace(/[^a-zA-Z0-9_\-]/g, '');
+      if (!user) throw new Error('账户名无效 / Invalid account');
       fs.writeFileSync(path.join(AVATAR_DIR, user + '.png'), buf, { mode: 0o600 });
-      return json(res, 200, { ok: true, url: '/api/user/avatar?t=' + Date.now() });
+      return json(res, 200, { ok: true, user, url: '/api/user/avatar?user=' + encodeURIComponent(user) + '&t=' + Date.now() });
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
 
@@ -3617,7 +3689,7 @@ const server = http.createServer(async (req, res) => {
         const target = reqDevice(req, url, body);
         if (!target) throw new Error('没有可用设备');
         if (!Array.isArray(body.nodes)) throw new Error('节点格式错误');
-        const allowed = new Set(['router', 'switch', 'ap', 'nas', 'client', 'other']);
+        const allowed = new Set(['router', 'switch', 'ap', 'nas', 'dns', 'proxy', 'client', 'other']);
         const clean = (n) => {
           const id = String((n && n.id) || '').slice(0, 80);
           const name = String((n && n.name) || '').trim().slice(0, 48);
@@ -4142,7 +4214,7 @@ const server = http.createServer(async (req, res) => {
   /* ---- 检查更新 / 自动更新 ---- */
   if (p === '/api/update/status' && req.method === 'GET') {
     return json(res, 200, {
-      config: publicUpdateConfig(), status: updateState.status, runtime: runtimeInfo(),
+      config: publicUpdateConfig(), status: freshUpdateStatus(), runtime: runtimeInfo(),
       limits: {
         selfReplace: runtimeInfo().selfUpdate !== 'source',
         selfUpdateKind: runtimeInfo().selfUpdate,
@@ -4253,12 +4325,12 @@ function openBrowser(url) {
     const cmd = process.platform === 'darwin' ? ['open', [url]]
       : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
         : ['xdg-open', [url]];
-    cp.spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore' }).unref();
+    cp.spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
   } catch (e) { /* 打不开浏览器不影响服务 */ }
 }
 /* 桌面版端口被占用时自动顺延，避免双击后无声失败 */
 server.on('error', (e) => {
-  if (e.code === 'EADDRINUSE' && DESKTOP && PORT < 10110) {
+  if (e.code === 'EADDRINUSE' && DESKTOP && PORT < 10111) {
     PORT += 1;
     setTimeout(() => server.listen(PORT, HOST), 200);
     return;

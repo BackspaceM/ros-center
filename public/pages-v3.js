@@ -373,13 +373,16 @@
     if (group === 'api') return 'violet';
     return 'teal';
   }
-  /* 用户头像：WebUI 账户上传的头像保存在 /data/user/avatar/<user>.png；
-     RouterOS 账户没有本地头像时回退到首字母色块。 */
+  /* RouterOS 用户头像：固定首字母色块，与 WebUI 账户体系完全独立 */
   function avatarHtml(name, group, small) {
-    const own = name && name === US.auth.user;
     const cls = 'u-avatar ' + avatarTone(name, group) + (small ? ' sm' : '');
-    if (own) return `<span class="${cls} has-photo"><img src="/api/user/avatar?t=${US.loadedAt || Date.now()}" alt=""></span>`;
-    return `<span class="${cls}">${ex(initials(name))}</span>`;
+    return `<span class="${cls}"><i>${ex(initials(name))}</i></span>`;
+  }
+  /* WebUI 账户头像：/data/user/avatar/<user>.png，与右上角登录头像同一份；404 回退首字母 */
+  function webuiAvatarHtml(name, small) {
+    const cls = 'u-avatar ' + (small ? ' sm' : '');
+    const url = '/api/user/avatar?user=' + encodeURIComponent(String(name || '')) + '&t=' + (WEBUI.loadedAt || 0);
+    return `<span class="${cls} has-photo"><img src="${esc(url)}" alt="" onerror="this.parentNode.classList.remove('has-photo');this.remove();"><i>${ex(initials(name))}</i></span>`;
   }
   const ROS_POLICIES = [
     ['read', L('读取', 'Read'), L('读取配置与状态', 'Read configuration and status')],
@@ -402,35 +405,74 @@
     return /\bwrite\b/.test(p) || /\bpolicy\b/.test(p) || /\bfull\b/.test(String((g && g.name) || '').toLowerCase());
   }
   function openAvatarUpload(userName) {
+    const who = String(userName || US.auth.user || '');
+    const isSelf = who === US.auth.user;
     UI.openModal({
       title: L('上传头像', 'Upload avatar'),
-      sub: L('仅保存在本机 WebUI 数据目录 /data/user/avatar', 'Stored locally in /data/user/avatar'),
-      body: `<div class="ui-fields">
-        <div class="av-up-wrap">
-          ${avatarHtml(userName || US.auth.user, 'full', false)}
-          <div><b>${ex(userName || US.auth.user || '—')}</b><small>${esc(L('支持 PNG / JPG / WebP / GIF，最大 2 MB', 'PNG / JPG / WebP / GIF, up to 2 MB'))}</small></div>
+      sub: L('保存在本机 /data/user/avatar，作为该 WebUI 账户的登录头像', 'Stored in /data/user/avatar as the sign-in avatar of this WebUI account'),
+      body: `<div class="av-up">
+        <div class="av-up-head">
+          <span class="av-up-preview" id="avPreview">${webuiAvatarHtml(who, false)}</span>
+          <div class="av-up-id"><b>${ex(who || '—')}</b>
+            <small>${esc(isSelf ? L('当前登录账户，上传后右上角头像立即同步', 'Current signed-in account; the top-right avatar updates right after upload') : L('该 WebUI 账户的登录头像，显示在页面右上角', 'Sign-in avatar of this WebUI account, shown at the top right'))}</small></div>
         </div>
-        <label class="ui-field full"><span>${esc(L('选择图片文件', 'Choose image'))}</span><input type="file" data-f="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+        <label class="av-up-drop" id="avDrop" for="avFile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+          <b>${esc(L('点击选择，或拖拽图片到此处', 'Click to choose, or drop an image here'))}</b>
+          <small>${esc(L('PNG / JPG / WebP / GIF · 最大 2 MB · 建议正方形', 'PNG / JPG / WebP / GIF · up to 2 MB · square recommended'))}</small>
+          <input id="avFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+        </label>
+        <div class="av-up-file" id="avFileInfo" hidden>
+          <span class="av-up-file-name" id="avFileName"></span>
+          <span class="av-up-file-size" id="avFileSize"></span>
+          <button class="btn btn-sm" type="button" id="avFileClear">${esc(L('移除', 'Remove'))}</button>
+        </div>
       </div>`,
-      foot: `<button class="ui-btn" type="button" data-cancel>${esc(L('取消', 'Cancel'))}</button><button class="ui-btn primary" type="button" data-save>${esc(L('上传并应用', 'Upload & apply'))}</button>`,
+      foot: `<button class="ui-btn" type="button" data-cancel>${esc(L('取消', 'Cancel'))}</button><button class="ui-btn primary" type="button" data-save disabled>${esc(L('上传并应用', 'Upload & apply'))}</button>`,
       onMount(m) {
-        const file = m.querySelector('[data-f="file"]');
-        m.querySelector('[data-cancel]').onclick = () => UI.closeModal();
-        m.querySelector('[data-save]').onclick = () => {
-          const f = file && file.files && file.files[0];
-          if (!f) { toast(L('请先选择图片', 'Choose an image first'), 'err'); return; }
+        const file = m.querySelector('#avFile');
+        const drop = m.querySelector('#avDrop');
+        const info = m.querySelector('#avFileInfo');
+        const save = m.querySelector('[data-save]');
+        let pending = '';
+        const fmtSize = (n) => n > 1024 * 1024 ? (n / 1024 / 1024).toFixed(2) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+        const reset = () => {
+          pending = ''; file.value = '';
+          info.hidden = true; save.disabled = true;
+          drop.classList.remove('is-over', 'has-file');
+          m.querySelector('#avPreview').innerHTML = webuiAvatarHtml(who, false);
+        };
+        const accept = (f) => {
+          if (!f) return;
+          if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type)) { toast(L('仅支持 PNG / JPG / WebP / GIF', 'PNG / JPG / WebP / GIF only'), 'err'); return; }
           if (f.size > 2 * 1024 * 1024) { toast(L('图片不能超过 2 MB', 'Image must be under 2 MB'), 'err'); return; }
           const rd = new FileReader();
-          rd.onload = async () => {
-            try {
-              await api('/api/user/avatar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: String(rd.result) }) });
-              UI.closeModal();
-              window.dispatchEvent(new Event('ros-avatar-updated'));
-              toast(L('头像已更新', 'Avatar updated'), 'ok');
-              US.loadedAt = Date.now(); paintUsersPanel();
-            } catch (e) { toast((e && e.message) || L('上传失败', 'Upload failed'), 'err'); }
+          rd.onload = () => {
+            pending = String(rd.result);
+            m.querySelector('#avPreview').innerHTML = `<span class="u-avatar has-photo"><img src="${pending}" alt=""><i></i></span>`;
+            m.querySelector('#avFileName').textContent = f.name;
+            m.querySelector('#avFileSize').textContent = fmtSize(f.size);
+            info.hidden = false; save.disabled = false;
+            drop.classList.add('has-file');
           };
           rd.readAsDataURL(f);
+        };
+        file.onchange = () => accept(file.files && file.files[0]);
+        ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
+        ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('is-over'); }));
+        drop.addEventListener('drop', (e) => accept(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]));
+        m.querySelector('#avFileClear').onclick = (e) => { e.preventDefault(); reset(); };
+        m.querySelector('[data-cancel]').onclick = () => UI.closeModal();
+        save.onclick = async () => {
+          if (!pending) { toast(L('请先选择图片', 'Choose an image first'), 'err'); return; }
+          save.disabled = true;
+          try {
+            await api('/api/user/avatar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: pending, user: who }) });
+            UI.closeModal();
+            window.dispatchEvent(new Event('ros-avatar-updated'));
+            toast(L('头像已更新', 'Avatar updated'), 'ok');
+            WEBUI.loadedAt = 0; loadWebuiData(true);
+          } catch (e) { save.disabled = false; toast((e && e.message) || L('上传失败', 'Upload failed'), 'err'); }
         };
       }
     });
@@ -1606,8 +1648,6 @@
     if (!u) return;
     UI.openMenu(anchor, [
       { label: L('编辑用户', 'Edit user'), icon: 'i-lock', action: () => openUserForm(id) },
-      { label: L('创建 WebUI 账户', 'Create WebUI account'), icon: 'i-users', action: () => openWebuiAccountForUser(u) },
-      { label: L('上传头像', 'Upload avatar'), icon: 'i-upload', action: () => openAvatarUpload(u.name) },
       { label: L('复制用户名', 'Copy user name'), icon: 'i-users', action: () => copyText(u.name) },
       u.disabled === 'true'
         ? { label: L('启用账户', 'Enable account'), icon: 'i-play', action: () => userAction(u, 'enable') }
@@ -1615,41 +1655,6 @@
       { sep: true },
       { label: L('删除用户', 'Delete user'), icon: 'i-alert', danger: true, action: () => userAction(u, 'remove') }
     ]);
-  }
-  /* RouterOS 用户组 → WebUI 角色：full=管理员，write=可写，其余=只读 */
-  function webuiRoleForGroup(g) {
-    const name = String(g || '').toLowerCase();
-    if (name === 'full') return 'admin';
-    if (name === 'write') return 'write';
-    return 'read';
-  }
-  function openWebuiAccountForUser(u) {
-    const role = webuiRoleForGroup(u.group);
-    const roleLabel = role === 'admin' ? L('管理员', 'Administrator') : role === 'write' ? L('可写', 'Write') : L('只读', 'Read-only');
-    UI.openModal({
-      title: L('创建 WebUI 账户', 'Create WebUI account'),
-      sub: L('账户名与 RouterOS 用户名一致，权限跟随该用户的角色', 'Same name as the RouterOS user; role follows its group'),
-      body: `<div class="ui-fields">
-        <label class="ui-field"><span>${esc(L('用户名', 'User'))}</span><input value="${ex(u.name || '')}" readonly></label>
-        <label class="ui-field"><span>${esc(L('权限角色', 'Role'))}</span><input value="${ex(roleLabel + ' · ' + (u.group || 'read'))}" readonly></label>
-        <label class="ui-field full"><span>${esc(L('密码（留空即为空密码）', 'Password (blank = empty)'))}</span><input data-f="pass" type="password" autocomplete="new-password" placeholder="${esc(L('留空则密码为空', 'Leave blank for an empty password'))}"></label>
-      </div>
-      <div class="notice blue" style="margin-top:12px">${ic('shield')}<div>${L('创建后即可用该 RouterOS 用户名登录 WebUI；只读账户只能查看，不能编辑。', 'After creation, sign in with this RouterOS user name. Read-only accounts can view but not edit.')}</div></div>`,
-      foot: `<button class="ui-btn" type="button" data-cancel>${esc(L('取消', 'Cancel'))}</button><button class="ui-btn primary" type="button" data-save>${esc(L('创建账户', 'Create account'))}</button>`,
-      onMount(m) {
-        m.querySelector('[data-cancel]').onclick = () => UI.closeModal();
-        m.querySelector('[data-save]').onclick = async () => {
-          const pwd = m.querySelector('[data-f="pass"]').value;
-          try {
-            await api('/api/webui/users', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ user: u.name, password: pwd, blank: pwd === '', role }) });
-            UI.closeModal();
-            toast(L('WebUI 账户已创建', 'WebUI account created'), L('登录名与 RouterOS 账户一致。', 'Sign in with the same user name.'), 'ok');
-            if (state.section === 'usersCenter') { await loadUsersData(true); paintUsersPanel(); }
-          } catch (e) { toast(e.message, 'err'); }
-        };
-      }
-    });
   }
   /* 首次安装默认 admin/admin：提示创建正式管理员账户 */
   window.__rosDefaultPwdPrompt = function () {
@@ -1801,16 +1806,62 @@
   }
   function webuiUsersTable() {
     const rows = (WEBUI.users || []).map((u) => `<tr>
-      <td data-label="${esc(L('用户', 'User'))}"><div class="user-cell">${avatarHtml(u.user, 'full')}<span class="cell"><b>${ex(u.user)}</b><small>${esc(u.source === 'env' ? L('环境变量', 'Environment') : L('本机账户', 'Local account'))}</small></span></div></td>
+      <td data-label="${esc(L('用户', 'User'))}"><div class="user-cell">${webuiAvatarHtml(u.user)}<span class="cell"><b>${ex(u.user)}</b><small>${esc(u.source === 'env' ? L('环境变量', 'Environment') : L('本机账户', 'Local account'))}</small></span></div></td>
       <td data-label="${esc(L('来源', 'Source'))}"><span class="chain">${esc(u.source === 'env' ? 'ENV' : 'auth.json')}</span></td>
       <td data-label="2FA">${(US.twofa || {}).enabled ? '<span class="badge allow">' + esc(L('已启用', 'Enabled')) + '</span>' : '<span class="badge neutral">' + esc(L('未启用', 'Off')) + '</span>'}</td>
       <td data-label="${esc(L('创建时间', 'Created'))}"><span class="num">${esc(u.createdAt ? fmtTs(u.createdAt) : '—')}</span></td>
-      <td data-label="${esc(L('操作', 'Actions'))}"><span class="badge neutral">${esc(L('不可编辑', 'Read-only'))}</span></td>
+      <td class="row-actions-cell" data-label="${esc(L('操作', 'Actions'))}"><button class="row-more" type="button" data-act="webui-user-more" data-id="${ex(u.user)}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td>
     </tr>`).join('');
-    return `<div class="table-scroll"><table class="dt"><colgroup><col style="width:30%"><col style="width:18%"><col style="width:14%"><col style="width:20%"><col style="width:18%"></colgroup>
+    return `<div class="table-scroll"><table class="dt"><colgroup><col style="width:32%"><col style="width:16%"><col style="width:12%"><col style="width:28%"><col style="width:12%"></colgroup>
       <thead><tr><th>${esc(L('用户', 'User'))}</th><th>${esc(L('来源', 'Source'))}</th><th>2FA</th><th>${esc(L('创建时间', 'Created'))}</th><th>${esc(L('操作', 'Actions'))}</th></tr></thead>
       <tbody>${rows || `<tr><td colspan="5">${emptyBox(L('暂无 WebUI 账户', 'No WebUI account'), L('当前为免登录模式', 'Authentication is off'))}</td></tr>`}</tbody></table></div>
-      <div class="table-foot"><span>${(WEBUI.users || []).length} ${L('个账户 · 单一管理员，RouterOS 账户请在系统管理中创建', 'accounts · single admin; manage RouterOS users under System')}</span><span class="mono">/data/auth.json</span></div>`;
+      <div class="table-foot"><span>${(WEBUI.users || []).length} ${L('个账户 · 与 RouterOS 用户相互独立', 'accounts · independent from RouterOS users')}</span><span class="mono">/data/auth.json</span></div>`;
+  }
+  function webuiUserMenu(name, anchor) {
+    const u = (WEBUI.users || []).find((x) => x.user === name);
+    if (!u) return;
+    UI.openMenu(anchor, [
+      { label: L('编辑', 'Edit'), sub: L('修改用户名、密码', 'Change user name or password'), icon: 'i-lock',
+        disabled: u.source === 'env', action: () => openWebuiUserEdit(u) },
+      { label: L('上传头像', 'Upload avatar'), sub: L('页面右上角的登录头像', 'The sign-in avatar at the top right'), icon: 'i-upload', action: () => openAvatarUpload(u.user) },
+      { sep: true },
+      { label: L('复制用户名', 'Copy user name'), icon: 'i-users', action: () => copyText(u.user) }
+    ]);
+  }
+  function openWebuiUserEdit(u) {
+    const isSelf = u.user === (US.auth || {}).user;
+    UI.openModal({
+      title: L('编辑 WebUI 账户', 'Edit WebUI account'),
+      sub: L('仅作用于本机登录账户，与 RouterOS 用户无关', 'Local sign-in account only; unrelated to RouterOS users'),
+      body: `<div class="ui-fields">
+        <label class="ui-field full"><span>${esc(L('用户名', 'User name'))}<em>*</em></span><input data-f="user" value="${ex(u.user)}" autocomplete="off" maxlength="32"></label>
+        <label class="ui-field"><span>${esc(L('新密码', 'New password'))}</span><input data-f="pass" type="password" autocomplete="new-password" placeholder="${esc(L('留空则不修改', 'Leave blank to keep'))}"></label>
+        <label class="ui-field"><span>${esc(L('确认新密码', 'Confirm password'))}</span><input data-f="pass2" type="password" autocomplete="new-password" placeholder="${esc(L('再次输入新密码', 'Repeat the new password'))}"></label>
+      </div>
+      <div class="notice blue" style="margin-top:12px">${ic('shield')}<div>${esc(isSelf ? L('修改的是当前登录账户：改名后会话自动延续，无需重新登录。', 'This is the signed-in account: the session follows the rename, no re-login needed.') : L('密码留空表示只改用户名；该账户下次登录使用新凭据。', 'A blank password keeps the current one; the account signs in with the new credentials next time.'))}</div></div>`,
+      foot: `<button class="ui-btn" type="button" data-cancel>${esc(L('取消', 'Cancel'))}</button><button class="ui-btn primary" type="button" data-save>${esc(L('保存', 'Save'))}</button>`,
+      onMount(m) {
+        m.querySelector('[data-cancel]').onclick = () => UI.closeModal();
+        m.querySelector('[data-save]').onclick = async () => {
+          const newName = m.querySelector('[data-f="user"]').value.trim();
+          const p1 = m.querySelector('[data-f="pass"]').value;
+          const p2 = m.querySelector('[data-f="pass2"]').value;
+          if (!/^[A-Za-z0-9_.\-]{1,32}$/.test(newName)) { toast(L('用户名需为 1-32 位字母/数字/_/./-', 'User name: 1-32 chars of letters/digits/_/./-'), 'err'); return; }
+          if (p1 && p1.length < 6) { toast(L('密码至少 6 位', 'Password must be at least 6 characters'), 'err'); return; }
+          if (p1 !== p2) { toast(L('两次密码不一致', 'Passwords do not match'), 'err'); return; }
+          if (newName === u.user && !p1) { toast(L('没有需要保存的修改', 'Nothing to save'), 'err'); return; }
+          const btn = m.querySelector('[data-save]'); btn.disabled = true;
+          try {
+            const r = await api('/api/webui/users/edit', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ user: u.user, newName, password: p1 || undefined }) });
+            UI.closeModal();
+            toast(L('账户已更新', 'Account updated'), 'ok');
+            if (isSelf && r.user) { state.authUser = r.user; window.dispatchEvent(new Event('ros-auth-updated')); }
+            WEBUI.loadedAt = 0; await loadWebuiData(true);
+          } catch (e) { btn.disabled = false; toast((e && e.message) || L('保存失败', 'Save failed'), 'err'); }
+        };
+      }
+    });
   }
   function webuiScore() {
     const auth = US.auth || {};
@@ -1897,7 +1948,7 @@
         <div class="rail-body">
           <div class="kv"><span>${esc(L('配置文件', 'Config files'))}</span><b class="mono">devices · topology · update · auth · settings · data-policy</b></div>
           <div class="kv"><span>${esc(L('用户头像', 'Avatars'))}</span><b class="mono">/data/user/avatar</b></div>
-          <div class="kv"><span>${esc(L('拓扑图标', 'Topology icons'))}</span><b class="mono">/data/topology/icons</b></div>
+          <div class="kv"><span>${esc(L('拓扑图标', 'Topology icons'))}</span><b class="mono">/data/topology-icons</b></div>
           <div class="kv"><span>${esc(L('浏览器偏好', 'Browser preferences'))}</span><b class="mono">localStorage · ros-*</b></div>
           <div class="pg-btn-row">
             <button class="btn primary" type="button" data-act="webui-backup">${ic('download')}${esc(L('下载完整备份', 'Download full backup'))}</button>
@@ -1918,7 +1969,7 @@
           <tr><td><span class="addr">/data/trend/</span></td><td>${esc(L('速率趋势按天分片，按容量/份数/天数策略滚动', 'Per-day trend shards with size, count and retention policy'))}</td></tr>
           <tr><td><span class="addr">/data/data-policy.json</span></td><td>${esc(L('单份容量、最大份数、保留天数策略', 'Chunk size, max files and retention days'))}</td></tr>
           <tr><td><span class="addr">/data/usage.json</span></td><td>${esc(L('接口用量基线', 'Interface usage baseline'))}</td></tr>
-          <tr><td><span class="addr">/data/topology/icons/</span></td><td>${esc(L('拓扑自定义图标', 'Custom topology icons'))}</td></tr>
+          <tr><td><span class="addr">/data/topology-icons/</span></td><td>${esc(L('拓扑自定义图标', 'Custom topology icons'))}</td></tr>
           <tr><td><span class="addr">/data/pre-restore-*/</span></td><td>${esc(L('导入前自动留存的配置文件副本', 'Automatic config copy created before restore'))}</td></tr>
         </tbody></table></div>
     </section>`;
@@ -2465,6 +2516,7 @@
     }
     if (act.startsWith('webui-')) {
       if (act === 'webui-account') openWebuiAccount();
+      else if (act === 'webui-user-more') webuiUserMenu(el.dataset.id, el);
       else if (act === 'webui-port') openWebuiPort();
       else if (act === 'webui-disable') disableAuth();
       else if (act === 'webui-2fa') openTwoFactorModal();

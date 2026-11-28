@@ -210,13 +210,13 @@ body.ui-v2.topology-page .topo-empty {
   padding: 24px; font-size: 12px; color: var(--v2-faint);
 }
 
-/* 链接线：物理链路=蓝色实线，无线链路=紫色虚线，代理隧道=棕黄色虚线；与图例 / 双击编辑的链路类型一致 */
+/* 链接线：物理链路=蓝色实线，无线链路=紫色虚线，代理隧道=品红虚线；与图例 / 双击编辑的链路类型一致 */
 body.ui-v2.topology-page {
-  --topo-tunnel: #ad7b2b; /* 棕黄：代理隧道 */
-  --topo-tunnel-soft: #f7f0e2;
+  --topo-tunnel: #c2267e; /* 品红：代理隧道 / 代理服务器，与终端的琥珀色明确区分 */
+  --topo-tunnel-soft: #fae8f1;
   --topo-physical: #0b63f6; /* 蓝色：物理链路（不随配色主题变化） */
 }
-html[data-scheme="dark"] body.ui-v2.topology-page { --topo-tunnel: #d3a24a; --topo-tunnel-soft: #322815; --topo-physical: #5b9bff; }
+html[data-scheme="dark"] body.ui-v2.topology-page { --topo-tunnel: #ef6db4; --topo-tunnel-soft: #3a1b2e; --topo-physical: #5b9bff; }
 body.ui-v2.topology-page .topo-link {
   fill: none;
   stroke-width: 1.4;
