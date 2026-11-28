@@ -1,8 +1,8 @@
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::Read;
 use std::net::TcpStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
@@ -61,7 +61,25 @@ fn set_close_to_tray(value: bool) { let mut s = load_settings(); s.close_to_tray
 #[tauri::command]
 fn get_server_port(state: State<'_, AppState>) -> u16 { *state.port.lock().unwrap() }
 fn kill_server(state: &State<'_, AppState>) {
-    if let Some(c) = state.child.lock().unwrap().as_mut() { let _ = c.kill(); }
+    let mut guard = state.child.lock().unwrap();
+    if let Some(c) = guard.as_mut() {
+        #[cfg(windows)]
+        {
+            /* Windows 下 Child::kill() 只结束 launcher，node server 会变成孤儿进程继续占端口。
+               taskkill /T 结束整棵进程树；CREATE_NO_WINDOW 保证不会闪出 CMD 黑框。 */
+            use std::os::windows::process::CommandExt;
+            const NO_WINDOW: u32 = 0x0800_0000;
+            let pid = c.id().to_string();
+            let _ = Command::new("taskkill")
+                .args(["/PID", &pid, "/T", "/F"])
+                .creation_flags(NO_WINDOW)
+                .output();
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = c.kill();
+        }
+    }
 }
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
@@ -120,29 +138,76 @@ fn copy_dir(src: &PathBuf, dst: &PathBuf) -> Result<(), String> {
     Ok(())
 }
 
-fn probe_port(port: u16) -> bool {
-    TcpStream::connect(("127.0.0.1", port)).is_ok()
+/* 真正确认端口后面是 ROS Center：旧的「只看 TCP 可连 + 首行含 200」会误连其它本地服务。 */
+fn health_ok(port: u16) -> bool {
+    use std::io::Write;
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(600)) else { return false; };
+    let _ = s.set_read_timeout(Some(Duration::from_millis(1200)));
+    let _ = s.set_write_timeout(Some(Duration::from_millis(1200)));
+    let req = format!("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", port);
+    if s.write_all(req.as_bytes()).is_err() { return false; }
+    /* 服务端可能保持 keep-alive：读到目标字段就返回，不等 EOF（否则会白等一个读超时）。 */
+    let mut bytes = Vec::new();
+    let mut buf = [0u8; 1024];
+    loop {
+        match s.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                bytes.extend_from_slice(&buf[..n]);
+                if String::from_utf8_lossy(&bytes).contains("\"app\":\"ros-center\"") { break; }
+            }
+            Err(_) => break,
+        }
+    }
+    let resp = String::from_utf8_lossy(&bytes);
+    (resp.starts_with("HTTP/1.1 200") || resp.starts_with("HTTP/1.0 200"))
+        && resp.contains("\"app\":\"ros-center\"")
 }
 
-fn wait_for_server(deadline: Duration) -> Option<u16> {
+/* 服务端把真实监听端口写进 data/app-runtime.json；用户改过端口或端口顺延时必须以此为准。 */
+fn runtime_port(base: &Path) -> Option<u16> {
+    let raw = fs::read_to_string(base.join("data").join("app-runtime.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    if v.get("app").and_then(|x| x.as_str()) != Some("ros-center") { return None; }
+    let p = v.get("port")?.as_u64()?;
+    if p > 0 && p <= u16::MAX as u64 { Some(p as u16) } else { None }
+}
+
+/* 子进程输出写入数据目录，启动失败时用户/我们可以直接看日志。 */
+fn server_log(base: &Path) -> Option<fs::File> {
+    let dir = base.join("data");
+    fs::create_dir_all(&dir).ok()?;
+    fs::OpenOptions::new().create(true).append(true).open(dir.join("desktop-server.log")).ok()
+}
+
+fn wait_for_server(deadline: Duration, preferred: Option<u16>) -> Option<u16> {
     let t0 = Instant::now();
+    let mut ports: Vec<u16> = preferred.into_iter().collect();
+    ports.extend(10086..10111u16);
     while t0.elapsed() < deadline {
-        for p in 10086..10096u16 {
-            if probe_port(p) {
-                /* 用 /api/health 确认是 ROS Center，避免误连别的服务 */
-                if let Ok(mut s) = TcpStream::connect(("127.0.0.1", p)) {
-                    use std::io::Write;
-                    let _ = s.write_all(b"GET /api/health HTTP/1.0\r\nHost: localhost\r\n\r\n");
-                    let mut r = BufReader::new(s);
-                    let mut line = String::new();
-                    let _ = r.read_line(&mut line);
-                    if line.contains("200") { return Some(p); }
-                }
-            }
+        for p in &ports {
+            if health_ok(*p) { return Some(*p); }
         }
-        thread::sleep(Duration::from_millis(300));
+        thread::sleep(Duration::from_millis(250));
     }
     None
+}
+
+fn show_startup_error(win: &tauri::WebviewWindow, port: u16) {
+    let text = format!(
+        "本地服务在 10086–10110 端口上没有响应（最后尝试 {}）。\n\
+         请查看日志：Windows %LOCALAPPDATA%\\ROS Center\\data\\desktop-server.log；\
+         macOS ~/Library/Application Support/ROS Center/data/desktop-server.log。\n\
+         若曾手动改过 WebUI 端口，请确认 data/app-runtime.json 中的 port 与实际一致。",
+        port
+    );
+    let escaped = text.replace('\\', "\\\\").replace('\'', "\\'").replace('\n', "\\n");
+    let js = format!(
+        "document.body.style.cssText='background:#0b1220;color:#e6e6e6;font:14px/1.8 system-ui;padding:36px';document.body.innerHTML='<h2>ROS Center 启动失败</h2><pre>{}</pre>';",
+        escaped
+    );
+    let _ = win.eval(&js);
 }
 
 fn spawn_server(app: &tauri::AppHandle, state: &State<'_, AppState>) -> Result<(), String> {
@@ -164,9 +229,13 @@ fn spawn_server(app: &tauri::AppHandle, state: &State<'_, AppState>) -> Result<(
         .env("ROS_DESKTOP", "1")
         .env("HOST", "127.0.0.1")
         .env("ROS_NO_BROWSER", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdin(Stdio::null());
+    if let Some(log) = server_log(&data) {
+        if let Ok(out) = log.try_clone() { cmd.stdout(Stdio::from(out)); }
+        cmd.stderr(Stdio::from(log));
+    } else {
+        cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -223,15 +292,31 @@ pub fn run() {
             ensure_webview2();
             let handle = app.handle().clone();
             let state: State<'_, AppState> = app.state();
-            if let Err(e) = spawn_server(&handle, &state) {
-                eprintln!("[ros-center] 启动服务失败: {}", e);
+            let base = data_dir(&handle);
+            /* 单实例：运行态文件里若已有健康的 ROS Center，直接复用，不再拉起第二个服务。
+               同时也解决用户改过 WebUI 端口后桌面壳只扫默认端口导致「连不上」的问题。 */
+            let running = runtime_port(&base).filter(|p| health_ok(*p));
+            if running.is_none() {
+                if let Err(e) = spawn_server(&handle, &state) {
+                    eprintln!("[ros-center] 启动服务失败: {}", e);
+                }
             }
-            let port = wait_for_server(Duration::from_secs(30)).unwrap_or(10086);
+            let port = running
+                .or_else(|| wait_for_server(Duration::from_secs(30), runtime_port(&base)))
+                .unwrap_or(10086);
             *state.port.lock().unwrap() = port;
 
             let win = app.get_webview_window("main").unwrap();
-            let url = format!("http://127.0.0.1:{}", port);
-            let _ = win.navigate(url.parse::<tauri::Url>().unwrap());
+            if health_ok(port) {
+                let url = format!("http://127.0.0.1:{}", port);
+                match url.parse::<tauri::Url>() {
+                    Ok(u) => { let _ = win.navigate(u); }
+                    Err(e) => eprintln!("[ros-center] 无效地址 {}: {}", url, e),
+                }
+            } else {
+                /* 不跳到必然失败的 URL：留在内置占位页，直接写明诊断信息。 */
+                show_startup_error(&win, port);
+            }
 
             /* 关闭策略：默认最小化到托盘（每次读取设置，WebUI 改后立即生效） */
             let w = win.clone();

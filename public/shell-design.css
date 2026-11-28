@@ -323,14 +323,25 @@ body.design-shell .hub-tabs .hub-tabs-hint { display: none; }
   body.design-shell .hub-tabs { padding: 6px 14px 0; }
 }
 /* ---------------- 表单 select 箭头 ----------------
-   基础 select 箭头在某些覆盖顺序下会平铺整格；此处以更高优先级固定为右侧单箭头。 */
-body.design-shell .ui-field select {
+   基础 select 箭头在某些覆盖顺序下会平铺整格；此处以更高优先级固定为右侧单箭头。
+   弹窗（.modal / .ui-modal）里的 select 会被 pages-v2 的 background 简写重置 repeat/position，
+   导致箭头平铺满整格，故一并覆盖。 */
+body.design-shell .ui-field select,
+body.ui-v2 .modal select:not([hidden]),
+body.ui-v2 .ui-modal select:not([hidden]) {
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%238a919c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>");
   background-repeat: no-repeat;
   background-position: right 9px center;
   background-size: 11px 11px;
   padding-right: 26px;
 }
+html[data-scheme="dark"] body.design-shell .ui-field select,
+html[data-scheme="dark"] body.ui-v2 .modal select:not([hidden]),
+html[data-scheme="dark"] body.ui-v2 .ui-modal select:not([hidden]) {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%239aa1ab' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>");
+}
+/* 拓扑编辑器 select 与同排 input 等高 */
+body.ui-v2 .ui-modal .te-field select { height: 34px; }
 /* ---------------- 移动端侧栏抽屉（设计稿 body.nav-open 同款） ----------------
    点击顶栏汉堡 → 侧栏从左侧滑出 + 半透明遮罩；点遮罩 / 菜单项 / Esc 关闭。 */
 @media (max-width: 1180px) {

@@ -32,6 +32,10 @@
 .ui-v2 .content.pg-dhcp .dt .cell b,
 .ui-v2 .content.pg-dhcp .dt .cell small { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-v2 .content.pg-dhcp .dt .cell small { font-size: 9.5px; color: var(--v2-faint); }
+/* 主机名前复用拓扑设备图标（MAC + IP 双匹配） */
+.ui-v2 .content.pg-dhcp .dt .dh-host { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ui-v2 .content.pg-dhcp .dt .dh-host-ico { width: 20px; height: 20px; flex: none; border-radius: 6px; object-fit: cover; background: var(--v2-surface-3); border: 1px solid var(--v2-line-soft); }
+.ui-v2 .content.pg-dhcp .dt .dh-host-txt { min-width: 0; }
 .ui-v2 .content.pg-dhcp .dt .dh-mac { font-size: 10px; color: var(--v2-faint); white-space: nowrap; }
 .ui-v2 .content.pg-dhcp .dt .dh-mono { font-size: 10.5px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .ui-v2 .content.pg-dhcp .dt .dh-cell { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--v2-muted); }

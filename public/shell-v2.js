@@ -328,6 +328,15 @@
     }).catch(() => { /* 头像不存在时保留首字母 */ });
   }
   window.addEventListener('ros-avatar-updated', () => loadAvatar());
+  /* 账户改名后同步顶栏与账户菜单使用的登录名 */
+  window.addEventListener('ros-auth-updated', () => {
+    api('/api/auth').then((a) => {
+      if (!a) return;
+      state.authEnabled = !!a.enabled;
+      state.authUser = a.user || '';
+      loadAvatar();
+    }).catch(() => { /* ignore */ });
+  });
 
   function openAvatar() {
     if (!window.UI) return;

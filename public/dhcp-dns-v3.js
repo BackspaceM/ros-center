@@ -191,11 +191,15 @@
     if (!force && R.loadedAt && Date.now() - R.loadedAt < 8000) { safePaint(); return; }
     R.loading = true;
     const all = SECTIONS.concat(['pools']);
-    const results = await Promise.all(all.map((s) => api('/api/config?section=' + encodeURIComponent(s)).then((d) => {
-      const list = (d && d.rows) || [];
-      const err = (d && d.offline && !list.length) ? L('路由器未连接，未读取到真实配置', 'Router offline - no live configuration') : '';
-      return { rows: list, err, ok: true };
-    }).catch((e) => ({ rows: null, err: (e && e.message) || L('加载失败', 'Load failed'), ok: false }))));
+    const [results] = await Promise.all([
+      Promise.all(all.map((s) => api('/api/config?section=' + encodeURIComponent(s)).then((d) => {
+        const list = (d && d.rows) || [];
+        const err = (d && d.offline && !list.length) ? L('路由器未连接，未读取到真实配置', 'Router offline - no live configuration') : '';
+        return { rows: list, err, ok: true };
+      }).catch((e) => ({ rows: null, err: (e && e.message) || L('加载失败', 'Load failed'), ok: false })))),
+      /* 主机名列复用拓扑图标：先建 MAC / IP 索引（config.js 全局helper，60 秒缓存） */
+      loadTopoIcons({ fields: [{ key: 'mac-address' }] }).catch(() => {}),
+    ]);
     all.forEach((s, i) => {
       const res = results[i];
       if (res && res.rows) R.data[s] = res.rows;
@@ -462,12 +466,24 @@
     if (s === 'disabled') return `<span class="status"><span class="dot is-muted"></span>${esc(L('已禁用', 'Disabled'))}</span>`;
     return `<span class="status"><span class="dot is-amber"></span>${ex(v || L('未知', 'Unknown'))}</span>`;
   }
+  /* 租约主机名复用拓扑图标：MAC 与 IP 都对得上才复用，避免串到别的设备 */
+  function leaseTopoNode(r) {
+    const n = topoNodeForMac(r, r['mac-address']);
+    if (!n || !n.icon) return null;
+    const rmac = macKeyOf(r['mac-address']), nmac = macKeyOf(n.mac);
+    const rip = ipKeyOf(r.address), nip = ipKeyOf(n.ip);
+    if (rmac && nmac && rmac !== nmac) return null;
+    if (rip && nip && rip !== nip) return null;
+    return n;
+  }
   function cellHtml(sec, c, r) {
     const v = r[c.k];
     const empty = v == null || v === '' ? '—' : v;
     if (c.render === 'host') {
       const sub = r.comment || r.server || r['mac-address'] || secTitle(sec);
-      return `<div class="cell"><b>${ex(empty === '—' ? (r['.id'] || '—') : empty)}</b><small>${ex(sub)}</small></div>`;
+      const n = sec === 'dhcpLeases' ? leaseTopoNode(r) : null;
+      const icon = n ? `<img class="dh-host-ico" src="${esc(n.icon)}" alt="" title="${esc(n.name)}">` : '';
+      return `<div class="cell dh-host">${icon}<span class="dh-host-txt"><b>${ex(empty === '—' ? (r['.id'] || '—') : empty)}</b><small>${ex(sub)}</small></span></div>`;
     }
     if (c.render === 'addr') return `<span class="addr">${ex(empty)}</span>`;
     if (c.render === 'mac') return `<span class="mono dh-mac">${ex(empty)}</span>`;

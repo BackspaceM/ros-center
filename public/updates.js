@@ -372,7 +372,7 @@
           <div class="rail-body" id="updStatus"><div class="pg-empty">${esc(L('加载中…', 'Loading…'))}</div></div>
           <div class="pg-upd-note" id="updSelfNote"></div>
           <div class="pg-upd-note" id="updSelfProgress"></div>
-          <div class="table-foot"><span id="updFootLeft">—</span><span class="mono">/api/update/status</span></div>
+          <div class="table-foot"><span id="updFootLeft">—</span></div>
         </section>
 
         <div class="span4 rail">
