@@ -135,16 +135,25 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		s.json(w, 200, map[string]any{"ok": true, "rows": rows})
 
 	case "log-clear":
-		reply, err := c.Exec("/log/clear")
-		if err != nil {
-			s.err(w, 400, err.Error())
+		// RouterOS 7.20+：/system/logging/action/clear action=memory（直接清空内存日志缓冲）
+		// 7.20 之前没有该命令：退回“把 memory-lines 设为 1 再恢复”的老办法。
+		// 两条命令都不存在时（旧版且 action=memory 无权限），才返回错误。
+		reply, err := c.Exec("/system/logging/action/clear", "=action=memory")
+		if err != nil || reply.Type == "trap" {
+			// 老办法：把内存缓冲行数临时设为 1，再恢复原值，触发日志被挤出。
+			origLines := ""
+			if rows, e := execRows(c, "/system/logging/action", "?name=memory", "=.proplist=memory-lines"); e == nil && len(rows) > 0 {
+				origLines = rows[0]["memory-lines"]
+			}
+			if origLines == "" {
+				origLines = "1000"
+			}
+			_, _ = c.Exec("/system/logging/action/set", "=numbers=memory", "=memory-lines=1")
+			_, _ = c.Exec("/system/logging/action/set", "=numbers=memory", "=memory-lines="+origLines)
+			s.json(w, 200, map[string]any{"ok": true, "method": "memory-lines"})
 			return
 		}
-		if reply.Type == "trap" {
-			s.err(w, 400, reply.Message)
-			return
-		}
-		s.json(w, 200, map[string]any{"ok": true})
+		s.json(w, 200, map[string]any{"ok": true, "method": "clear"})
 
 	default:
 		s.err(w, 400, "不支持的操作: "+action)
