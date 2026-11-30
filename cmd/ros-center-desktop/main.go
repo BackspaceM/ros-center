@@ -1,8 +1,8 @@
 // ros-center-desktop is the graphical desktop entry point.
 //
 // It runs the exact same HTTP server as the Docker build, then opens the
-// system browser. On Windows it is linked with -H=windowsgui, so there is
-// no console window and no persistent CMD / terminal black box at all.
+// system browser. On Windows it is linked with -H=windowsgui and shows a
+// system-tray icon (right-click -> Open / Quit); there is no console window.
 package main
 
 import (
@@ -21,25 +21,31 @@ import (
 	"github.com/backspacem/ros-center-go/internal/routeros"
 )
 
-func main() {
+var httpServer *http.Server
+
+func appDir() string {
 	exe, err := os.Executable()
 	if err != nil {
 		exe, _ = os.Getwd()
 	}
-	appDir := filepath.Dir(exe)
+	return filepath.Dir(exe)
+}
 
-	// Logs go to a file: in windowsgui mode there is no console to print to.
-	if f, err := os.OpenFile(filepath.Join(appDir, "desktop.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644); err == nil {
+func initLog(dir string) {
+	// In windowsgui mode there is no console to print to.
+	if f, err := os.OpenFile(filepath.Join(dir, "desktop.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644); err == nil {
 		log.SetOutput(io.Writer(f))
-		defer f.Close()
 	}
+}
+
+func startServer(onStarted func(string)) {
+	dir := appDir()
+	initLog(dir)
 
 	dataDir := os.Getenv("DATA_DIR")
 	if dataDir == "" {
-		dataDir = filepath.Join(appDir, "data")
+		dataDir = filepath.Join(dir, "data")
 	}
-	// A .app inside /Applications is read-only: fall back to a writable location
-	// so first-run registration and stats can still be saved.
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		if cache, e := os.UserConfigDir(); e == nil {
 			dataDir = filepath.Join(cache, "ROS Center", "data")
@@ -55,38 +61,38 @@ func main() {
 
 	db, err := authdb.Open(authdb.Config{DataDir: dataDir})
 	if err != nil {
-		log.Fatalf("[authdb] %v", err)
+		log.Printf("[authdb] %v", err)
+		return
 	}
-	defer db.Close()
-
 	pool := routeros.NewPool()
-	defer pool.CloseAll()
-
 	var store *metrics.Store
 	if st, err := metrics.Open(dataDir); err == nil {
 		store = st
-		defer store.Close()
 	}
 
 	srv := api.NewServer(api.Config{
 		DB: db, Pool: pool, Metrics: store, DataDir: dataDir,
-		PublicDir: filepath.Join(appDir, "public"),
+		PublicDir: filepath.Join(dir, "public"),
 		Version:   "v2.0.0",
 	})
-
-	httpServer := &http.Server{
+	httpServer = &http.Server{
 		Addr:              "127.0.0.1:" + port,
 		Handler:           srv,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	go func() {
-		time.Sleep(700 * time.Millisecond)
-		openBrowser("http://127.0.0.1:" + port + "/")
-	}()
-	log.Printf("[desktop] ROS Center running at http://127.0.0.1:%s", port)
+	url := "http://127.0.0.1:" + port + "/"
+	if onStarted != nil {
+		onStarted(url)
+	}
+	log.Printf("[desktop] ROS Center running at %s", url)
 	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Printf("[server] %v", err)
 	}
+	pool.CloseAll()
+	if store != nil {
+		store.Close()
+	}
+	db.Close()
 }
 
 func openBrowser(url string) {

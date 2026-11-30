@@ -37,16 +37,32 @@ jobs:
           go-version: "1.24"
           cache: true
 
+      - name: Resolve dependencies
+        env:
+          GOPROXY: https://goproxy.cn,direct
+        run: go mod tidy
+
+      - name: Inject Windows icon (rsrc)
+        if: matrix.os == 'windows'
+        env:
+          GOPROXY: https://goproxy.cn,direct
+        run: |
+          set -euo pipefail
+          go install github.com/akavel/rsrc@latest
+          "$(go env GOPATH)/bin/rsrc" -ico cmd/ros-center-desktop/icon.ico -o cmd/ros-center-desktop/rsrc.syso
+          ls -lh cmd/ros-center-desktop/rsrc.syso
+
       - name: Build binary
         env:
           GOOS: ${{ matrix.os }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
+          GOPROXY: https://goproxy.cn,direct
         run: |
           set -euo pipefail
           VERSION="$(tr -d '[:space:]' < VERSION)"
           EXT=""; [ "$GOOS" = "windows" ] && EXT=".exe"
-          # -H=windowsgui on Windows: NO console / CMD black box.
+          # -H=windowsgui: no console / CMD window. Tray icon is on Windows only.
           LDFLAGS='-s -w'
           if [ "$GOOS" = "windows" ]; then LDFLAGS='-H=windowsgui -s -w'; fi
           mkdir -p staging
@@ -56,24 +72,28 @@ jobs:
           cp README.md README_EN.md staging/
           printf '%s\n' "$VERSION" > staging/VERSION
 
-      - name: Package (macOS .app bundle for double-click, no terminal)
+      - name: Package (macOS .app bundle with icon, no terminal)
         if: matrix.os == 'darwin'
         run: |
           set -euo pipefail
-          APP="ROS Center.app/Contents/MacOS"
-          mkdir -p "$APP"
+          CONTENTS="ROS Center.app/Contents"
+          APP="$CONTENTS/MacOS"
+          mkdir -p "$APP" "$CONTENTS/Resources"
           mv staging/ros-center-desktop "$APP/ros-center-desktop"
           cp -R staging/public "$APP/public"
           cp staging/catalog.json staging/demo-seed.json staging/VERSION "$APP/"
           mv staging/README.md staging/README_EN.md "$APP/"
-          cat > "ROS Center.app/Contents/Info.plist" <<'PLIST'
+          cp assets/icon.icns "$CONTENTS/Resources/ROS Center.icns"
+          cat > "$CONTENTS/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <plist version="1.0"><dict>
             <key>CFBundleName</key><string>ROS Center</string>
             <key>CFBundleIdentifier</key><string>com.backspacem.ros-center</string>
             <key>CFBundleExecutable</key><string>ros-center-desktop</string>
+            <key>CFBundleIconFile</key><string>ROS Center.icns</string>
             <key>CFBundleVersion</key><string>2.0.0</string>
             <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
           PLIST
           zip -q -r "ros-center-desktop-darwin-${{ matrix.arch }}.zip" "ROS Center.app"
@@ -122,23 +142,24 @@ jobs:
           ## ROS Center v2.0.0 — rewritten in Go
 
           Since **v1.1.44** the project has been rewritten from Node.js to **Go**.
-          Desktop builds are single binaries with **no terminal / CMD window**.
+          Desktop builds are single binaries with application icons, **no terminal / CMD window**,
+          and a **Windows system-tray icon** (right-click to open or quit).
 
           | Platform | File |
           | --- | --- |
-          | macOS Apple Silicon | `ros-center-desktop-darwin-arm64.zip` (contains `ROS Center.app`) |
+          | macOS Apple Silicon | `ros-center-desktop-darwin-arm64.zip` (contains `ROS Center.app` with icon) |
           | macOS Intel | `ros-center-desktop-darwin-amd64.zip` |
-          | Windows x64 | `ros-center-desktop-windows-amd64.zip` (no black CMD window) |
+          | Windows x64 | `ros-center-desktop-windows-amd64.zip` (exe icon + tray icon, no CMD window) |
           | Linux x64 | `ros-center-desktop-linux-amd64.tar.gz` |
           | Linux arm64 | `ros-center-desktop-linux-arm64.tar.gz` |
 
-          **macOS**: unzip, drag `ROS Center.app` to Applications. If Gatekeeper blocks it, run
-          `xattr -dr com.apple.quarantine "/Applications/ROS Center.app"`. Data is stored in
-          `ROS Center.app/Contents/Resources/data` next to the app.
-
           **Windows**: unzip and double-click `ros-center-desktop.exe`. It starts a local
-          service and opens your browser — no console window stays open. Data is stored in
-          the `data` folder next to the executable.
+          service, opens your browser and places an icon in the system tray. Right-click the
+          tray icon to reopen the dashboard or quit. Data lives in the `data` folder next to
+          the executable; logs go to `desktop.log`.
+
+          **macOS**: unzip, drag `ROS Center.app` to Applications. If Gatekeeper blocks it, run
+          `xattr -dr com.apple.quarantine "/Applications/ROS Center.app"`.
 
           **Linux**: extract and run `./ros-center-desktop`.
 
@@ -153,6 +174,7 @@ jobs:
           set -euo pipefail
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --notes-file /tmp/notes.md
           else
             gh release create "$TAG" --title "ROS Center $TAG" --notes-file /tmp/notes.md --target "$GITHUB_SHA" dist/*
           fi
