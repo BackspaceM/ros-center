@@ -678,9 +678,30 @@ func (s *Server) applyDockerUpdate(cfg map[string]any, version string) (map[stri
 	workerName := fmt.Sprintf("ros-center-updater-%d", time.Now().Unix())
 	binds := []string{}
 	if hc, ok := cfgNew["HostConfig"].(map[string]any); ok {
-		if raw, ok := hc["Binds"].([]string); ok {
+		switch raw := hc["Binds"].(type) {
+		case []string:
 			binds = append(binds, raw...)
+		case []any:
+			for _, b := range raw {
+				binds = append(binds, anyStr(b))
+			}
 		}
+	}
+	// 保险：helper 必须能访问 docker.sock 与数据卷，显式补齐，避免继承时遗漏。
+	hasSock, hasData := false, false
+	for _, b := range binds {
+		if strings.HasPrefix(b, dockerSockPath+":") || b == dockerSockPath {
+			hasSock = true
+		}
+		if strings.Contains(b, ":/app/data") {
+			hasData = true
+		}
+	}
+	if !hasSock {
+		binds = append(binds, dockerSockPath+":"+dockerSockPath)
+	}
+	if !hasData && info.DataMount != "" {
+		binds = append(binds, info.DataMount+":/app/data:rw")
 	}
 	workerCfg := map[string]any{
 		"Image":        imageID,
@@ -726,26 +747,32 @@ func (s *Server) writeDockerResult(result map[string]any) {
 
 /* 助手容器内执行：等待响应发出后停旧建新，失败用旧镜像 ID 回滚 */
 func RunUpdateWorker(payloadB64 string) {
+	// 早期失败也要落盘：否则 helper 静默退出，UI 永远卡在 pull 且没有结果可查。
+	fail := func(msg string) {
+		fmt.Fprintln(os.Stderr, msg)
+	}
+
 	raw, err := base64.StdEncoding.DecodeString(payloadB64)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "decode worker payload:", err)
+		fail("decode worker payload: " + err.Error())
 		return
 	}
 	var p workerPayload
 	if json.Unmarshal(raw, &p) != nil {
-		fmt.Fprintln(os.Stderr, "parse worker payload:", err)
+		fail("parse worker payload failed")
 		return
 	}
 	var plan dockerPlan
 	if !readJSONFile(p.PendingFile, &plan) {
-		fmt.Fprintln(os.Stderr, "read pending plan failed:", p.PendingFile)
+		fail("read pending plan failed: " + p.PendingFile)
+		// 尽量把错误写到 pending 同目录，让 UI 能看到失败原因并解除 busy
+		dir := filepath.Dir(p.PendingFile)
+		writeJSONFile(filepath.Join(dir, dockerResult), map[string]any{
+			"ok": false, "mode": "docker", "error": "更新助手读不到计划文件（数据卷未挂载？）",
+			"finishedAt": time.Now().UTC().Format(time.RFC3339),
+		})
+		writeUpdateStateIdle(dir)
 		return
-	}
-	time.Sleep(3500 * time.Millisecond)
-	ctx := context.Background()
-	apiVer := ""
-	if v, err := dockerReq(ctx, "GET", "/version", nil, ""); err == nil && v.JSON != nil {
-		apiVer = anyStr(v.JSON["ApiVersion"])
 	}
 	resultDir := filepath.Dir(p.PendingFile)
 	resultFile := filepath.Join(resultDir, dockerResult)
@@ -754,6 +781,16 @@ func RunUpdateWorker(payloadB64 string) {
 		_ = os.Remove(p.PendingFile)
 		// 重建已结束：无论成败都清除 busy，避免数据卷里的陈旧状态被新容器继承
 		writeUpdateStateIdle(resultDir)
+	}
+
+	time.Sleep(3500 * time.Millisecond)
+	ctx := context.Background()
+	apiVer := ""
+	if v, err := dockerReq(ctx, "GET", "/version", nil, ""); err == nil && v.JSON != nil {
+		apiVer = anyStr(v.JSON["ApiVersion"])
+	} else {
+		writeResult(map[string]any{"ok": false, "mode": "docker", "error": "更新助手无法访问 docker.sock，请确认容器已映射 /var/run/docker.sock", "finishedAt": time.Now().UTC().Format(time.RFC3339)})
+		return
 	}
 	call := func(method, path string, body any) dockerResp {
 		r, _ := dockerReq(ctx, method, path, body, apiVer)
