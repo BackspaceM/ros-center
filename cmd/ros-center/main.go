@@ -76,7 +76,7 @@ func main() {
 		Metrics:   store,
 		DataDir:   dataDir,
 		PublicDir: os.Getenv("PUBLIC_DIR"),
-		Version:   "go-v3.19",
+		Version:   "go-v3.23",
 	})
 
 	httpServer := &http.Server{

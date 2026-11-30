@@ -18,6 +18,8 @@
   let zoom = 1, panX = 0, panY = 0, baseW = 1000, baseH = 600;
   let topoFilter = 'all', topoTab = 'map';
   let selectedId = null, drag = null, panDrag = null, rates = new Map(), ipRates = new Map(), rateTimer = null;
+  /* 连线流动动画的全局时钟：统一推进 --flow-phase，整张 SVG 每秒只重绘约 12 次（原来每条线各自 60fps） */
+  let flowTimer = null, flowPhase = 0, flowActive = false;
   let syncIpAllSwitch = () => {};  // 由 renderTopologyPage 注入，数据变更后同步「全部按 IP 测速」开关
   let leaseRows = [], leaseByMac = new Map(), leaseByIp = new Map();
   let leaseTimer = null, leaseBusy = false, leaseAt = 0, leaseError = '';
@@ -1231,6 +1233,19 @@
 
   function startRates() {
     if (rateTimer) clearInterval(rateTimer);
+    if (!flowTimer) {
+      let last = performance.now();
+      flowTimer = setInterval(() => {
+        const stage = $('topoStage');
+        const svg = stage && stage.querySelector('svg');
+        if (!svg) { last = performance.now(); return; }
+        const now = performance.now();
+        const dt = Math.min(now - last, 400); last = now;
+        if (!flowActive) return;
+        flowPhase = (flowPhase + dt / 3600 * 34) % 34; /* 34px / 3.6s 为最慢档 */
+        svg.style.setProperty('--flow-phase', (-flowPhase).toFixed(1) + 'px');
+      }, 80);
+    }
     const tick = async () => {
       /* 预览面板 / 后台标签里 document.hidden 可能为 true，不能用它做守卫，否则速率永远不刷新 */
       if (!data || !$('topoStage')) return;
@@ -1254,37 +1269,41 @@
   }
   function paintRates() {
     const stage = $('topoStage'); if (!stage) return;
+    /* 只在值变化时写 DOM：600ms 一轮，避免无谓的 SVG 重绘 */
+    const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
+    const setVar = (el, k, v) => { if (el && el.style.getPropertyValue(k) !== v) el.style.setProperty(k, v); };
     stage.querySelectorAll('.topo-node').forEach((g) => {
       const n = map.get(g.dataset.id); if (!n) return;
       const up = g.querySelector('.topo-rate.up'), down = g.querySelector('.topo-rate.down');
       const light = g.querySelector('.topo-light'), idle = g.querySelector('.topo-idle');
       const r = effectiveRate(n.id);
       const has = !!(r.rxBps || r.txBps);
-      if (up) up.textContent = has ? '↑' + fmtRate(r.txBps) : '';
-      if (down) down.textContent = has ? '↓' + fmtRate(r.rxBps) : '';
+      setText(up, has ? '↑' + fmtRate(r.txBps) : '');
+      setText(down, has ? '↓' + fmtRate(r.rxBps) : '');
       /* 空闲标签与速率文字同步切换：有流量隐藏空闲，无流量显示空闲并清空速率，避免空白或残留 */
-      if (idle) idle.style.display = has ? 'none' : '';
-      if (light) light.setAttribute('opacity', String(lightIntensity(r)));
+      if (idle) { const disp = has ? 'none' : ''; if (idle.style.display !== disp) idle.style.display = disp; }
+      if (light) { const v = String(lightIntensity(r)); if (light.getAttribute('opacity') !== v) light.setAttribute('opacity', v); }
     });
     /* 连线流速由下级设备的下行速率决定，与父节点是否新增无关 */
+    let anyFlow = false;
     stage.querySelectorAll('.topo-link[data-to]').forEach((path) => {
       const dur = flowDuration(path.dataset.to);
-      path.classList.toggle('flowing', dur > 0);
-      path.style.setProperty('--flow-dur', (dur || 2) + 's');
+      const on = dur > 0;
+      if (on) anyFlow = true;
+      path.classList.toggle('flowing', on);
       const flow = path.nextElementSibling && path.nextElementSibling.classList.contains('topo-flow') ? path.nextElementSibling : null;
       if (flow) {
-        flow.classList.toggle('flowing', dur > 0);
-        flow.style.setProperty('--flow-dur', (dur || 2) + 's');
+        flow.classList.toggle('flowing', on);
+        if (on) setVar(flow, '--flow-speed', (3.6 / dur).toFixed(2));
       }
     });
+    flowActive = anyFlow;
     const tbody = $('topoLinkRows');
     if (tbody) tbody.querySelectorAll('tr[data-node]').forEach((tr) => {
       const r = effectiveRate(tr.dataset.node);
       const has = !!(r.rxBps || r.txBps);
-      const main = tr.querySelector('[data-link-rate]');
-      const sub = tr.querySelector('[data-link-up]');
-      if (main) main.textContent = has ? '↓ ' + fmtRate(r.rxBps) : '—';
-      if (sub) sub.textContent = has ? '↑ ' + fmtRate(r.txBps) : '';
+      setText(tr.querySelector('[data-link-rate]'), has ? '↓ ' + fmtRate(r.rxBps) : '—');
+      setText(tr.querySelector('[data-link-up]'), has ? '↑ ' + fmtRate(r.txBps) : '');
     });
   }
 
@@ -1314,10 +1333,15 @@
   }
 
   /* ---------- 图标库：列出已上传图标，点击即可复用（同图不重复上传） ---------- */
+  function normIcons(list) {
+    return (Array.isArray(list) ? list : []).map((x) => (typeof x === 'string'
+      ? { name: x, url: '/api/topology/icon/' + encodeURIComponent(x), label: x.replace(/\.[^.]+$/, ''), usedBy: [], managed: false }
+      : { ...x, usedBy: Array.isArray(x.usedBy) ? x.usedBy : [] }));
+  }
   async function loadIconLib() {
     try {
       const d = await api('/api/topology/icons');
-      iconLib = Array.isArray(d.icons) ? d.icons : [];
+      iconLib = normIcons(d.icons);
       if (!iconLabel && iconUrl) {
         const hit = iconLib.find((x) => x.url === iconUrl);
         iconLabel = hit ? hit.label : '';
@@ -1328,19 +1352,22 @@
   function renderIconLib() {
     const box = $('tnIconLib'); if (!box) return;
     if (!iconLib.length) {
-      box.innerHTML = `<div class="topo-icon-lib-empty">${esc(L('图标库为空。上传一张图片，或直接把 PNG/JPG/SVG 等图片放进 data/topology-icons/ 目录后点「刷新」。', 'Library is empty. Upload an image, or drop PNG/JPG/SVG files into data/topology-icons/ and click Refresh.'))}</div>`;
+      box.innerHTML = `<div class="topo-icon-lib-empty">${esc(L('图标库为空。上传一张图片，或直接把 PNG/JPG/SVG 等图片放进 /data/topology-icons/ 目录后点「刷新」。', 'Library is empty. Upload an image, or drop PNG/JPG/SVG files into /data/topology-icons/ and click Refresh.'))}</div>`;
       return;
     }
-    box.innerHTML = iconLib.map((it) => `
-      <div class="topo-icon-item${it.url === iconUrl ? ' selected' : ''}" data-icon-url="${esc(it.url)}" data-icon-label="${esc(it.label)}" title="${esc(it.label + (it.usedBy.length ? ' · ' + it.usedBy.length + ' ' + L('台设备在用', 'devices') : ''))}">
+    box.innerHTML = iconLib.map((it) => {
+      const used = Array.isArray(it.usedBy) ? it.usedBy.length : 0;
+      return `
+      <div class="topo-icon-item${it.url === iconUrl ? ' selected' : ''}" data-icon-url="${esc(it.url)}" data-icon-label="${esc(it.label)}" title="${esc(it.label + (used ? ' · ' + used + ' ' + L('台设备在用', 'devices') : ''))}">
         <img src="${esc(it.url)}" alt="" loading="lazy">
         <span class="topo-icon-item-label">${esc(it.label)}</span>
-        ${it.usedBy.length ? `<span class="topo-icon-item-use">×${it.usedBy.length}</span>` : ''}
+        ${used ? `<span class="topo-icon-item-use">×${used}</span>` : ''}
         <span class="topo-icon-item-ops">
           <button type="button" data-icon-rename="${esc(it.name)}" title="${esc(L('重命名', 'Rename'))}">✎</button>
           <button type="button" data-icon-del="${esc(it.name)}" title="${esc(L('删除', 'Delete'))}">×</button>
         </span>
-      </div>`).join('');
+      </div>`;
+    }).join('');
   }
   function selectIcon(url, label) {
     iconUrl = url || ''; iconLabel = label || '';
@@ -1349,25 +1376,54 @@
     if (lab) lab.textContent = iconLabel || L('未选择（显示类型图标）', 'None (type badge shown)');
     renderIconLib();
   }
+  function fileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+  }
+  /* 大图先缩到 256px 内再上传：图标显示尺寸很小，缩小后既清晰又省空间 */
+  async function shrinkIcon(file) {
+    if (file.type === 'image/svg+xml' || file.size <= 120 * 1024) return file;
+    try {
+      const url = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = url;
+      });
+      const w = img.naturalWidth, h = img.naturalHeight;
+      URL.revokeObjectURL(url);
+      if (!w || !h) return file;
+      const scale = Math.min(1, 256 / Math.max(w, h));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob || blob.size >= file.size) return file;
+      return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.png', { type: 'image/png' });
+    } catch (e) { return file; }
+  }
   async function uploadIcon(file) {
     if (!file) return;
-    if (file.size > 900 * 1024) { toast(L('图片需小于 900KB', 'Image must be under 900KB'), 'err'); return; }
     const label = (($('tnIconName') && $('tnIconName').value) || '').trim();
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const d = await api('/api/topology/icon', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ data: reader.result, label, fileName: file.name }) });
-        iconLib = d.icons || iconLib;
-        selectIcon(d.url, d.label);
-        const n = $('tnIconName'); if (n) n.value = '';
-        toast(d.reused
-          ? L('内容相同，已复用图标库中的现有图标', 'Identical image — reused the existing icon')
-          : L('图标已上传，可直接给其它设备复用', 'Icon uploaded — reusable by other devices'), 'ok');
-      } catch (e) { toast(e.message, 'err'); }
-    };
-    reader.onerror = () => toast(L('读取图片失败', 'Cannot read image'), 'err');
-    reader.readAsDataURL(file);
+    const prepared = await shrinkIcon(file);
+    if (prepared.size > 900 * 1024) { toast(L('图片需小于 900KB', 'Image must be under 900KB'), 'err'); return; }
+    try {
+      const dataUrl = await fileToDataUrl(prepared);
+      const d = await api('/api/topology/icon', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: dataUrl, label, fileName: file.name }) });
+      iconLib = normIcons(d.icons || iconLib);
+      selectIcon(d.url, d.label);
+      const n = $('tnIconName'); if (n) n.value = '';
+      toast(d.reused
+        ? L('内容相同，已复用图标库中的现有图标', 'Identical image — reused the existing icon')
+        : L('图标已上传，可直接给其它设备复用', 'Icon uploaded — reusable by other devices'), 'ok');
+    } catch (e) { toast(e.message, 'err'); }
   }
   async function renameIcon(name, el) {
     const item = el.closest('.topo-icon-item');
@@ -1386,7 +1442,7 @@
       if (save && value && value !== old) {
         try {
           const d = await api('/api/topology/icon/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, label: value }) });
-          iconLib = d.icons || iconLib;
+          iconLib = normIcons(d.icons || iconLib);
           const hit = iconLib.find((x) => x.name === name);
           text = hit ? hit.label : value;
           if (item) item.dataset.iconLabel = text;
@@ -1419,7 +1475,7 @@
     } else if (!window.confirm(L('从图标库删除这个图标？', 'Delete this icon from the library?'))) return;
     try {
       const d = await api('/api/topology/icon/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, force }) });
-      iconLib = d.icons || [];
+      iconLib = normIcons(d.icons || []);
       if (iconUrl && iconUrl.endsWith('/' + name)) selectIcon('', '');
       else renderIconLib();
       toast(force ? L('图标已删除，相关设备已恢复默认图标', 'Icon deleted; devices reverted to default badge')
@@ -1466,8 +1522,11 @@
         </div>
         <div class="rate-bar">
           <label class="rate-search">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <svg class="rate-search-ic" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
             <input type="text" id="rateSearch" placeholder="${esc(L('搜索设备名 / IP / MAC…', 'Search name / IP / MAC…'))}">
+            <button class="rate-search-x" type="button" id="rateClear" tabindex="-1" aria-label="${esc(L('清空', 'Clear'))}" hidden>
+              <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+            </button>
           </label>
           <div class="rate-acts">
             <button class="rate-chip" type="button" id="rateAll">${esc(L('全选', 'Select all'))}</button>
@@ -1504,10 +1563,14 @@
       m.querySelector('#rateAll').onclick = () => { boxes.forEach((b) => { if (!b.disabled) b.checked = true; }); updateSummary(); };
       m.querySelector('#rateNone').onclick = () => { boxes.forEach((b) => b.checked = false); updateSummary(); };
       const search = m.querySelector('#rateSearch');
-      search.oninput = () => {
+      const clearBtn = m.querySelector('#rateClear');
+      const applyFilter = () => {
         const q = search.value.trim().toLowerCase();
         m.querySelectorAll('.rate-row').forEach((row) => { row.style.display = !q || row.dataset.name.includes(q) ? '' : 'none'; });
+        clearBtn.hidden = !search.value;
       };
+      search.oninput = applyFilter;
+      clearBtn.onclick = () => { search.value = ''; applyFilter(); search.focus(); };
       m.querySelector('[data-close]').onclick = closeModal;
       m.querySelector('#rateSave').onclick = async () => {
         const chosen = new Set(boxes.filter((b) => b.checked).map((b) => b.dataset.rateId));
@@ -1590,14 +1653,14 @@
               <small>${esc(L('同一个图标可给多台设备复用，无需重复上传', 'One icon can be reused by many devices'))}</small></div>
             <button class="btn btn-sm" id="tnIconClear" type="button">${esc(L('移除', 'Remove'))}</button>
           </div>
-          <div class="topo-icon-lib-head"><span>${esc(L('图标库', 'Icon library'))}<small> · ${esc(L('点击选择，或把图片放进 data/topology-icons/ 后刷新', 'Click to pick; drop files into data/topology-icons/ then refresh'))}</small></span>
+          <div class="topo-icon-lib-head"><span>${esc(L('图标库', 'Icon library'))}<small> · ${esc(L('点击选择，或把图片放进 /data/topology-icons/ 后刷新', 'Click to pick; drop files into /data/topology-icons/ then refresh'))}</small></span>
             <button class="btn btn-sm" id="tnIconRefresh" type="button">${esc(L('刷新', 'Refresh'))}</button></div>
           <div class="topo-icon-lib" id="tnIconLib"><div class="topo-icon-lib-empty">${esc(L('加载中…', 'Loading…'))}</div></div>
           <div class="topo-icon-upload">
             <input id="tnIconName" type="text" maxlength="40" placeholder="${esc(L('图标名称（可选，如 iPhone）', 'Icon name (optional, e.g. iPhone)'))}">
             <label class="btn btn-sm" for="tnIconFile">＋ ${esc(L('上传新图标', 'Upload new'))}</label>
             <input id="tnIconFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden>
-            <span class="topo-hint">${esc(L('PNG/JPEG/WebP/GIF/SVG，<900KB；内容相同的图片自动复用', 'PNG/JPEG/WebP/GIF/SVG, <900KB; identical images are reused'))}</span>
+            <span class="topo-hint">${esc(L('PNG/JPEG/WebP/GIF/SVG，<900KB；大图自动缩到 256px 内，内容相同的图片自动复用', 'PNG/JPEG/WebP/GIF/SVG, <900KB; large images shrink to 256px; identical images are reused'))}</span>
           </div>
         </div>`)}
       ${section('5', L('备注', 'Note'), L('可选，方便自己识别', 'Optional, for your own reference'), `

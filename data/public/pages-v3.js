@@ -298,7 +298,7 @@
     });
   }
 
-  const DV = { tab: 'devices', q: '', filter: 'all', rows: null, pkgs: [], up: null, backup: null, files: [], filesErr: '', filesErrs: [], filesAt: 0, bkFilter: 'all', bkCfg: null, err: '', note: '', loading: false, loadedAt: 0, fwScan: {}, fwBusy: {} };
+  const DV = { tab: 'devices', q: '', filter: 'all', rows: null, pkgs: [], up: null, backup: null, files: [], filesErr: '', filesErrs: [], filesAt: 0, bkFilter: 'all', bkCfg: null, err: '', note: '', loading: false, loadedAt: 0, statusAt: 0, statusLoading: false, paintSig: '', paintedAt: 0, fwScan: {}, fwBusy: {} };
   const US = { tab: 'users', q: '', filter: '', users: null, groups: [], active: [], auth: { enabled: false, user: '', users: [] },
     twofa: { enabled: false, configured: false }, webPort: 0, hostPort: 0, demo: false, activeDemo: false,
     err: '', note: '', loading: false, loadedAt: 0 };
@@ -946,6 +946,9 @@
     try {
       await loadDevices(true);
       DV.rows = state.devices || [];
+      DV.statusAt = Date.now();
+      /* 设备状态先上屏，不等更新/备份等辅助接口，新增设备的「连接中 → 在线」不会再被拖住 */
+      if (state.section === 'devices') { DV.paintSig = statusSig(DV.rows); DV.paintedAt = Date.now(); paintDevices(); }
       const [up, bk, pk, fl, bc] = await Promise.all([
         api('/api/update/status').catch(() => null),
         api('/api/backup/status').catch(() => null),
@@ -969,6 +972,30 @@
     } finally {
       DV.loading = false;
       if (state.section === 'devices') paintDevices();
+    }
+  }
+  /* 轻量状态刷新：只拉 /api/devices，不被辅助接口阻塞；连接中/离线切换可近似实时上屏 */
+  function statusSig(rows) {
+    return (rows || []).map((d) => {
+      const s = d.status || {};
+      return [d.id, d.name, s.mode, s.enabled === false ? 0 : 1, s.connected ? 1 : 0, s.error || '', s.version || '', s.board || ''].join('|');
+    }).join('\n');
+  }
+  async function refreshDeviceStatus() {
+    if (DV.statusLoading) return;
+    DV.statusLoading = true;
+    try {
+      const r = await loadDevices(true);
+      if (r) { DV.rows = state.devices || []; DV.statusAt = Date.now(); }
+    } finally {
+      DV.statusLoading = false;
+    }
+    if (state.section !== 'devices' || !DV.rows) return;
+    const sig = statusSig(DV.rows);
+    if (sig !== DV.paintSig || Date.now() - DV.paintedAt > 10000) {
+      DV.paintSig = sig;
+      DV.paintedAt = Date.now();
+      paintDevices();
     }
   }
   function paintDevices() {
@@ -1082,6 +1109,7 @@
       if (r && r.devices) { state.devices = r.devices; state.devicePrimary = r.activeId || state.devicePrimary; renderDevicePicker(); }
       toast(action === 'reconnect' ? L('正在重连…', 'Reconnecting…') : action === 'enable' ? L('已启用', 'Enabled') : L('已禁用', 'Disabled'), 'ok');
     } catch (e) { toast(e.message, 'err'); }
+    DV.statusAt = 0; DV.loadedAt = 0;
     await loadDevicesData(true);
   }
   async function devPower(id, action) {
@@ -1150,7 +1178,8 @@
         ${f('host', L('地址', 'Host'), d ? d.host : '', '10.0.0.1')}
         ${f('port', L('API 端口', 'API port'), d ? d.port : 8728, '8728', 'number')}
         ${f('user', L('账号', 'User'), d ? d.user : '', 'admin')}
-        ${f('password', L('密码', 'Password'), '', d ? L('留空保持不变', 'Leave blank to keep') : '', 'password')}
+        ${d ? `<label class="ui-field"><span>${esc(L('密码', 'Password'))}</span><input type="text" value="${esc(d.hasPassword ? '•'.repeat(Math.min(Math.max(Number(d.passwordLength) || 8, 1), 64)) : '')}" placeholder="${esc(d.hasPassword ? '' : L('未设置', 'Not set'))}" readonly autocomplete="off" style="color:var(--v2-muted,#7b7f8c);letter-spacing:3px;cursor:default"></label>`
+          : f('password', L('密码', 'Password'), '', '', 'password')}
         <label class="ui-switch-row"><input type="checkbox" data-f="tls"${s.tls ? ' checked' : ''}><span class="sw-rail"></span><span class="sw-txt"><b>TLS / API-SSL</b><small>${esc(L('通常端口 8729', 'Usually port 8729'))}</small></span></label>
         <label class="ui-switch-row"><input type="checkbox" data-f="demo"${isDemoDev ? ' checked' : ''}><span class="sw-rail"></span><span class="sw-txt"><b>${esc(L('演示模式', 'Demo mode'))}</b><small>${esc(L('不连接真实路由器，使用模拟数据', 'Simulated data, no router connection'))}</small></span></label>
         <label class="ui-switch-row"><input type="checkbox" data-f="enabled"${d ? (s.enabled !== false ? ' checked' : '') : ''}><span class="sw-rail"></span><span class="sw-txt"><b>${esc(L('启用设备', 'Enable device'))}</b><small>${esc(L('保存后立即建立连接', 'Connect immediately after saving'))}</small></span></label>
@@ -1161,13 +1190,19 @@
         m.querySelector('[data-cancel]').onclick = () => UI.closeModal();
         m.querySelector('[data-save]').onclick = async () => {
           const body = { name: val('name'), host: val('host'), port: Number(val('port')), user: val('user'), tls: val('tls'), demo: val('demo'), enabled: val('enabled') };
-          const pwd = val('password'); if (pwd) body.password = pwd;
+          /* 编辑时密码只读展示，不提供修改；新增时才提交密码 */
+          if (!d) { const pwd = val('password'); if (pwd) body.password = pwd; }
           if (!body.name || !body.host || !body.user) { toast(L('名称、地址和账号不能为空', 'Name, host and user are required'), 'err'); return; }
           if (!(body.port >= 1 && body.port <= 65535)) { toast(L('端口不正确', 'Invalid port'), 'err'); return; }
           try {
             const url = d ? '/api/devices/' + encodeURIComponent(d.id) + '/edit' : '/api/devices';
             const r = await api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-            if (r && r.devices) { state.devices = r.devices; state.devicePrimary = r.activeId || state.devicePrimary; renderDevicePicker(); }
+            if (r && r.devices) {
+              state.devices = r.devices; state.devicePrimary = r.activeId || state.devicePrimary; renderDevicePicker();
+              /* 先用响应直接上屏（新增设备立即出现在清单里），再把完整数据标记为待刷新 */
+              DV.rows = state.devices; DV.statusAt = Date.now(); DV.loadedAt = 0;
+              if (state.section === 'devices') { DV.paintSig = statusSig(DV.rows); DV.paintedAt = Date.now(); paintDevices(); }
+            }
             UI.closeModal();
             toast(d ? L('设备已更新', 'Device updated') : L('设备已添加', 'Device added'), 'ok');
             await loadDevicesData(true);
@@ -2912,7 +2947,9 @@
     setInterval(paintLogAge, 1000);
   }
   function tick() {
-    if (state.section === 'devices' && !DV.loading && DV.rows && Date.now() - DV.loadedAt > 8000) loadDevicesData(true);
+    /* 设备状态独立轻量刷新：新增设备后「连接中」会在后台轮询器连上后几秒内自动变为在线 */
+    if (state.section === 'devices' && !DV.loading && Date.now() - DV.statusAt > 2500) refreshDeviceStatus();
+    if (state.section === 'devices' && !DV.loading && DV.rows && Date.now() - DV.loadedAt > 15000) loadDevicesData(true);
     if (state.section === 'devices' && DV.tab === 'backup' && !DV.loading && Date.now() - DV.filesAt > 3000) refreshBackupFiles(true);
     if (state.section === 'usersCenter' && !US.loading && US.users && Date.now() - US.loadedAt > 15000) loadUsersData(true);
     if (state.section === 'logsCenter' && LG.live && !LG.loading && Date.now() - LG.at > 4500) loadLogs(true);

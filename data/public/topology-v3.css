@@ -48,13 +48,18 @@ body.ui-v2.topology-page .topo-live {
   font-size: 10.5px; font-weight: 550; white-space: nowrap;
 }
 body.ui-v2.topology-page .topo-live .dot {
+  position: relative;
   width: 5px; height: 5px; border-radius: 50%; background: var(--v2-green);
-  box-shadow: 0 0 0 3px var(--v2-green-soft);
+}
+/* 呼吸圈用 transform/opacity（合成层），不再逐帧重绘 box-shadow */
+body.ui-v2.topology-page .topo-live .dot::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%;
+  border: 3px solid var(--v2-green-soft);
   animation: topoLive 2.4s ease-in-out infinite;
 }
 @keyframes topoLive {
-  0%, 100% { box-shadow: 0 0 0 3px var(--v2-green-soft); }
-  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--v2-green) 10%, transparent); }
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: .35; }
 }
 body.ui-v2.topology-page .topo-ipall-count {
   min-width: 17px; height: 16px; padding: 0 4px; display: inline-grid; place-items: center;
@@ -250,17 +255,15 @@ body.ui-v2.topology-page .topo-flow {
   fill: none; display: none;
   stroke: var(--v2-accent); stroke-width: 2.2;
   stroke-linecap: round; stroke-dasharray: 1 16;
+  /* 偏移由 JS 全局时钟统一推进（约 12fps），每根线再按 --flow-speed 换算速度 */
+  stroke-dashoffset: calc(var(--flow-phase, 0px) * var(--flow-speed, 1));
   opacity: .9; pointer-events: none;
 }
 body.ui-v2.topology-page .topo-flow.lnk-physical { stroke: var(--topo-physical); }
 body.ui-v2.topology-page .topo-flow.lnk-wireless { stroke: var(--v2-violet); }
 body.ui-v2.topology-page .topo-flow.lnk-tunnel { stroke: var(--topo-tunnel); }
-body.ui-v2.topology-page .topo-flow.flowing {
-  display: block;
-  animation: topoFlow var(--flow-dur, 2s) linear infinite;
-}
+body.ui-v2.topology-page .topo-flow.flowing { display: block; }
 body.ui-v2.topology-page .topo-flow.filter-dim { opacity: .1; }
-@keyframes topoFlow { to { stroke-dashoffset: -34; } }
 body.ui-v2.topology-page .topo-svg.panning { cursor: grabbing; }
 
 /* 节点卡片 */
@@ -272,10 +275,8 @@ body.ui-v2.topology-page .topo-node .node-card {
   fill: var(--v2-surface);
   stroke: var(--v2-line);
   stroke-width: 1.4;
-  filter: drop-shadow(0 2px 4px rgba(16, 24, 40, .06));
-}
-html[data-scheme="dark"] body.ui-v2.topology-page .topo-node .node-card {
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .36));
+  /* 显式关掉旧版 styles.css 的 drop-shadow：节点一多，滤镜会在每帧重绘时反复重算 */
+  filter: none;
 }
 body.ui-v2.topology-page .topo-node:hover .node-card {
   stroke: color-mix(in srgb, var(--v2-accent) 42%, var(--v2-line));
@@ -293,7 +294,8 @@ body.ui-v2.topology-page .topo-ripple {
   transform-box: fill-box; transform-origin: center;
   animation: fxRipple 1.1s ease-out 2;
 }
-body.ui-v2.topology-page .topo-light { filter: blur(1.2px); pointer-events: none; transition: opacity .35s ease; }
+/* 灯光层不加 blur 滤镜（省掉逐节点的模糊重算），边缘由渐变本身柔和过渡 */
+body.ui-v2.topology-page .topo-light { filter: none; pointer-events: none; transition: opacity .35s ease; }
 body.ui-v2.topology-page .topo-rate-divider { stroke: var(--v2-line-soft); opacity: .9; }
 body.ui-v2.topology-page .topo-idle rect { fill: var(--v2-surface-3); stroke: var(--v2-line); }
 body.ui-v2.topology-page .topo-idle text { fill: var(--v2-faint); }
@@ -952,14 +954,36 @@ body.ui-v2.topology-page .topo-tabs .panel-tab.on::after {
 .rate-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rate-search {
   flex: 1; min-width: 180px; display: flex; align-items: center; gap: 8px;
-  height: 34px; padding: 0 11px; border: 1px solid var(--v2-line); border-radius: 9px;
+  height: 34px; padding: 0 6px 0 13px; border: 0; border-radius: 999px;
   background: var(--v2-surface-2); color: var(--v2-faint); cursor: text;
-  transition: border-color .15s, box-shadow .15s;
+  box-shadow: inset 0 0 0 1px var(--v2-line-soft);
+  transition: background .15s, box-shadow .15s, color .15s;
 }
-.rate-search:focus-within { border-color: var(--v2-accent); box-shadow: 0 0 0 3px var(--v2-accent-soft); }
-.rate-search svg { flex: none; }
+.rate-search:hover { box-shadow: inset 0 0 0 1px var(--v2-line); }
+/* 聚焦只在内侧描边并点亮图标，外圈保持干净 */
+.rate-search:focus-within {
+  background: var(--v2-surface); color: var(--v2-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v2-accent) 46%, var(--v2-line));
+}
+.rate-search-ic { flex: none; transition: color .15s; }
+/* 覆盖旧 modal 输入框焦点框：搜索框只保留胶囊整体的内侧描边 */
+body.ui-v2 .modal .rate-search input,
+body.ui-v2 .modal .rate-search input:focus,
+body.ui-v2 .ui-modal .rate-search input,
+body.ui-v2 .ui-modal .rate-search input:focus {
+  flex: 1; min-width: 0; width: auto; height: auto; padding: 0;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: 0;
+  color: var(--v2-ink); font-size: 12px;
+}
 .rate-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--v2-ink); font-size: 12px; }
 .rate-search input::placeholder { color: var(--v2-faint); }
+.rate-search-x {
+  flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 50%; background: var(--v2-surface-3); color: var(--v2-muted);
+  cursor: pointer; transition: background .15s, color .15s;
+}
+.rate-search-x:hover { background: var(--v2-line); color: var(--v2-ink); }
+.rate-search-x[hidden] { display: none; }
 .rate-acts { display: flex; gap: 6px; flex: none; }
 .rate-chip {
   height: 34px; padding: 0 13px; border: 1px solid var(--v2-line); border-radius: 9px;
@@ -980,7 +1004,6 @@ body.ui-v2.topology-page .topo-tabs .panel-tab.on::after {
 .rate-row:has(input:checked) {
   border-color: color-mix(in srgb, var(--v2-accent) 42%, var(--v2-line));
   background: color-mix(in srgb, var(--v2-accent-soft) 55%, var(--v2-surface));
-  box-shadow: inset 2px 0 0 var(--v2-accent);
 }
 .rate-row.is-off { opacity: .55; cursor: not-allowed; }
 .rate-row-ic {

@@ -110,11 +110,11 @@ func (s *Server) deviceSnapshot(d device) map[string]any {
 		"id": d.ID, "name": d.Name, "mode": mode, "host": d.Host, "port": d.Port,
 		"tls": d.TLS, "user": d.User, "connected": connected, "enabled": d.Enabled,
 		"error": errMsg, "points": 0, "forceDemo": d.Demo,
-		"version": version, "board": board, "uptime": uptime, "interval": 1000, "dataReal": dataReal,
+		"version": version, "board": board, "uptime": parseRosUptime(uptime), "interval": 1000, "dataReal": dataReal,
 	}
 	return map[string]any{
 		"id": d.ID, "name": d.Name, "host": d.Host, "port": d.Port,
-		"user": d.User, "password": d.Password, "tls": d.TLS,
+		"user": d.User, "hasPassword": d.Password != "", "passwordLength": len([]rune(d.Password)), "tls": d.TLS,
 		"demo": d.Demo, "enabled": d.Enabled, "mode": mode,
 		"status": status,
 	}
@@ -683,7 +683,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	s.json(w, 200, map[string]any{
 		"format": "ros-center-backup", "version": s.cfg.Version,
 		"createdAt": time.Now().Format(time.RFC3339), "files": files,
-		"icons":  s.readDirBase64("topology-icons", `^[a-zA-Z0-9_\-\p{Han} .]+\.(png|jpe?g|webp|gif|svg)$`),
+		"icons":  s.readDirBase64("topology-icons", `^(index\.json|[a-zA-Z0-9_\-\p{Han} .]+\.(png|jpe?g|webp|gif|svg))$`),
 		"avatar": s.readDirBase64(filepath.Join("user", "avatar"), `^[a-zA-Z0-9_-]+\.png$`),
 		"go":     true,
 	})
