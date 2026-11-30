@@ -142,8 +142,8 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		if err != nil || reply.Type == "trap" {
 			// 老办法：把内存缓冲行数临时设为 1，再恢复原值，触发日志被挤出。
 			origLines := ""
-			if rows, e := execRows(c, "/system/logging/action", "?name=memory", "=.proplist=memory-lines"); e == nil && len(rows) > 0 {
-				origLines = rows[0]["memory-lines"]
+			if pr, e := c.Exec("/system/logging/action/print", "?name=memory", "=.proplist=memory-lines"); e == nil && len(pr.Items) > 0 {
+				origLines = pr.Items[0]["memory-lines"]
 			}
 			if origLines == "" {
 				origLines = "1000"
