@@ -156,9 +156,10 @@ jobs:
                   out[rel] = hashlib.sha256(open(p, 'rb').read()).hexdigest()
           print(json.dumps({'version': open(os.path.join(base, 'VERSION')).read().strip(), 'files': out}, ensure_ascii=False, indent=2))
           PY
-          cd /tmp/pbundle && zip -q -r "$GITHUB_WORKSPACE/dist/public-bundle.zip" public VERSION manifest.json
-          SHA="$(sha256sum dist/public-bundle.zip | cut -d' ' -f1)"
-          printf '%s\n' "$SHA" > dist/public-bundle.zip.sha256
+          BUNDLE="$GITHUB_WORKSPACE/dist/public-bundle.zip"
+          (cd /tmp/pbundle && zip -q -r "$BUNDLE" public VERSION manifest.json)
+          SHA="$(sha256sum "$BUNDLE" | cut -d' ' -f1)"
+          printf '%s\n' "$SHA" > "$GITHUB_WORKSPACE/dist/public-bundle.zip.sha256"
           echo "public-bundle.zip sha256=$SHA"
       - name: Release notes
         env:
