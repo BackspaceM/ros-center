@@ -138,6 +138,28 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Build in-app update bundle (public assets only)
+        run: |
+          set -euo pipefail
+          VER="$(tr -d '[:space:]' < VERSION)"
+          rm -rf /tmp/pbundle && mkdir -p /tmp/pbundle
+          cp -R data/public /tmp/pbundle/public
+          printf '%s\n' "$VER" > /tmp/pbundle/VERSION
+          python3 - <<'PY' > /tmp/pbundle/manifest.json
+          import os, json, hashlib
+          out = {}
+          base = '/tmp/pbundle'
+          for dp, dn, fn in os.walk(os.path.join(base, 'public')):
+              for f in fn:
+                  p = os.path.join(dp, f)
+                  rel = os.path.relpath(p, base).replace(os.sep, '/')
+                  out[rel] = hashlib.sha256(open(p, 'rb').read()).hexdigest()
+          print(json.dumps({'version': open(os.path.join(base, 'VERSION')).read().strip(), 'files': out}, ensure_ascii=False, indent=2))
+          PY
+          cd /tmp/pbundle && zip -q -r "$GITHUB_WORKSPACE/dist/public-bundle.zip" public VERSION manifest.json
+          SHA="$(sha256sum dist/public-bundle.zip | cut -d' ' -f1)"
+          printf '%s\n' "$SHA" > dist/public-bundle.zip.sha256
+          echo "public-bundle.zip sha256=$SHA"
       - name: Release notes
         env:
           TAG: ${{ inputs.tag || github.ref_name }}

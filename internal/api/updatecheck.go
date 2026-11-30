@@ -45,7 +45,7 @@ func detectRuntimeKind() string {
 
 func updateDefaults() map[string]any {
 	return map[string]any{
-		"enabled": true, "autoDownload": false, "autoApply": false,
+		"enabled": true, "autoApply": false,
 		"source": "auto", "intervalHours": 24, "channel": "stable",
 		"endpoint": "", "proxy": "", "image": "backspacem/ros-center", "tag": "latest",
 	}
@@ -140,7 +140,7 @@ func (s *Server) updateConfig(mask bool) map[string]any {
 /* 只持久化规范字段，避免把旧顶层键或运行时附加字段写回 config */
 func canonicalUpdateConfig(cfg map[string]any) map[string]any {
 	saved := map[string]any{}
-	for _, k := range []string{"enabled", "autoDownload", "autoApply", "source", "intervalHours", "channel", "endpoint", "proxy", "image", "tag"} {
+	for _, k := range []string{"enabled", "autoApply", "source", "intervalHours", "channel", "endpoint", "proxy", "image", "tag"} {
 		saved[k] = cfg[k]
 	}
 	return saved
@@ -512,6 +512,7 @@ func (s *Server) updateStatus() map[string]any {
 		"latest": map[string]any{}, "hasUpdate": false, "checkedAt": int64(0),
 		"error": "", "state": "idle", "edition": kind,
 		"source": effectiveSourceFor(cfg), "comparable": true, "reason": "",
+		"busy": false, "progress": nil,
 	}
 	persisted := s.persistedUpdateStatus()
 	for k, x := range persisted {
@@ -650,7 +651,7 @@ func (s *Server) finishUpdateCheck(st map[string]any) map[string]any {
 func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	b, _ := s.readBody(r, 1<<20)
 	cfg := s.updateConfig(false)
-	for _, k := range []string{"enabled", "autoDownload", "autoApply", "source", "intervalHours", "channel", "endpoint", "proxy", "image", "tag"} {
+	for _, k := range []string{"enabled", "autoApply", "source", "intervalHours", "channel", "endpoint", "proxy", "image", "tag"} {
 		if v, ok := b[k]; ok {
 			cfg[k] = v
 		}
@@ -670,7 +671,6 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg["intervalHours"] = interval
 	cfg["enabled"] = toBoolVal(cfg["enabled"], true)
-	cfg["autoDownload"] = toBoolVal(cfg["autoDownload"], false)
 	cfg["autoApply"] = toBoolVal(cfg["autoApply"], false)
 	ep := strings.TrimSpace(anyStr(cfg["endpoint"]))
 	if ep != "" && !updateHTTPRe.MatchString(ep) {
@@ -708,20 +708,97 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	s.json(w, 200, map[string]any{"ok": true, "config": s.updateConfig(true)})
 }
 
-func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
-	kind := detectRuntimeKind()
-	reason := "Docker 版请在宿主机执行 docker pull 拉取新镜像后重建容器，WebUI 不会直接替换运行中的容器"
-	if kind == "desktop" {
-		reason = "桌面版请从发布页下载对应系统的安装包替换程序文件"
-	} else if kind == "source" {
-		reason = "源码运行不支持应用内更新"
+/* 读取更新能力：Docker 探测 socket/容器/数据卷；桌面探测目录可写；源码不支持 */
+func (s *Server) updateCapabilities() (kind string, docker dockerInfo, desktop desktopInfo) {
+	kind = detectRuntimeKind()
+	if kind == "docker" {
+		docker = probeDocker()
+	} else if kind == "desktop" {
+		desktop = detectDesktop()
 	}
-	if r.URL.Path == "/api/update/self/status" {
-		s.json(w, 200, map[string]any{
-			"ok": true, "kind": kind, "available": false, "reason": reason,
-			"runtime": map[string]any{"runtime": kind, "version": s.cfg.Version}, "go": true,
-		})
+	return
+}
+
+func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
+	kind, dk, dt := s.updateCapabilities()
+	base := map[string]any{"kind": kind, "go": true,
+		"runtime": map[string]any{"runtime": kind, "version": s.cfg.Version}}
+
+	/* status / result：只读返回能力、进度与上次结果 */
+	if r.URL.Path == "/api/update/self/status" || r.URL.Path == "/api/update/self/result" {
+		available, reason := false, ""
+		if kind == "docker" {
+			available, reason = dk.Available, dk.Reason
+		} else if kind == "desktop" {
+			available, reason = dt.Available, dt.Reason
+		} else {
+			reason = "源码运行不支持应用内更新，请在服务端执行 git pull 后重启"
+		}
+		st := s.updateStatus()
+		out := map[string]any{
+			"ok": true, "available": available, "reason": reason,
+			"docker": dk, "desktop": dt,
+			"busy": toBoolVal(st["busy"], false),
+			"result": s.readUpdateResult(),
+			"progress": st["progress"],
+		}
+		for k, v := range base {
+			out[k] = v
+		}
+		s.json(w, 200, out)
 		return
 	}
-	s.json(w, 200, map[string]any{"ok": false, "kind": kind, "applied": false, "reason": reason, "go": true})
+
+	/* apply：真正执行更新。clear：清除上次结果与标记 */
+	if r.URL.Path == "/api/update/self/clear" {
+		s.clearUpdateIO()
+		s.setUpdateBusy(false, "", "")
+		s.json(w, 200, map[string]any{"ok": true, "cleared": true, "go": true})
+		return
+	}
+	if kind == "source" {
+		s.err(w, 400, "源码运行不支持应用内更新")
+		return
+	}
+	cfg := s.updateConfig(false)
+	status := s.updateStatus()
+	latest, _ := status["latest"].(map[string]any)
+	version := anyStr(latest["version"])
+	body, _ := s.readBody(r, 1<<20)
+	force := toBoolVal(body["force"], false)
+	if !toBoolVal(status["hasUpdate"], false) && !force {
+		s.err(w, 400, "当前没有可用更新")
+		return
+	}
+	if toBoolVal(status["busy"], false) {
+		s.err(w, 409, "更新正在进行中，请稍候")
+		return
+	}
+	var res map[string]any
+	var err error
+	if kind == "docker" {
+		if !dk.Available {
+			s.err(w, 400, dk.Reason)
+			return
+		}
+		if !dk.DataMounted {
+			s.err(w, 400, dk.Reason)
+			return
+		}
+		res, err = s.applyDockerUpdate(cfg, version)
+	} else {
+		if !dt.Available {
+			s.err(w, 400, dt.Reason)
+			return
+		}
+		res, err = s.applyDesktopUpdate(cfg, latest, version)
+	}
+	if err != nil {
+		s.err(w, 500, err.Error())
+		return
+	}
+	for k, v := range base {
+		res[k] = v
+	}
+	s.json(w, 200, res)
 }

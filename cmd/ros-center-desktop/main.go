@@ -39,6 +39,10 @@ func initLog(dir string) {
 }
 
 func startServer(onStarted func(string)) {
+	// helper 容器模式（桌面版一般不用，但保持与主程序一致）
+	if api.HandleCLI(os.Args[1:]) {
+		return
+	}
 	dir := appDir()
 	initLog(dir)
 

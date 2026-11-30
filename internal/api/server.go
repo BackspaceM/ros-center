@@ -116,6 +116,8 @@ func NewServer(cfg Config) *Server {
 	s.poll = newPoller(s)
 	s.mon.onWake = s.poll.wakeNow
 	s.poll.start()
+	// 应用内自动更新调度（仅在 autoApply 开启且有可用更新时动作）
+	s.startAutoUpdate()
 	return s
 }
 
