@@ -276,10 +276,10 @@
     const hasUpdate = !!status.hasUpdate;
     const canUpdate = can('update:apply') && kind !== 'source' && !!d.available;
 
-    /* 主按钮：有更新且能力可用时显示；未映射 socket / 无权限时隐藏，忙时禁用 */
+    /* 主按钮：能力可用即常驻显示（升级到最新版后仍可手动拉取重建）；未映射 socket / 无权限时隐藏，忙时禁用 */
     const cta = $('updCta');
     if (cta) {
-      cta.hidden = !canUpdate || (!hasUpdate && !d.busy);
+      cta.hidden = !canUpdate;
       cta.disabled = !d.available || !!d.busy;
       cta.textContent = kind === 'docker' ? L('拉取并重建', 'Pull & recreate') : L('立即更新', 'Update now');
       const why = !d.available
