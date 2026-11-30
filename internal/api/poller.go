@@ -95,6 +95,7 @@ type devRuntime struct {
 	ipRateHist      map[string][]ipHistEntry
 	ipRateAt        time.Time
 	lastIpRate      time.Time
+	hasRate         bool
 	macIP           map[string][]string
 	macIPAt         time.Time
 	demoTotal       map[string][2]float64
@@ -377,10 +378,42 @@ func (p *poller) liveCycle(d device, rt *devRuntime) time.Duration {
 	}
 	rt.mu.Unlock()
 
-	// 连接数（中频）
-	if now.Sub(rt.lastConnPoll) >= connEvery {
+	// 连接表：一次拉取、连接数与按 IP 测速共用。
+	// 有测速节点时按 1.5s 拉完整表，连接数同步从 3s 提速到 1.5s；
+	// 无测速节点时维持 3s 精简拉取，不额外增加路由负担。
+	rateDue := now.Sub(rt.lastIpRate) >= ipRateEvery
+	connDue := now.Sub(rt.lastConnPoll) >= connEvery
+	var targets []ipTarget
+	if rateDue {
+		targets = p.ipRateTargets(d, rt, c, now)
+		rt.lastIpRate = now
+		rt.hasRate = len(targets) > 0
+		if !rt.hasRate {
+			rt.mu.Lock()
+			rt.ipRates = map[string]ipRateRec{}
+			rt.ipRateErr = ""
+			rt.connBytes = map[string]connPrev{}
+			rt.ipRateHist = map[string][]ipHistEntry{}
+			rt.mu.Unlock()
+		}
+	}
+	if rt.hasRate {
+		if rateDue {
+			rows4, rows6 := fetchConnTables(c, true)
+			conn := countConnectionsFromRows(rows4, rows6)
+			rt.mu.Lock()
+			rt.connections = conn
+			rt.connectionsReal = true
+			rt.connectionsAt = now.UnixMilli()
+			rt.lastConnPoll = now
+			rt.mu.Unlock()
+			rows := append(rows4, rows6...)
+			p.ipRateCycle(rt, targets, rows, now)
+		}
+	} else if connDue {
 		rt.lastConnPoll = now
-		conn := collectConnections(c)
+		rows4, rows6 := fetchConnTables(c, false)
+		conn := countConnectionsFromRows(rows4, rows6)
 		rt.mu.Lock()
 		rt.connections = conn
 		rt.connectionsReal = true
@@ -388,11 +421,6 @@ func (p *poller) liveCycle(d device, rt *devRuntime) time.Duration {
 		rt.mu.Unlock()
 	}
 
-	// 按 IP 测速（开启测速节点时）
-	if now.Sub(rt.lastIpRate) >= ipRateEvery {
-		rt.lastIpRate = now
-		p.ipRateCycle(d, rt, c, now)
-	}
 
 	// 组装实时帧
 	uptime := parseRosUptime(strV(resource, "uptime"))
@@ -561,34 +589,56 @@ func (p *poller) ipRatesSnapshot(rt *devRuntime) any {
 	return out
 }
 
-// ---- 连接数统计 ----
+// ---- 连接表：一次拉取，连接数统计与按 IP 测速共用 ----
 
 /*
-RouterOS 7.25.x 下 count-only 经 API 查询返回 0，改用普通 /print 拉行本地统计。
-
-	仅取 protocol 列减少数据量；若目标版本不返回该列，回退到普通 /print。
-	v4/v6 各拉一次，tcp/udp 在同一次结果里累计，避免 6 次往返。
+ RouterOS 7.25.x 下 count-only 经 API 查询返回 0，改用普通 /print 拉行本地统计。
+ fetchConnTables 拉一次 v4/v6 连接表；full=true 取完整字段供按 IP 测速算字节差分，
+ full=false 只取 protocol 供连接数统计，省流量。字段缺失时回退到普通 /print。
 */
-func collectConnections(c *routeros.Client) map[string]any {
-	stat := func(path string) (total, tcp, udp int) {
-		r, err := c.Exec(path, "=.proplist=protocol")
-		valid := err == nil && r.Type != "trap" && len(r.Items) > 0
-		if valid {
-			valid = false
-			for _, item := range r.Items {
-				if _, ok := item["protocol"]; ok {
+func fetchConnTables(c *routeros.Client, full bool) ([]map[string]string, []map[string]string) {
+	pl := "protocol"
+	if full {
+		pl = connProplist
+	}
+	grab := func(path string) []map[string]string {
+		r, err := c.Exec(path, "=.proplist="+pl)
+		if err == nil && r.Type != "trap" && len(r.Items) > 0 {
+			valid := false
+			for _, row := range r.Items {
+				if _, ok := row["protocol"]; !ok {
+					continue
+				}
+				if !full {
+					valid = true
+					break
+				}
+				if _, ok := row["orig-bytes"]; ok {
+					valid = true
+					break
+				}
+				if _, ok := row["repl-bytes"]; ok {
 					valid = true
 					break
 				}
 			}
-		}
-		if !valid {
-			r, err = c.Exec(path)
-			if err != nil || r.Type == "trap" {
-				return 0, 0, 0
+			if valid {
+				return r.Items
 			}
 		}
-		for _, item := range r.Items {
+		r2, err := c.Exec(path)
+		if err != nil || r2.Type == "trap" {
+			return nil
+		}
+		return r2.Items
+	}
+	return grab("/ip/firewall/connection/print"), grab("/ipv6/firewall/connection/print")
+}
+
+// countConnectionsFromRows 从已拉取的连接表行统计 v4/v6 总数与 TCP/UDP 分布。
+func countConnectionsFromRows(v4, v6 []map[string]string) map[string]any {
+	stat := func(rows []map[string]string) (total, tcp, udp int) {
+		for _, item := range rows {
 			total++
 			switch strings.ToLower(strings.TrimSpace(item["protocol"])) {
 			case "tcp":
@@ -599,10 +649,10 @@ func collectConnections(c *routeros.Client) map[string]any {
 		}
 		return
 	}
-	v4, tcp4, udp4 := stat("/ip/firewall/connection/print")
-	v6, tcp6, udp6 := stat("/ipv6/firewall/connection/print")
+	a, tcp4, udp4 := stat(v4)
+	b, tcp6, udp6 := stat(v6)
 	return map[string]any{
-		"v4": v4, "v6": v6, "total": v4 + v6,
+		"v4": a, "v6": b, "total": a + b,
 		"tcp4": tcp4, "udp4": udp4, "tcp6": tcp6, "udp6": udp6,
 		"tcp": tcp4 + tcp6, "udp": udp4 + udp6,
 	}
@@ -610,38 +660,15 @@ func collectConnections(c *routeros.Client) map[string]any {
 
 // ---- 按 IP 测速：五元组字节差分 + 1.8 秒滑动窗口 ----
 
-func (p *poller) ipRateCycle(d device, rt *devRuntime, c *routeros.Client, now time.Time) {
-	targets := p.ipRateTargets(d, rt, c, now)
+func (p *poller) ipRateCycle(rt *devRuntime, targets []ipTarget, rows []map[string]string, now time.Time) {
 	rt.mu.Lock()
 	rt.ipRateTargets = targets
 	rt.mu.Unlock()
-	if len(targets) == 0 {
-		rt.mu.Lock()
-		rt.ipRates = map[string]ipRateRec{}
-		rt.ipRateErr = ""
-		rt.connBytes = map[string]connPrev{}
-		rt.ipRateHist = map[string][]ipHistEntry{}
-		rt.mu.Unlock()
-		return
-	}
 	want := map[string]bool{}
-	need4, need6 := false, false
 	for _, t := range targets {
 		for _, ip := range t.IPs {
 			want[ip] = true
-			if strings.Contains(ip, ":") {
-				need6 = true
-			} else {
-				need4 = true
-			}
 		}
-	}
-	rows := []map[string]string{}
-	if need4 {
-		rows = append(rows, connectionRows(c, "/ip/firewall/connection/print")...)
-	}
-	if need6 {
-		rows = append(rows, connectionRows(c, "/ipv6/firewall/connection/print")...)
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
@@ -839,30 +866,6 @@ func (p *poller) ipRateTargets(d device, rt *devRuntime, c *routeros.Client, now
 	return kept
 }
 
-func connectionRows(c *routeros.Client, path string) []map[string]string {
-	r, err := c.Exec(path, "=.proplist="+connProplist)
-	if err == nil && r.Type != "trap" && len(r.Items) > 0 {
-		has := false
-		for _, row := range r.Items {
-			if _, ok := row["orig-bytes"]; ok {
-				has = true
-				break
-			}
-			if _, ok := row["repl-bytes"]; ok {
-				has = true
-				break
-			}
-		}
-		if has {
-			return r.Items
-		}
-	}
-	r2, err := c.Exec(path)
-	if err != nil || r2.Type == "trap" {
-		return nil
-	}
-	return r2.Items
-}
 
 // ---- 演示模式 ----
 
