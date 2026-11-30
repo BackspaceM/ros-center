@@ -206,7 +206,7 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 			out["error"] = st.Error
 		}
 		if st.Uptime != "" {
-			out["uptime"] = st.Uptime
+			out["uptime"] = parseRosUptime(st.Uptime)
 			out["version"] = st.Version
 		}
 	}

@@ -91,11 +91,13 @@ jobs:
             <key>CFBundleIdentifier</key><string>com.backspacem.ros-center</string>
             <key>CFBundleExecutable</key><string>ros-center-desktop</string>
             <key>CFBundleIconFile</key><string>ROS Center.icns</string>
-            <key>CFBundleVersion</key><string>2.0.0</string>
+            <key>CFBundleVersion</key><string>__VERSION__</string>
             <key>LSMinimumSystemVersion</key><string>11.0</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
           PLIST
+          VER="$(tr -d '[:space:]' < staging/VERSION)"
+          sed -i "s/__VERSION__/$VER/" "$CONTENTS/Info.plist"
           zip -q -r "ros-center-desktop-darwin-${{ matrix.arch }}.zip" "ROS Center.app"
 
       - name: Package (Windows / Linux)
@@ -137,9 +139,11 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Release notes
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           cat > /tmp/notes.md <<'EOF'
-          ## ROS Center v2.0.0 — rewritten in Go
+          ## ROS Center __TAG__ — rewritten in Go
 
           Since **v1.1.44** the project has been rewritten from Node.js to **Go**.
           Desktop builds are single binaries with application icons, **no terminal / CMD window**,
@@ -166,6 +170,7 @@ jobs:
           First run opens a setup page to create the first administrator — there is no
           default username or password.
           EOF
+          sed -i "s/__TAG__/$TAG/" /tmp/notes.md
       - name: Create or update release
         env:
           GH_TOKEN: ${{ github.token }}

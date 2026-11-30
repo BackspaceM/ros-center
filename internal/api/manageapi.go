@@ -1,7 +1,9 @@
 package api
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -402,81 +404,319 @@ func strSlice(v any, maxLen, maxCount int) []string {
 }
 
 // ---- /api/topology/icons ----
+// 图标统一放在 data/topology-icons/：WebUI 上传，或直接把图片拷进该目录也会被识别。
+// index.json 存显示名与内容哈希；上传按 sha256 去重，多台设备复用同一个图标文件。
+
+type iconMeta struct {
+	Label     string `json:"label,omitempty"`
+	Sha256    string `json:"sha256,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	CreatedAt string `json:"createdAt,omitempty"`
+}
+
+type iconIndexDoc struct {
+	Icons map[string]iconMeta `json:"icons"`
+}
+
+var (
+	iconNameRe = regexp.MustCompile(`(?i)^[A-Za-z0-9_\-\p{Han} .]+\.(png|jpe?g|webp|gif|svg)$`)
+	iconDataRe = regexp.MustCompile(`(?i)^data:image/(png|jpe?g|webp|gif|svg\+xml);base64,(.+)$`)
+	iconHashRe = regexp.MustCompile(`^icon_[0-9a-f]{12}\.(png|jpe?g|webp|gif|svg)$`)
+)
+
+func (s *Server) iconDir() string { return filepath.Join(s.cfg.DataDir, "topology-icons") }
+
+func (s *Server) readIconIndex() iconIndexDoc {
+	doc := iconIndexDoc{Icons: map[string]iconMeta{}}
+	if b, err := os.ReadFile(filepath.Join(s.iconDir(), "index.json")); err == nil {
+		_ = json.Unmarshal(b, &doc)
+	}
+	if doc.Icons == nil {
+		doc.Icons = map[string]iconMeta{}
+	}
+	return doc
+}
+
+func (s *Server) saveIconIndex(doc iconIndexDoc) error {
+	if err := os.MkdirAll(s.iconDir(), 0755); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(doc, "", "  ")
+	tmp := filepath.Join(s.iconDir(), "index.json.tmp")
+	if err := os.WriteFile(tmp, b, 0600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(s.iconDir(), "index.json"))
+}
+
+func iconLabel(v, fallback string) string {
+	s := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, strings.TrimSpace(v))
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > 40 {
+		s = string(r[:40])
+	}
+	if s == "" {
+		return fallback
+	}
+	return s
+}
+
+// iconUsage 统计每个图标文件被哪些自定义节点引用，用于图标库展示与删除保护。
+func (s *Server) iconUsage() map[string][]string {
+	doc := s.loadTopo()
+	used := map[string][]string{}
+	for _, store := range doc.Devices {
+		for _, n := range store.Nodes {
+			if toBool(n["deleted"]) {
+				continue
+			}
+			u := strings.TrimSpace(fmt.Sprint(n["icon"]))
+			if u == "" || u == "<nil>" {
+				continue
+			}
+			name := u[strings.LastIndex(u, "/")+1:]
+			if name == "" {
+				continue
+			}
+			nm := fmt.Sprint(n["name"])
+			if nm == "" || nm == "<nil>" {
+				nm = fmt.Sprint(n["id"])
+			}
+			used[name] = append(used[name], nm)
+		}
+	}
+	return used
+}
+
+func (s *Server) listTopoIcons() []map[string]any {
+	out := []map[string]any{}
+	entries, err := os.ReadDir(s.iconDir())
+	if err != nil {
+		return out
+	}
+	idx := s.readIconIndex()
+	used := s.iconUsage()
+	for _, e := range entries {
+		if e.IsDir() || !iconNameRe.MatchString(e.Name()) {
+			continue
+		}
+		st, err := e.Info()
+		if err != nil {
+			continue
+		}
+		name := e.Name()
+		meta := idx.Icons[name]
+		ub := used[name]
+		if ub == nil {
+			ub = []string{}
+		}
+		out = append(out, map[string]any{
+			"name": name, "url": "/api/topology/icon/" + name,
+			"label": iconLabel(meta.Label, strings.TrimSuffix(name, filepath.Ext(name))),
+			"sha256": meta.Sha256, "size": st.Size(), "mtime": st.ModTime().UTC().Format(time.RFC3339),
+			"usedBy": ub, "managed": meta.Sha256 != "" || meta.Label != "",
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		ui, uj := len(out[i]["usedBy"].([]string)), len(out[j]["usedBy"].([]string))
+		if ui != uj {
+			return ui > uj
+		}
+		return out[i]["mtime"].(string) > out[j]["mtime"].(string)
+	})
+	return out
+}
 
 func (s *Server) handleTopologyIcons(w http.ResponseWriter, r *http.Request) {
-	dir := filepath.Join(s.cfg.DataDir, "topology-icons")
 	if r.Method == "GET" {
-		entries, err := os.ReadDir(dir)
-		out := []string{}
-		if err == nil {
-			for _, e := range entries {
-				if e.IsDir() {
-					continue
-				}
-				out = append(out, e.Name())
-			}
-		}
-		sort.Strings(out)
-		s.json(w, 200, map[string]any{"icons": out, "go": true})
+		s.json(w, 200, map[string]any{"icons": s.listTopoIcons(), "dir": "/data/topology-icons/", "go": true})
 		return
 	}
-	_ = os.MkdirAll(dir, 0700)
+	_ = os.MkdirAll(s.iconDir(), 0755)
 	b, _ := s.readBody(r, 4<<20)
-	if r.URL.Path == "/api/topology/icon/delete" {
-		name := filepath.Base(strings.TrimSpace(s.str(b["name"])))
-		if name == "" || name == "." {
-			s.err(w, 400, "名称不合法")
-			return
-		}
-		_ = os.Remove(filepath.Join(dir, name))
-		s.json(w, 200, map[string]any{"ok": true, "name": name})
+	switch r.URL.Path {
+	case "/api/topology/icon/delete":
+		s.iconDelete(w, b)
+	case "/api/topology/icon/rename":
+		s.iconRename(w, b)
+	default:
+		s.iconUpload(w, b)
+	}
+}
+
+func (s *Server) iconUpload(w http.ResponseWriter, b map[string]any) {
+	m := iconDataRe.FindStringSubmatch(strings.TrimSpace(s.str(b["data"])))
+	if m == nil {
+		s.err(w, 400, "仅支持 PNG / JPEG / WebP / GIF / SVG 图片")
 		return
 	}
-	if r.URL.Path == "/api/topology/icon/rename" {
-		from := filepath.Base(strings.TrimSpace(s.str(b["from"])))
-		to := filepath.Base(strings.TrimSpace(s.str(b["to"])))
-		if from == "" || to == "" {
-			s.err(w, 400, "名称不合法")
-			return
-		}
-		err := os.Rename(filepath.Join(dir, from), filepath.Join(dir, to))
-		if err != nil {
-			s.err(w, 400, err.Error())
-			return
-		}
-		s.json(w, 200, map[string]any{"ok": true, "from": from, "to": to})
-		return
-	}
-	// 上传图标：data:image/svg+xml;base64,... 或纯文件名
-	name := filepath.Base(strings.TrimSpace(s.str(b["name"])))
-	if name == "" || name == "." {
-		s.err(w, 400, "名称不合法")
-		return
-	}
-	data := s.str(b["data"])
-	if idx := strings.Index(data, ","); idx >= 0 {
-		data = data[idx+1:]
-	}
-	raw, err := decodeBase64(data)
-	if err != nil || len(raw) > 2<<20 {
+	raw, err := decodeBase64(m[2])
+	if err != nil || len(raw) == 0 {
 		s.err(w, 400, "图标内容不合法")
 		return
 	}
-	if err := os.WriteFile(filepath.Join(dir, name), raw, 0600); err != nil {
+	if len(raw) > 900*1024 {
+		s.err(w, 400, "图片大小需在 900KB 以内")
+		return
+	}
+	ext := strings.ToLower(m[1])
+	if ext == "jpeg" {
+		ext = "jpg"
+	}
+	if ext == "svg+xml" {
+		ext = "svg"
+	}
+	sum := sha256.Sum256(raw)
+	hash := hex.EncodeToString(sum[:])
+	dir := s.iconDir()
+	idx := s.readIconIndex()
+	replyReused := func(name, label string) {
+		s.json(w, 200, map[string]any{"ok": true, "reused": true, "name": name,
+			"url": "/api/topology/icon/" + name, "label": label, "icons": s.listTopoIcons()})
+	}
+	/* 已登记图标按内容哈希去重：同一张图只存一份 */
+	for name, meta := range idx.Icons {
+		if meta.Sha256 != hash {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			replyReused(name, iconLabel(meta.Label, strings.TrimSuffix(name, filepath.Ext(name))))
+			return
+		}
+	}
+	/* 手动拷进目录的图片没有登记信息，补算哈希后再比对一次 */
+	entries, _ := os.ReadDir(dir)
+	iconCount := 0
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !iconNameRe.MatchString(name) {
+			continue
+		}
+		iconCount++
+		meta := idx.Icons[name]
+		if meta.Sha256 != "" {
+			continue
+		}
+		f, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || len(f) > 8<<20 {
+			continue
+		}
+		h := sha256.Sum256(f)
+		meta.Sha256 = hex.EncodeToString(h[:])
+		if meta.Label == "" {
+			meta.Label = strings.TrimSuffix(name, filepath.Ext(name))
+		}
+		meta.Size = int64(len(f))
+		idx.Icons[name] = meta
+		if meta.Sha256 == hash {
+			_ = s.saveIconIndex(idx)
+			replyReused(name, meta.Label)
+			return
+		}
+	}
+	if iconCount >= 500 {
+		s.err(w, 400, "图标数量已达上限（500），请先清理不用的图标")
+		return
+	}
+	/* 新图标：文件名带内容哈希前缀，天然不重复 */
+	label := iconLabel(s.str(b["label"]), "")
+	if label == "" {
+		fn := filepath.Base(strings.TrimSpace(s.str(b["fileName"])))
+		label = iconLabel(strings.TrimSuffix(fn, filepath.Ext(fn)), "图标")
+	}
+	name := "icon_" + hash[:12] + "." + ext
+	if err := os.WriteFile(filepath.Join(dir, name), raw, 0644); err != nil {
 		s.err(w, 400, err.Error())
 		return
 	}
-	s.json(w, 200, map[string]any{"ok": true, "name": name, "url": "/api/topology/icon/" + name})
+	idx.Icons[name] = iconMeta{Label: label, Sha256: hash, Size: int64(len(raw)), CreatedAt: time.Now().UTC().Format(time.RFC3339)}
+	if err := s.saveIconIndex(idx); err != nil {
+		s.err(w, 400, "写入图标索引失败: "+err.Error())
+		return
+	}
+	s.json(w, 200, map[string]any{"ok": true, "reused": false, "name": name,
+		"url": "/api/topology/icon/" + name, "label": label, "icons": s.listTopoIcons()})
+}
+
+func (s *Server) iconRename(w http.ResponseWriter, b map[string]any) {
+	name := filepath.Base(strings.TrimSpace(s.str(b["name"])))
+	if !iconNameRe.MatchString(name) {
+		s.err(w, 400, "名称不合法")
+		return
+	}
+	if _, err := os.Stat(filepath.Join(s.iconDir(), name)); err != nil {
+		s.err(w, 400, "图标不存在")
+		return
+	}
+	idx := s.readIconIndex()
+	meta := idx.Icons[name]
+	meta.Label = iconLabel(s.str(b["label"]), strings.TrimSuffix(name, filepath.Ext(name)))
+	idx.Icons[name] = meta
+	if err := s.saveIconIndex(idx); err != nil {
+		s.err(w, 400, "写入图标索引失败: "+err.Error())
+		return
+	}
+	s.json(w, 200, map[string]any{"ok": true, "name": name, "label": meta.Label, "icons": s.listTopoIcons()})
+}
+
+func (s *Server) iconDelete(w http.ResponseWriter, b map[string]any) {
+	name := filepath.Base(strings.TrimSpace(s.str(b["name"])))
+	if !iconNameRe.MatchString(name) {
+		s.err(w, 400, "名称不合法")
+		return
+	}
+	used := s.iconUsage()[name]
+	if used == nil {
+		used = []string{}
+	}
+	if len(used) > 0 && !toBool(b["force"]) {
+		lim := len(used)
+		if lim > 5 {
+			lim = 5
+		}
+		msg := fmt.Sprintf("还有 %d 台设备在使用该图标：%s", len(used), strings.Join(used[:lim], "、"))
+		s.json(w, 409, map[string]any{"error": msg, "usedBy": used})
+		return
+	}
+	_ = os.Remove(filepath.Join(s.iconDir(), name))
+	idx := s.readIconIndex()
+	delete(idx.Icons, name)
+	_ = s.saveIconIndex(idx)
+	cleared := 0
+	if toBool(b["force"]) && len(used) > 0 {
+		doc := s.loadTopo()
+		url := "/api/topology/icon/" + name
+		for id, store := range doc.Devices {
+			changed := false
+			for _, n := range store.Nodes {
+				if strings.TrimSpace(fmt.Sprint(n["icon"])) == url {
+					n["icon"] = ""
+					changed = true
+					cleared++
+				}
+			}
+			if changed {
+				doc.Devices[id] = store
+			}
+		}
+		_ = s.saveTopo(doc)
+	}
+	s.json(w, 200, map[string]any{"ok": true, "name": name, "clearedNodes": cleared, "icons": s.listTopoIcons()})
 }
 
 func (s *Server) serveTopologyIcon(w http.ResponseWriter, r *http.Request) {
 	name := filepath.Base(strings.TrimPrefix(r.URL.Path, "/api/topology/icon/"))
-	if name == "" || name == "." {
+	if !iconNameRe.MatchString(name) {
 		http.NotFound(w, r)
 		return
 	}
-	fp := filepath.Join(s.cfg.DataDir, "topology-icons", name)
-	if _, err := os.Stat(fp); err != nil {
+	fp := filepath.Join(s.iconDir(), name)
+	if st, err := os.Stat(fp); err != nil || st.IsDir() {
 		http.NotFound(w, r)
 		return
 	}
@@ -493,7 +733,15 @@ func (s *Server) serveTopologyIcon(w http.ResponseWriter, r *http.Request) {
 		mime = "image/jpeg"
 	}
 	w.Header().Set("Content-Type", mime)
-	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if ext == ".svg" {
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+	}
+	if iconHashRe.MatchString(name) {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+	}
 	http.ServeFile(w, r, fp)
 }
 
@@ -610,7 +858,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		}
 		return n
 	}
-	icons := restoreDir("topology-icons", `^[a-zA-Z0-9_\-\p{Han} .]+\.(png|jpe?g|webp|gif|svg)$`, "icons")
+	icons := restoreDir("topology-icons", `^(index\.json|[a-zA-Z0-9_\-\p{Han} .]+\.(png|jpe?g|webp|gif|svg))$`, "icons")
 	avatars := restoreDir(filepath.Join("user", "avatar"), `^[a-zA-Z0-9_-]+\.png$`, "avatar")
 	s.mon.signal()
 	s.json(w, 200, map[string]any{

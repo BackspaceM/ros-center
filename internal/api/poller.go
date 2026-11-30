@@ -1112,6 +1112,7 @@ func numBytesROS(v string) float64 {
 	return f * mult
 }
 
+/* parseRosUptime 把 RouterOS 时长转成秒数，兼容 7.x 的 1d13h30m17s 与 6.x 的 1w2d03:04:05 */
 func parseRosUptime(v string) any {
 	v = strings.TrimSpace(v)
 	if v == "" {
@@ -1148,6 +1149,19 @@ func parseRosUptime(v string) any {
 		if c >= '0' && c <= '9' {
 			num += string(c)
 			continue
+		}
+		if c == ':' && num != "" {
+			n, _ := strconv.ParseInt(num, 10, 64)
+			total += n * 3600
+			num = ""
+			parts := strings.Split(v[i+1:], ":")
+			units := []int64{60, 1}
+			for j := 0; j < len(parts) && j < 2; j++ {
+				if x, err := strconv.ParseInt(strings.TrimSpace(parts[j]), 10, 64); err == nil {
+					total += x * units[j]
+				}
+			}
+			return total
 		}
 		flush(c)
 	}
