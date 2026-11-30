@@ -587,6 +587,25 @@ func (s *Server) setUpdateBusy(busy bool, version, msg string) {
 	writeJSONFile(s.updateFilePath("update-state.json"), state)
 }
 
+/* 把 update-state.json 的 busy/progress 复位为 idle。
+   更新流程结束（helper 写完结果）或进程重启时调用，防止卡在 "busy=true + pull" 的假更新中状态。
+   helper 容器内没有 Server 对象，因此用 dataDir 直接定位状态文件。 */
+func writeUpdateStateIdle(dataDir string) {
+	path := filepath.Join(dataDir, "update-state.json")
+	state := map[string]any{}
+	if !readJSONFile(path, &state) {
+		return
+	}
+	st, _ := state["status"].(map[string]any)
+	if st == nil {
+		st = map[string]any{}
+	}
+	st["busy"] = false
+	st["progress"] = nil
+	state["status"] = st
+	writeJSONFile(path, state)
+}
+
 /* ---------- Docker 更新：拉镜像 + 生成计划 + 启动 helper ---------- */
 
 func (s *Server) applyDockerUpdate(cfg map[string]any, version string) (map[string]any, error) {
@@ -733,6 +752,8 @@ func RunUpdateWorker(payloadB64 string) {
 	writeResult := func(r map[string]any) {
 		writeJSONFile(resultFile, r)
 		_ = os.Remove(p.PendingFile)
+		// 重建已结束：无论成败都清除 busy，避免数据卷里的陈旧状态被新容器继承
+		writeUpdateStateIdle(resultDir)
 	}
 	call := func(method, path string, body any) dockerResp {
 		r, _ := dockerReq(ctx, method, path, body, apiVer)
@@ -1123,7 +1144,34 @@ func HandleCLI(args []string) bool {
 
 var lastAutoApplyKey = ""
 
+/* 启动自愈：清理数据卷中遗留的“假更新中”状态。
+   判定为陈旧的条件：busy=true 且没有任何未完成的 pending 计划文件。
+   （正常更新进行中一定存在 docker/app update-pending.json；helper 完成后会删除它。） */
+func (s *Server) recoverStaleUpdateState() {
+	state := map[string]any{}
+	if !readJSONFile(s.updateFilePath("update-state.json"), &state) {
+		return
+	}
+	st, _ := state["status"].(map[string]any)
+	if st == nil || !toBoolVal(st["busy"], false) {
+		return
+	}
+	for _, name := range []string{dockerPending, desktopPending} {
+		if _, err := os.Stat(s.updateFilePath(name)); err == nil {
+			return // 仍有进行中的更新计划，保留 busy
+		}
+	}
+	// 有结果文件且标记完成，或没有任何 pending：陈旧状态，复位
+	st["busy"] = false
+	st["progress"] = nil
+	state["status"] = st
+	writeJSONFile(s.updateFilePath("update-state.json"), state)
+}
+
 func (s *Server) startAutoUpdate() {
+	// 启动自愈：若上次更新中断遗留 busy=true，但 pending 计划已不在（说明重建早已结束或服务被中断），
+	// 清掉陈旧 busy/progress，避免数据卷继承导致 UI 永远显示“更新中 / 已下载新镜像”。
+	s.recoverStaleUpdateState()
 	go func() {
 		// 启动后先等一小段时间再首次检查，避免与启动流程争抢资源
 		time.Sleep(20 * time.Second)
