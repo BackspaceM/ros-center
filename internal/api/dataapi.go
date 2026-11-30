@@ -862,13 +862,19 @@ func (s *Server) handleLinkQuality(w http.ResponseWriter, r *http.Request) {
 	}
 	netwatch := []qualityTarget{}
 	var c *routeros.Client
-	if d != nil && mode != "icmp" {
+	/* ICMP 模式必须通过 RouterOS API 执行 /ping，因此同样需要建连；
+	   只有 Netwatch 状态读取需要按模式区分（icmp 模式不读 Netwatch，避免用探针状态覆盖实时 ping）。 */
+	if d != nil {
 		if d.Demo {
-			netwatch = parseNetwatch(s.demoTopoRows(d.ID, "netwatch"))
+			if mode != "icmp" {
+				netwatch = parseNetwatch(s.demoTopoRows(d.ID, "netwatch"))
+			}
 		} else if cl, err := s.deviceClient(d); err == nil {
 			c = cl
-			if rows, err := execRows(cl, "/tool/netwatch"); err == nil {
-				netwatch = parseNetwatch(rows)
+			if mode != "icmp" {
+				if rows, err := execRows(cl, "/tool/netwatch"); err == nil {
+					netwatch = parseNetwatch(rows)
+				}
 			}
 		}
 	}

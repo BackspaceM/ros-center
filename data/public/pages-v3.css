@@ -216,7 +216,7 @@
 
 /* 用户与权限：头像 / 2FA / 权限矩阵 */
 .ui-v2 .u-avatar i { font-style: normal; }
-.ui-v2 .u-avatar.has-photo { overflow: hidden; padding: 0; }
+.ui-v2 .u-avatar.has-photo { overflow: hidden; padding: 0; border-radius: 50%; }
 .ui-v2 .u-avatar.has-photo i { display: none; }
 .ui-v2 .u-avatar.has-photo img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
 .ui-v2 .content.dash .u-avatar.sm { width: 22px; height: 22px; font-size: 9px; }
@@ -238,8 +238,34 @@
 .ui-v2 .av-up-drop small { font-size: 10px; color: var(--v2-faint); }
 .ui-v2 .av-up-drop:hover, .ui-v2 .av-up-drop.is-over { border-color: var(--v2-accent); background: var(--v2-accent-soft); }
 .ui-v2 .av-up-drop.is-over b, .ui-v2 .av-up-drop:hover b { color: var(--v2-accent-ink); }
-.ui-v2 .av-up-drop.has-file { border-style: solid; border-color: color-mix(in srgb, var(--v2-green) 45%, var(--v2-line)); }
 .ui-v2 .av-up-file { display: flex; align-items: center; gap: 9px; padding: 8px 11px; border: 1px solid var(--v2-line-soft); border-radius: 8px; background: var(--v2-surface-2); }
+/* 头像裁剪：圆形取景框，拖动定位，滑杆 / 滚轮 100%–300% 缩放 */
+.ui-v2 .av-crop-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.ui-v2 .av-mode { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--v2-line); border-radius: 8px; background: var(--v2-surface-3); }
+.ui-v2 .av-mode label { position: relative; cursor: pointer; }
+.ui-v2 .av-mode input { position: absolute; opacity: 0; pointer-events: none; }
+.ui-v2 .av-mode span { display: block; padding: 4px 10px; border-radius: 6px; font-size: 10.5px; color: var(--v2-muted); }
+.ui-v2 .av-mode input:checked + span { background: var(--v2-surface); color: var(--v2-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
+.ui-v2 .av-anim { width: min(260px, 100%); aspect-ratio: 1 / 1; border-radius: 50%; overflow: hidden; background: var(--v2-surface-3); box-shadow: inset 0 0 0 1px var(--v2-line-soft); }
+.ui-v2 .av-anim img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ui-v2 .av-crop {
+  position: relative; width: min(260px, 100%); aspect-ratio: 1 / 1;
+  border-radius: 50%; overflow: hidden; background: var(--v2-surface-3);
+  cursor: grab; touch-action: none; user-select: none;
+  box-shadow: inset 0 0 0 1px var(--v2-line-soft);
+}
+.ui-v2 .av-crop.is-drag { cursor: grabbing; }
+.ui-v2 .av-crop img { position: absolute; left: 0; top: 0; max-width: none; max-height: none; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+.ui-v2 .av-crop::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .22); pointer-events: none; }
+.ui-v2 .av-crop-tools { display: flex; align-items: center; gap: 8px; width: min(260px, 100%); }
+.ui-v2 .av-crop-tools input[type="range"] { flex: 1; min-width: 0; accent-color: var(--v2-accent); cursor: pointer; }
+.ui-v2 .av-zoom-btn {
+  flex: none; width: 26px; height: 26px; display: grid; place-items: center;
+  border: 1px solid var(--v2-line); border-radius: 7px; background: var(--v2-surface-2);
+  color: var(--v2-ink-2); font-size: 15px; line-height: 1; cursor: pointer;
+}
+.ui-v2 .av-zoom-btn:hover { border-color: var(--v2-accent); color: var(--v2-accent-ink); }
+.ui-v2 .av-crop-hint { font-size: 10px; color: var(--v2-faint); }
 .ui-v2 .av-up-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 600; color: var(--v2-ink); }
 .ui-v2 .av-up-file-size { flex: none; font: 10.5px/1 var(--v2-mono); color: var(--v2-faint); }
 .ui-v2 .twofa-secret { flex-direction: column; align-items: stretch; gap: 7px; }

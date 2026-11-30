@@ -494,19 +494,40 @@
       </div></div></section>`;
   }
   function errCard() {
-    let rxErr = 0, txErr = 0, rxDrop = 0, txDrop = 0, coll = 0, hasField = false;
-    const rows = IV.data.interfaces || [];
-    rows.forEach((r) => {
-      if ('rx-error' in r || 'rxErrors' in r || 'rx-drop' in r || 'rxDrops' in r) hasField = true;
-      rxErr += num(r['rx-error'] != null ? r['rx-error'] : r.rxErrors);
-      txErr += num(r['tx-error'] != null ? r['tx-error'] : r.txErrors);
-      rxDrop += num(r['rx-drop'] != null ? r['rx-drop'] : r.rxDrops);
-      txDrop += num(r['tx-drop'] != null ? r['tx-drop'] : r.txDrops);
-      coll += num(r.collisions != null ? r.collisions : r.collision);
+    /* 两路数据按接口名合并、逐字段取最大值：
+       config(/interface/print) 可能缺部分字段，snapshot 轮询计数器可能滞后，
+       任一路有真实非零值都不应被另一路的 0 覆盖。 */
+    const cfg = {}; // name -> { rxErr, txErr, rxDrop, txDrop, coll }
+    (IV.data.interfaces || []).forEach((r) => {
+      const name = String(r.name || r['default-name'] || '');
+      if (!name) return;
+      if (!cfg[name]) cfg[name] = { rxErr: 0, txErr: 0, rxDrop: 0, txDrop: 0, coll: 0 };
+      const c = cfg[name];
+      c.rxErr  = Math.max(c.rxErr,  num(r['rx-error'] != null ? r['rx-error'] : r.rxErrors));
+      c.txErr  = Math.max(c.txErr,  num(r['tx-error'] != null ? r['tx-error'] : r.txErrors));
+      c.rxDrop = Math.max(c.rxDrop, num(r['rx-drop'] != null ? r['rx-drop'] : r.rxDrops));
+      c.txDrop = Math.max(c.txDrop, num(r['tx-drop'] != null ? r['tx-drop'] : r.txDrops));
+      c.coll   = Math.max(c.coll,   num(r.collisions != null ? r.collisions : r.collision));
     });
-    /* 演示/旧固件下 config 行无错误字段时，回退到 snapshot 真实计数器 */
-    if (!hasField && rows.length) liveIfaces().forEach((i) => {
-      rxErr += num(i.rxErrors); txErr += num(i.txErrors); rxDrop += num(i.rxDrops); txDrop += num(i.txDrops);
+    const live = {}; // name -> { rxErr, txErr, rxDrop, txDrop }
+    liveIfaces().forEach((i) => {
+      const name = String(i.name || '');
+      if (!name) return;
+      if (!live[name]) live[name] = { rxErr: 0, txErr: 0, rxDrop: 0, txDrop: 0 };
+      const l = live[name];
+      l.rxErr  = Math.max(l.rxErr,  num(i.rxErrors));
+      l.txErr  = Math.max(l.txErr,  num(i.txErrors));
+      l.rxDrop = Math.max(l.rxDrop, num(i.rxDrops));
+      l.txDrop = Math.max(l.txDrop, num(i.txDrops));
+    });
+    let rxErr = 0, txErr = 0, rxDrop = 0, txDrop = 0, coll = 0;
+    new Set([...Object.keys(cfg), ...Object.keys(live)]).forEach((name) => {
+      const c = cfg[name] || {}, l = live[name] || {};
+      rxErr  += Math.max(num(c.rxErr),  num(l.rxErr));
+      txErr  += Math.max(num(c.txErr),  num(l.txErr));
+      rxDrop += Math.max(num(c.rxDrop), num(l.rxDrop));
+      txDrop += Math.max(num(c.txDrop), num(l.txDrop));
+      coll   += num(c.coll);
     });
     const drops = rxDrop + txDrop;
     const bad = rxErr + txErr + drops + coll;

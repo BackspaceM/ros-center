@@ -450,7 +450,7 @@ body.ui-v2 .gauge-sub {
 }
 
 /* ============================================================
-   拓扑 × DHCP：联动按钮、租约抽屉、节点状态点
+   拓扑 × DHCP：节点租约状态点（联动按钮与弹窗均已移除）
    ============================================================ */
 .topo-dhcp-dot { display: none; pointer-events: none; stroke: var(--card); stroke-width: 1.4; }
 .topo-dhcp-dot.bound { display: block; fill: var(--green); }

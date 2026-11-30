@@ -253,7 +253,8 @@ func (s *Server) autoTopology(d *device, demo bool) ([]map[string]any, []map[str
 			continue
 		}
 		addr := strV(row, "address")
-		name := strV(row, "host-name")
+		hostName := strV(row, "host-name")
+		name := hostName
 		if name == "" {
 			name = addr
 		}
@@ -274,8 +275,11 @@ func (s *Server) autoTopology(d *device, demo bool) ([]map[string]any, []map[str
 		nodeName := name
 		typ := leaseTypeFromName(name)
 		if cn != nil {
-			if v := fmt.Sprint(cn["name"]); v != "" {
-				nodeName = v
+			/* 终端上报了 host-name 时主机名以 DHCP 为准；没上报才用本地自定义名 */
+			if hostName == "" {
+				if v := fmt.Sprint(cn["name"]); v != "" {
+					nodeName = v
+				}
 			}
 			if v := fmt.Sprint(cn["type"]); v != "" && v != "<nil>" {
 				typ = v

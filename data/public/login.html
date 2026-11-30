@@ -9,19 +9,26 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
   :root{
-    --bg:#f4f6f9; --card:#ffffff; --ink:#171b22; --muted:#7c8592; --line:#e3e7ee;
-    --soft:#f2f5f8; --accent:#2563eb; --accent-hover:#1d4ed8; --err:#e5484d; --ok:#16a271;
-    --panel:#0f1520; --panel-ink:#f2f5fa; --panel-muted:#8f9bad;
-    --ring:color-mix(in srgb,var(--accent) 15%,transparent);
-    --shadow:0 1px 2px rgba(16,24,40,.04),0 18px 44px rgba(16,24,40,.08);
+    --bg:#edf1f9; --card:#ffffff; --ink:#171b22; --muted:#7c8592; --faint:#98a1af;
+    --line:#e3e7ee; --soft:#f2f5f8; --accent:#2563eb; --accent-hover:#1d4ed8; --accent-2:#7c3aed;
+    --err:#e5484d; --ok:#16a271;
+    --ring:color-mix(in srgb,var(--accent) 16%,transparent);
+    --glass-a:rgba(255,255,255,.86); --glass-b:rgba(255,255,255,.72);
+    --glass-line:rgba(255,255,255,.92); --sheen:rgba(255,255,255,.55);
+    --chip-bg:rgba(255,255,255,.66); --chip-line:rgba(255,255,255,.9);
+    --input-bg:rgba(255,255,255,.85); --seg-bg:rgba(240,244,250,.9);
+    --shadow:0 2px 6px rgba(16,24,40,.05),0 34px 80px -22px color-mix(in srgb,var(--accent) 28%,transparent);
+    --font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
   }
   html[data-scheme="dark"]{
-    --bg:#0b0d11; --card:#15181e; --ink:#eef0f3; --muted:#8b929c; --line:#272c34;
-    --soft:#1b1f26; --accent:#4a90ff; --accent-hover:#3a7ce8;
-    --panel:#0d1119; --panel-ink:#eef2f8; --panel-muted:#8a96a8;
-    --shadow:0 1px 2px rgba(0,0,0,.3),0 22px 48px rgba(0,0,0,.42);
+    --bg:#0b0d11; --card:#15181e; --ink:#eef0f3; --muted:#8b929c; --faint:#6f7782;
+    --line:#272c34; --soft:#1b1f26; --accent:#4a90ff; --accent-hover:#3a7ce8; --accent-2:#a78bfa;
+    --glass-a:rgba(21,25,32,.88); --glass-b:rgba(16,20,27,.8);
+    --glass-line:rgba(255,255,255,.08); --sheen:rgba(255,255,255,.045);
+    --chip-bg:rgba(20,24,31,.62); --chip-line:rgba(255,255,255,.07);
+    --input-bg:rgba(13,17,23,.6); --seg-bg:rgba(255,255,255,.05);
+    --shadow:0 2px 6px rgba(0,0,0,.3),0 34px 80px -22px color-mix(in srgb,var(--accent) 20%,transparent);
   }
-  /* 其它配色沿用各自强调色 */
   html[data-scheme="light"][data-theme="default"]{--accent:#2563eb;--accent-hover:#1d4ed8}
   html[data-scheme="light"][data-theme="ocean"]{--accent:#1f8fbf;--accent-hover:#16749c}
   html[data-scheme="light"][data-theme="aurora"]{--accent:#2ab8e0;--accent-hover:#1598bd}
@@ -40,187 +47,279 @@
   html{color-scheme:light}
   html[data-scheme="dark"]{color-scheme:dark}
   *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-    color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
+  [hidden]{display:none!important}
+  body{
+    margin:0;min-height:100vh;font:14px/1.55 var(--font);color:var(--ink);
+    background:
+      radial-gradient(1100px 680px at 74% -12%,color-mix(in srgb,var(--accent) 10%,transparent) 0%,transparent 62%),
+      radial-gradient(900px 620px at 6% 108%,color-mix(in srgb,var(--accent) 8%,transparent) 0%,transparent 58%),
+      var(--bg);
+    -webkit-font-smoothing:antialiased;overflow-x:hidden;
+  }
+  html[data-scheme="dark"] body{
+    background:
+      radial-gradient(1100px 680px at 74% -12%,color-mix(in srgb,var(--accent) 16%,transparent) 0%,transparent 62%),
+      radial-gradient(900px 620px at 6% 108%,color-mix(in srgb,var(--accent-2) 10%,transparent) 0%,transparent 58%),
+      var(--bg);
+  }
   svg{display:block}
   .ic{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-  .shell{min-height:100vh;display:grid;grid-template-columns:minmax(400px,46%) minmax(0,1fr)}
 
-  /* ── 左侧品牌面板 ── */
-  .brand-panel{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:48px;
-    padding:44px 48px 40px;background:var(--panel);color:var(--panel-ink)}
-  .brand-panel::before{content:"";position:absolute;z-index:0;inset:-25% -30% auto;height:75%;pointer-events:none;
-    background:radial-gradient(46% 52% at 32% 34%,color-mix(in srgb,var(--accent) 30%,transparent),transparent 72%),
-      radial-gradient(34% 40% at 82% 8%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 70%)}
-  .brand-panel::after{content:"";position:absolute;z-index:0;inset:0;pointer-events:none;
-    background-image:radial-gradient(circle at 50% 50%,rgba(255,255,255,.055) 0 1px,transparent 1px 26px);
+  .bg{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+  .blob{position:absolute;border-radius:50%;filter:blur(78px);opacity:.46;will-change:transform}
+  .b1{width:56vw;height:56vw;max-width:780px;max-height:780px;left:-12vw;top:-20vh;
+    background:radial-gradient(circle at 35% 35%,color-mix(in srgb,var(--accent) 45%,#c9d8ff),var(--accent) 48%,transparent 70%);
+    animation:drift-a 24s ease-in-out infinite alternate}
+  .b2{width:46vw;height:46vw;max-width:660px;max-height:660px;right:-10vw;top:8vh;
+    background:radial-gradient(circle at 55% 45%,color-mix(in srgb,var(--accent-2) 38%,#e8dcff),var(--accent-2) 50%,transparent 72%);
+    opacity:.4;animation:drift-b 28s ease-in-out infinite alternate}
+  .b3{width:38vw;height:38vw;max-width:560px;max-height:560px;left:36vw;bottom:-24vh;
+    background:radial-gradient(circle at 50% 40%,color-mix(in srgb,var(--accent) 28%,#c9f2ff),color-mix(in srgb,var(--accent) 65%,#38bdf8) 50%,transparent 72%);
+    opacity:.3;animation:drift-c 21s ease-in-out infinite alternate}
+  html[data-scheme="dark"] .blob{opacity:.28}
+  html[data-scheme="dark"] .b3{opacity:.18}
+  @keyframes drift-a{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(9vw,7vh,0) scale(1.12)}}
+  @keyframes drift-b{from{transform:translate3d(0,0,0) scale(1.06)}to{transform:translate3d(-7vw,10vh,0) scale(.94)}}
+  @keyframes drift-c{from{transform:translate3d(0,0,0) scale(.96)}to{transform:translate3d(-8vw,-6vh,0) scale(1.1)}}
+  .dotgrid{position:absolute;inset:0;
+    background-image:radial-gradient(circle,color-mix(in srgb,var(--accent) 17%,transparent) 0 1px,transparent 1.4px);
     background-size:26px 26px;
-    -webkit-mask-image:linear-gradient(180deg,rgba(0,0,0,.7),rgba(0,0,0,.25) 45%,transparent 85%);
-    mask-image:linear-gradient(180deg,rgba(0,0,0,.7),rgba(0,0,0,.25) 45%,transparent 85%)}
-  .bp-head,.bp-hero,.bp-foot{position:relative;z-index:1}
-  .bp-head{display:flex;align-items:center;gap:12px}
-  .bp-logo{width:38px;height:38px;flex:none;border-radius:11px;overflow:hidden;
-    box-shadow:0 10px 26px color-mix(in srgb,var(--accent) 38%,transparent)}
-  .bp-logo img{width:100%;height:100%;display:block}
-  .bp-name{display:flex;align-items:center;gap:10px;font-size:16.5px;font-weight:800;letter-spacing:-.3px}
-  .bp-name small{padding:2px 8px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);
-    color:var(--panel-muted);font-size:9px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
-  .bp-hero{max-width:460px;margin:auto 0}
-  .bp-hero h2{margin:0 0 13px;font-size:31px;line-height:1.22;letter-spacing:-.7px;font-weight:700;color:var(--panel-ink)}
-  .bp-hero>p{margin:0 0 32px;max-width:410px;color:var(--panel-muted);font-size:13.5px;line-height:1.6}
-  .bp-feats{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:19px}
-  .bp-feats li{display:flex;align-items:flex-start;gap:13px}
-  .bp-ico{flex:none;width:35px;height:35px;border-radius:10px;display:grid;place-items:center;
-    color:color-mix(in srgb,var(--accent) 55%,#fff);
-    background:color-mix(in srgb,var(--accent) 16%,transparent);
-    border:1px solid color-mix(in srgb,var(--accent) 28%,transparent)}
-  .bp-ico svg{width:17px;height:17px}
-  .bp-feats b{display:block;font-size:13px;font-weight:600;line-height:1.4;color:var(--panel-ink)}
-  .bp-feats small{display:block;margin-top:2px;font-size:12px;color:var(--panel-muted)}
-  .bp-foot{display:flex;align-items:center;gap:9px;color:var(--panel-muted);font-size:11.5px;letter-spacing:.05em}
-  .bp-foot .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);
-    box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 20%,transparent)}
+    -webkit-mask-image:radial-gradient(760px 560px at 50% 46%,#000 0%,rgba(0,0,0,.45) 58%,transparent 82%);
+    mask-image:radial-gradient(760px 560px at 50% 46%,#000 0%,rgba(0,0,0,.45) 58%,transparent 82%);
+    opacity:.55}
+  html[data-scheme="dark"] .dotgrid{opacity:.35}
 
-  /* ── 右侧登录区 ── */
-  .auth{display:flex;align-items:center;justify-content:center;padding:56px 28px;background:var(--bg)}
-  html[data-theme="porcelain"] .auth{background-color:var(--bg);
-    background-image:radial-gradient(circle at 50% 50%,rgba(26,79,156,.09) 0 1px,transparent 1px 12px);background-size:104px 104px}
-  .auth-inner{width:100%;max-width:392px}
-  .auth-brand{display:none}
-  h1{margin:0 0 6px;font-size:22px;font-weight:650;letter-spacing:-.4px}
-  .sub{margin:0 0 22px;color:var(--muted);font-size:12.5px}
-  .hint{margin:0 0 18px;padding:9px 12px;border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));
-    border-radius:9px;background:color-mix(in srgb,var(--accent) 6%,var(--card));color:var(--ink);
-    font-size:11.5px;line-height:1.6}
-  .hint code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);
-    border:1px solid var(--line);border-radius:4px;padding:0 4px}
-  label{display:block;font-size:12px;font-weight:500;margin:0 0 7px;color:var(--muted)}
-  .field{margin-bottom:16px}
+  .floaters{position:absolute;inset:0;font-size:11.5px}
+  .chip{position:absolute;display:flex;align-items:center;gap:10px;padding:10px 14px 10px 11px;
+    border-radius:13px;background:var(--chip-bg);border:1px solid var(--chip-line);
+    box-shadow:0 12px 34px -12px color-mix(in srgb,var(--accent) 22%,transparent);
+    backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);
+    white-space:nowrap;animation:float 7s ease-in-out infinite}
+  .chip .ci{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none;
+    color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--card));
+    border:1px solid color-mix(in srgb,var(--accent) 16%,var(--card))}
+  .chip .ci svg{width:15px;height:15px}
+  .chip b{display:block;font-size:12px;font-weight:650;letter-spacing:-.1px;line-height:1.35;color:var(--ink)}
+  .chip small{display:block;color:var(--muted);font-size:10.5px;line-height:1.3}
+  .f1{left:max(24px,calc(50% - 430px));top:23%}
+  .f2{left:max(18px,calc(50% - 400px));bottom:22%;animation-delay:-2.6s}
+  .f3{right:max(24px,calc(50% - 425px));top:19%;animation-delay:-1.4s}
+  .f4{right:max(18px,calc(50% - 395px));bottom:25%;animation-delay:-4.2s}
+  @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-11px)}}
+
+  .stage{position:relative;z-index:2;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:56px 22px}
+  .card{position:relative;width:100%;max-width:432px;border-radius:20px;padding:30px 34px 22px;
+    background:linear-gradient(180deg,var(--glass-a),var(--glass-b));
+    border:1px solid var(--glass-line);
+    box-shadow:var(--shadow);backdrop-filter:blur(24px) saturate(160%);
+    -webkit-backdrop-filter:blur(24px) saturate(160%);
+    animation:rise .7s cubic-bezier(.2,.7,.25,1) both}
+  @property --ga{syntax:"<angle>";inherits:false;initial-value:0deg}
+  .card::before{content:"";position:absolute;inset:-1.5px;border-radius:22px;padding:1.5px;pointer-events:none;
+    background:conic-gradient(from var(--ga),transparent,color-mix(in srgb,var(--accent) 65%,transparent) 18%,
+      color-mix(in srgb,var(--accent-2) 60%,transparent) 38%,color-mix(in srgb,var(--accent) 40%,transparent) 58%,transparent 78%);
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    -webkit-mask-composite:xor;mask-composite:exclude;
+    animation:edge 7s linear infinite}
+  .card::after{content:"";position:absolute;inset:1px;border-radius:19px;pointer-events:none;
+    background:linear-gradient(180deg,var(--sheen),transparent 32%);
+    -webkit-mask:linear-gradient(#000,transparent 45%);mask:linear-gradient(#000,transparent 45%)}
+  @keyframes edge{to{--ga:360deg}}
+  @keyframes rise{from{opacity:0;transform:translateY(22px) scale(.985)}to{opacity:1;transform:none}}
+  .card.settled{animation:none}
+  .card.shake{animation:shake .42s cubic-bezier(.36,.07,.19,.97)}
+  @keyframes shake{10%,90%{transform:translateX(-1px)}20%,80%{transform:translateX(3px)}30%,50%,70%{transform:translateX(-5px)}40%,60%{transform:translateX(5px)}}
+  .card.glow::before{animation:edge 1.1s linear infinite;filter:brightness(1.35)}
+
+  .brand{position:relative;z-index:1;display:flex;align-items:center;gap:12px}
+  .mark{position:relative;width:44px;height:44px;flex:none;border-radius:13px;overflow:hidden;
+    box-shadow:0 12px 26px -8px color-mix(in srgb,var(--accent) 55%,transparent)}
+  .mark img{width:100%;height:100%;display:block}
+  .mark::after{content:"";position:absolute;inset:0;border-radius:inherit;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.35);animation:breathe 3.6s ease-in-out infinite}
+  @keyframes breathe{0%,100%{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 0 0 0 color-mix(in srgb,var(--accent) 25%,transparent)}
+    50%{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 0 0 7px transparent}}
+  .brand-txt{min-width:0}
+  .brand-txt b{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:800;letter-spacing:-.35px;line-height:1.25}
+  .brand-txt b small{padding:2px 7px;border-radius:999px;background:color-mix(in srgb,var(--accent) 8%,var(--card));
+    border:1px solid color-mix(in srgb,var(--accent) 16%,var(--line));color:var(--accent);
+    font-size:8.5px;font-weight:700;letter-spacing:.11em;text-transform:uppercase}
+  .brand-txt span{display:block;color:var(--muted);font-size:10.5px;letter-spacing:.04em;margin-top:2px}
+  .status-pill{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:999px;
+    background:var(--chip-bg);border:1px solid var(--chip-line);color:var(--muted);
+    font-size:10px;white-space:nowrap}
+  .status-pill i{width:6px;height:6px;border-radius:50%;background:var(--ok);
+    box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 16%,transparent);animation:blink 2.6s ease-in-out infinite}
+  .status-pill.off i{background:var(--err);box-shadow:0 0 0 3px color-mix(in srgb,var(--err) 16%,transparent);animation:none}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+
+  .seg{position:relative;z-index:1;display:grid;grid-template-columns:1fr 1fr;margin:22px 0 20px;padding:4px;
+    background:var(--seg-bg);border:1px solid color-mix(in srgb,var(--line) 72%,var(--card));border-radius:11px}
+  .seg .slider{position:absolute;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:8px;
+    background:var(--card);box-shadow:0 1px 2px rgba(16,24,40,.06),0 4px 10px -2px rgba(16,24,40,.08);
+    transition:transform .3s cubic-bezier(.3,.8,.3,1)}
+  .seg.setup .slider{transform:translateX(100%)}
+  .seg button{position:relative;z-index:1;height:32px;border:0;background:none;cursor:pointer;
+    font:600 12.5px var(--font);color:var(--muted);border-radius:8px;transition:color .2s;padding:0}
+  .seg button.on{color:var(--ink)}
+  .seg button:disabled{cursor:not-allowed;opacity:.55}
+  .seg button:not(:disabled):hover{color:var(--ink)}
+
+  .auth-body{position:relative;z-index:1}
+  .seg[hidden] + h1{margin-top:18px}
+  h1{margin:0 0 5px;font-size:23px;font-weight:680;letter-spacing:-.5px;line-height:1.3}
+  .sub{margin:0 0 18px;color:var(--muted);font-size:12.5px}
+  .hint{margin:0 0 16px;padding:9px 12px;border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));
+    border-radius:9px;background:color-mix(in srgb,var(--accent) 5%,var(--card));color:var(--ink);
+    font-size:11.5px;line-height:1.6;animation:rise .35s ease both}
+
+  .field{margin-bottom:14px}
+  label{display:block;font-size:11.5px;font-weight:550;margin:0 0 6px;color:var(--muted)}
   .ctl{position:relative}
-  .ctl .ico{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:17px;height:17px;
-    color:var(--muted);pointer-events:none}
-  .ctl .ico svg{width:17px;height:17px}
-  input{width:100%;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);
-    padding:0 12px 0 38px;font:inherit;outline:none;transition:border-color .15s,box-shadow .15s,background-color .15s}
-  input::placeholder{color:var(--muted);opacity:.75}
-  input:focus{border-color:var(--accent);box-shadow:0 0 0 3.5px var(--ring)}
+  .ctl .ico{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--faint);pointer-events:none;transition:color .18s}
+  .ctl .ico svg{width:16px;height:16px}
+  input{width:100%;height:43px;border:1px solid var(--line);border-radius:10px;background:var(--input-bg);color:var(--ink);
+    padding:0 12px 0 37px;font:inherit;outline:none;
+    transition:border-color .16s,box-shadow .16s,background-color .16s}
+  input::placeholder{color:var(--faint);opacity:.8}
+  input:focus{border-color:var(--accent);background:var(--card);box-shadow:0 0 0 3.5px var(--ring)}
+  .ctl:focus-within .ico{color:var(--accent)}
   .field.pw input{padding-right:44px}
-  .eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;border-radius:8px;
-    background:transparent;color:var(--muted);cursor:pointer;display:grid;place-items:center}
+  .eye{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;border-radius:8px;
+    background:transparent;color:var(--faint);cursor:pointer;display:grid;place-items:center}
   .eye:hover{background:var(--soft);color:var(--ink)}
-  .eye svg{width:17px;height:17px}
+  .eye svg{width:16px;height:16px}
   .eye .i-off{display:none}
   .eye.on .i-on{display:none}
   .eye.on .i-off{display:block}
   .ctl.ok input{border-color:color-mix(in srgb,var(--ok) 55%,var(--line))}
-  .ctl.bad input{border-color:color-mix(in srgb,var(--err) 60%,var(--line))}
-  .btn{position:relative;width:100%;height:44px;margin-top:6px;border:0;border-radius:10px;cursor:pointer;
-    font:600 14px inherit;color:#fff;
-    background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 90%,#fff),var(--accent));
-    box-shadow:0 1px 2px rgba(16,24,40,.12),0 10px 22px color-mix(in srgb,var(--accent) 24%,transparent);
-    transition:filter .15s,transform .06s}
-  .btn:hover{filter:brightness(1.06)}
+  .ctl.bad input{border-color:color-mix(in srgb,var(--err) 62%,var(--line));box-shadow:0 0 0 3px color-mix(in srgb,var(--err) 9%,transparent)}
+
+  .btn{position:relative;width:100%;height:44px;margin-top:2px;border:0;border-radius:10px;cursor:pointer;overflow:hidden;
+    font:600 14px var(--font);color:#fff;
+    background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 88%,#fff),var(--accent));
+    box-shadow:0 1px 2px rgba(16,24,40,.14),0 12px 26px -8px color-mix(in srgb,var(--accent) 55%,transparent);
+    transition:filter .16s,transform .07s,box-shadow .2s}
+  .btn::after{content:"";position:absolute;top:-40%;bottom:-40%;left:-30%;width:26%;transform:skewX(-20deg);
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.34),transparent);transition:left .55s ease;pointer-events:none}
+  .btn:hover{filter:brightness(1.05);box-shadow:0 1px 2px rgba(16,24,40,.14),0 16px 32px -8px color-mix(in srgb,var(--accent) 62%,transparent)}
+  .btn:hover::after{left:118%}
   .btn:active{transform:translateY(1px)}
-  .btn:disabled{opacity:.6;cursor:not-allowed;filter:none;transform:none}
-  .err{min-height:18px;margin-top:10px;color:var(--err);font-size:12px;text-align:center}
-  .foot{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:26px;padding-top:18px;
-    border-top:1px solid var(--line);color:var(--muted);font-size:11px;text-align:center}
-  .foot svg{width:13px;height:13px;flex:none}
-  .spin{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;
-    border-radius:50%;animation:s .7s linear infinite;vertical-align:-2px;margin-right:6px}
-  @keyframes s{to{transform:rotate(360deg)}}
-  .otp-input{text-align:center;font-size:21px;font-weight:600;letter-spacing:.42em;padding:0 0 0 .42em;
+  .btn:disabled{opacity:.62;cursor:not-allowed;filter:none;transform:none}
+  .btn .spin{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;
+    border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:7px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .err{min-height:17px;margin-top:8px;color:var(--err);font-size:11.5px;text-align:center}
+
+  .otp-input{text-align:center;font-size:21px;font-weight:600;letter-spacing:.42em;padding:0 .42em 0 0;
     font-variant-numeric:tabular-nums}
   .otp-input::placeholder{letter-spacing:.42em;font-weight:500}
-  .back{display:block;margin:12px auto 0;padding:4px 10px;border:0;border-radius:7px;background:transparent;
-    color:var(--muted);font:500 12px inherit;cursor:pointer}
+  .back{display:block;margin:10px auto 0;padding:4px 10px;border:0;border-radius:7px;background:transparent;
+    color:var(--muted);font:500 12px var(--font);cursor:pointer}
   .back:hover{background:var(--soft);color:var(--ink)}
-  .pw-meter{display:flex;align-items:center;gap:4px;margin:9px 1px 0}
+
+  .pw-meter{display:flex;align-items:center;gap:4px;margin:8px 1px 0}
   .pw-meter i{height:4px;flex:1;border-radius:99px;background:var(--line);transition:background-color .2s}
   .pw-meter[data-score="1"] i:nth-child(1){background:var(--err)}
   .pw-meter[data-score="2"] i:nth-child(-n+2){background:#e0a123}
   .pw-meter[data-score="3"] i:nth-child(-n+3){background:var(--accent)}
   .pw-meter[data-score="4"] i{background:var(--ok)}
-  .pw-label{flex:none;min-width:30px;margin-left:7px;text-align:right;font-size:11px;color:var(--muted)}
-  .pw-meter[data-score="1"] .pw-label{color:var(--err)}
-  .pw-meter[data-score="4"] .pw-label{color:var(--ok)}
-  .mismatch{min-height:16px;margin:5px 1px 0;font-size:11px;color:var(--err)}
+  .pw-label{flex:none;min-width:30px;margin-left:7px;text-align:right;font-size:10.5px;color:var(--muted)}
+  .mismatch{min-height:15px;margin:5px 1px 0;font-size:10.5px;color:var(--err)}
 
-  @media (max-width:980px){
-    .shell{grid-template-columns:1fr}
-    .brand-panel{display:none}
-    .auth{padding:36px 20px 44px;align-items:flex-start}
-    .auth-inner{max-width:400px;margin:0 auto}
-    .auth-brand{display:flex;align-items:center;gap:10px;margin-bottom:34px}
-    .auth-brand .logo{width:32px;height:32px;flex:none;border-radius:9px;overflow:hidden;
-      box-shadow:0 6px 16px color-mix(in srgb,var(--accent) 30%,transparent)}
-    .auth-brand .logo img{width:100%;height:100%}
-    .auth-brand b{font-size:15px;font-weight:800;letter-spacing:-.3px}
-    .auth-brand small{padding:1px 7px;border-radius:999px;background:var(--soft);border:1px solid var(--line);
-      color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+  .done{position:relative;z-index:1;text-align:center;padding:30px 0 22px;animation:rise .45s cubic-bezier(.2,.7,.25,1) both}
+  .done-ring{width:74px;height:74px;margin:0 auto 18px;border-radius:50%;display:grid;place-items:center;
+    background:radial-gradient(circle at 50% 30%,color-mix(in srgb,var(--ok) 18%,var(--card)),var(--card));
+    border:1px solid color-mix(in srgb,var(--ok) 26%,var(--line));
+    box-shadow:0 14px 34px -10px color-mix(in srgb,var(--ok) 40%,transparent)}
+  .done-ring svg{width:36px;height:36px;overflow:visible}
+  .done-ring .ring-c{stroke:color-mix(in srgb,var(--ok) 42%,var(--card));fill:none;stroke-width:3;stroke-dasharray:151;stroke-dashoffset:151;animation:draw .5s .06s ease forwards}
+  .done-ring .tick{stroke:var(--ok);fill:none;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:30;stroke-dashoffset:30;animation:draw .34s .4s ease forwards}
+  @keyframes draw{to{stroke-dashoffset:0}}
+  .done h2{margin:0 0 6px;font-size:20px;font-weight:680;letter-spacing:-.35px}
+  .done p{margin:0 auto;max-width:290px;color:var(--muted);font-size:12px;line-height:1.65}
+
+  .foot{position:relative;z-index:1;display:flex;align-items:center;gap:6px;justify-content:center;
+    margin-top:18px;padding-top:15px;border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent);
+    color:var(--muted);font-size:10.5px;text-align:center}
+  .foot svg{width:12px;height:12px;flex:none}
+
+  @media (max-width:1100px){.floaters{display:none}}
+  @media (max-width:520px){
+    .stage{padding:28px 14px 36px;align-items:flex-start}
+    .card{padding:24px 22px 18px;border-radius:17px}
+    .brand-txt b{font-size:15px}
+    .status-pill{display:none}
+    h1{font-size:21px}
   }
-  @media (max-width:420px){
-    .auth{padding:28px 16px 36px}
-    h1{font-size:20px}
-  }
-  @media (max-height:660px) and (min-width:981px){
-    .brand-panel{padding:32px 40px}
-    .bp-hero h2{font-size:26px}
-    .bp-feats{gap:13px}
+  @media (max-width:370px){.brand-txt span{display:none}}
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+    .blob{opacity:.4}
   }
 </style>
 </head>
 <body>
-<main class="shell">
-  <aside class="brand-panel" aria-hidden="true">
-    <div class="bp-head">
-      <span class="bp-logo"><img src="/logo.svg" alt=""></span>
-      <span class="bp-name">ROS Center<small id="bpBadge">sign in</small></span>
+<div class="bg" aria-hidden="true">
+  <span class="blob b1"></span>
+  <span class="blob b2"></span>
+  <span class="blob b3"></span>
+  <span class="dotgrid"></span>
+  <div class="floaters">
+    <div class="chip f1">
+      <span class="ci"><svg class="ic" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12" rx="2.2"/><path d="M8 20h8M12 16.5V20"/></svg></span>
+      <span><b id="c1t">多设备总览</b><small id="c1s">状态、流量与固件一目了然</small></span>
     </div>
-    <div class="bp-hero">
-      <h2 id="bpH1">集中管理你的<br>MikroTik 网络</h2>
-      <p id="bpSub">设备状态、实时流量与模板化配置，在一个界面里完成。</p>
-      <ul class="bp-feats">
-        <li>
-          <span class="bp-ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.1"/><circle cx="18" cy="6" r="2.1"/><circle cx="12" cy="18" r="2.1"/><path d="M8.1 6h7.8M7.1 7.9l3.8 7.6M16.9 7.9l-3.8 7.6"/></svg></span>
-          <span><b id="f1t">多设备总览</b><small id="f1s">状态、流量与固件一目了然</small></span>
-        </li>
-        <li>
-          <span class="bp-ico"><svg class="ic" viewBox="0 0 24 24"><path d="M13 2.5 4.8 13.4h5.9L10 21.5l8.2-10.9h-5.9z"/></svg></span>
-          <span><b id="f2t">模板化快速配置</b><small id="f2s">常用场景一键下发，随改随生效</small></span>
-        </li>
-        <li>
-          <span class="bp-ico"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3.2 19 5.8v5.4c0 4.3-2.9 7.8-7 9.5-4.1-1.7-7-5.2-7-9.5V5.8z"/><path d="m9 11.9 2.1 2.1 4-4.1"/></svg></span>
-          <span><b id="f3t">用户与权限</b><small id="f3s">账户、分组与访问控制集中管理</small></span>
-        </li>
-      </ul>
+    <div class="chip f2">
+      <span class="ci"><svg class="ic" viewBox="0 0 24 24"><path d="M13 2.5 4.8 13.4h5.9L10 21.5l8.2-10.9h-5.9z"/></svg></span>
+      <span><b id="c2t">模板化配置</b><small id="c2s">常用场景一键下发</small></span>
     </div>
-    <div class="bp-foot"><span class="dot"></span><span>RouterOS · WebUI</span></div>
-  </aside>
+    <div class="chip f3">
+      <span class="ci"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3.2 19 5.8v5.4c0 4.3-2.9 7.8-7 9.5-4.1-1.7-7-5.2-7-9.5V5.8z"/><path d="m9 11.9 2.1 2.1 4-4.1"/></svg></span>
+      <span><b id="c3t">用户与权限</b><small id="c3s">账户、分组与访问控制</small></span>
+    </div>
+    <div class="chip f4">
+      <span class="ci"><svg class="ic" viewBox="0 0 24 24"><rect x="4.6" y="10.4" width="14.8" height="9.9" rx="2.4"/><path d="M8.1 10.4V7.9a3.9 3.9 0 0 1 7.8 0v2.5"/></svg></span>
+      <span><b id="c4t">安全会话</b><small id="c4s">安全 Cookie 与两步验证</small></span>
+    </div>
+  </div>
+</div>
 
-  <section class="auth">
-    <div class="auth-inner">
-      <div class="auth-brand" aria-hidden="true">
-        <span class="logo"><img src="/logo.svg" alt=""></span>
-        <b>ROS Center</b><small id="authBadge">sign in</small>
+<main class="stage">
+  <section class="card" id="card" aria-label="ROS Center">
+    <header class="brand">
+      <span class="mark"><img src="/logo.svg" alt=""></span>
+      <div class="brand-txt">
+        <b>ROS Center <small>WebUI</small></b>
+        <span id="brandSub">MikroTik 集中管理中心</span>
       </div>
-      <h1 id="title">登录 ROS Center</h1>
-      <p class="sub" id="sub">请输入 WebUI 账号与密码</p>
-      <p class="hint" id="hint" style="display:none"></p>
+      <span class="status-pill" id="statusPill"><i></i><span id="statusText">连接中…</span></span>
+    </header>
 
-      <form id="form" autocomplete="on">
+    <div class="auth-body" id="authBody">
+      <div class="seg setup" id="seg" role="tablist" hidden>
+        <span class="slider" aria-hidden="true"></span>
+        <button type="button" role="tab" id="segLogin" aria-selected="false" disabled>登录</button>
+        <button type="button" role="tab" class="on" id="segSetup" aria-selected="true">首次安装</button>
+      </div>
+
+      <h1 id="title">欢迎回来</h1>
+      <p class="sub" id="sub">输入 WebUI 账号，继续管理你的网络。</p>
+      <p class="hint" id="hint" hidden></p>
+
+      <form id="form" autocomplete="on" novalidate>
         <div class="field">
           <label for="user" id="lUser">账号</label>
-          <div class="ctl">
+          <div class="ctl" id="userCtl">
             <span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8.2" r="3.6"/><path d="M4.9 20a7.1 7.1 0 0 1 14.2 0"/></svg></span>
-            <input id="user" name="username" autocomplete="username" required autofocus>
+            <input id="user" name="username" autocomplete="username" placeholder="admin">
           </div>
         </div>
         <div class="field pw">
           <label for="pass" id="lPass">密码</label>
-          <div class="ctl">
+          <div class="ctl" id="passCtl">
             <span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="4.6" y="10.4" width="14.8" height="9.9" rx="2.4"/><path d="M8.1 10.4V7.9a3.9 3.9 0 0 1 7.8 0v2.5"/></svg></span>
-            <input id="pass" name="password" type="password" autocomplete="current-password">
+            <input id="pass" name="password" type="password" autocomplete="current-password" placeholder="输入密码">
             <button class="eye" id="eye" type="button" aria-label="显示密码" aria-pressed="false">
               <svg class="ic i-on" viewBox="0 0 24 24"><path d="M2.6 12S6.2 5.6 12 5.6 21.4 12 21.4 12 17.8 18.4 12 18.4 2.6 12 2.6 12Z"/><circle cx="12" cy="12" r="3.1"/></svg>
               <svg class="ic i-off" viewBox="0 0 24 24"><path d="M3.4 3.4l17.2 17.2"/><path d="M10.1 6.1a9.6 9.6 0 0 1 1.9-.2c5.8 0 9.4 6.1 9.4 6.1a17.2 17.2 0 0 1-3.2 3.8M6.7 6.9A17 17 0 0 0 2.6 12S6.2 18.4 12 18.4c1.5 0 2.9-.4 4.1-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
@@ -228,35 +327,35 @@
           </div>
         </div>
         <button class="btn" id="go" type="submit">登 录</button>
-        <div class="err" id="err"></div>
+        <div class="err" id="err" aria-live="polite"></div>
       </form>
 
-      <form id="otpForm" style="display:none" autocomplete="off">
+      <form id="otpForm" autocomplete="off" novalidate hidden>
         <div class="field">
           <label for="otp" id="lOtp">两步验证码</label>
           <div class="ctl">
             <input id="otp" class="otp-input" name="otp" inputmode="numeric" pattern="[0-9]*" maxlength="6"
-              autocomplete="one-time-code" placeholder="000000" required style="padding:0 .42em 0 0;text-align:center">
+              autocomplete="one-time-code" placeholder="000000">
           </div>
         </div>
         <button class="btn" id="otpGo" type="submit">验 证 并 登 录</button>
         <button class="back" id="otpBack" type="button">返回</button>
-        <div class="err" id="otpErr"></div>
+        <div class="err" id="otpErr" aria-live="polite"></div>
       </form>
 
-      <form id="setupForm" style="display:none" autocomplete="off">
+      <form id="setupForm" autocomplete="off" novalidate hidden>
         <div class="field">
           <label for="su" id="lSu">管理员账号</label>
-          <div class="ctl">
+          <div class="ctl" id="suCtl">
             <span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8.2" r="3.6"/><path d="M4.9 20a7.1 7.1 0 0 1 14.2 0"/></svg></span>
-            <input id="su" name="username" autocomplete="username" required autofocus placeholder="admin">
+            <input id="su" name="username" autocomplete="username" placeholder="admin">
           </div>
         </div>
         <div class="field pw">
           <label for="sp" id="lSp">密码（至少 8 位）</label>
-          <div class="ctl">
+          <div class="ctl" id="spCtl">
             <span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="4.6" y="10.4" width="14.8" height="9.9" rx="2.4"/><path d="M8.1 10.4V7.9a3.9 3.9 0 0 1 7.8 0v2.5"/></svg></span>
-            <input id="sp" name="new-password" type="password" autocomplete="new-password" minlength="8" required>
+            <input id="sp" name="new-password" type="password" autocomplete="new-password" placeholder="设置一个强密码">
             <button class="eye" id="spEye" type="button" aria-label="显示密码" aria-pressed="false">
               <svg class="ic i-on" viewBox="0 0 24 24"><path d="M2.6 12S6.2 5.6 12 5.6 21.4 12 21.4 12 17.8 18.4 12 18.4 2.6 12 2.6 12Z"/><circle cx="12" cy="12" r="3.1"/></svg>
               <svg class="ic i-off" viewBox="0 0 24 24"><path d="M3.4 3.4l17.2 17.2"/><path d="M10.1 6.1a9.6 9.6 0 0 1 1.9-.2c5.8 0 9.4 6.1 9.4 6.1a17.2 17.2 0 0 1-3.2 3.8M6.7 6.9A17 17 0 0 0 2.6 12S6.2 18.4 12 18.4c1.5 0 2.9-.4 4.1-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
@@ -264,28 +363,41 @@
           </div>
           <div class="pw-meter" id="pwMeter" data-score="0"><i></i><i></i><i></i><i></i><span class="pw-label" id="pwLabel"></span></div>
         </div>
-        <div class="field pw">
+        <div class="field">
           <label for="sp2" id="lSp2">确认密码</label>
           <div class="ctl" id="sp2Ctl">
             <span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3.2 19 5.8v5.4c0 4.3-2.9 7.8-7 9.5-4.1-1.7-7-5.2-7-9.5V5.8z"/><path d="m9 11.9 2.1 2.1 4-4.1"/></svg></span>
-            <input id="sp2" name="confirm-password" type="password" autocomplete="new-password" minlength="8" required>
+            <input id="sp2" type="password" autocomplete="new-password" placeholder="再输入一次">
           </div>
           <div class="mismatch" id="pwMatch"></div>
         </div>
         <button class="btn" id="setupGo" type="submit">创建管理员并登录</button>
-        <div class="err" id="setupErr"></div>
+        <div class="err" id="setupErr" aria-live="polite"></div>
       </form>
-
-      <div class="foot" id="foot">
-        <svg class="ic" viewBox="0 0 24 24"><rect x="4.6" y="10.4" width="14.8" height="9.9" rx="2.4"/><path d="M8.1 10.4V7.9a3.9 3.9 0 0 1 7.8 0v2.5"/></svg>
-        <span id="footText">登录状态会保存在本浏览器的安全 Cookie 中</span>
-      </div>
     </div>
+
+    <div class="done" id="done" hidden>
+      <div class="done-ring">
+        <svg viewBox="0 0 52 52" aria-hidden="true">
+          <circle class="ring-c" cx="26" cy="26" r="24"/>
+          <path class="tick" d="M14.5 27.2 22.6 35 38 18.8"/>
+        </svg>
+      </div>
+      <h2 id="doneTitle">登录成功</h2>
+      <p id="doneText">正在进入控制台…</p>
+    </div>
+
+    <footer class="foot">
+      <svg class="ic" viewBox="0 0 24 24"><rect x="4.6" y="10.4" width="14.8" height="9.9" rx="2.4"/><path d="M8.1 10.4V7.9a3.9 3.9 0 0 1 7.8 0v2.5"/></svg>
+      <span id="footText">登录状态保存在本浏览器的安全 Cookie 中 · 7 天有效</span>
+    </footer>
   </section>
 </main>
+
 <script>
 (function(){
-  var zh = (localStorage.getItem('ros-traffic-lang') || (navigator.language||'').slice(0,2)) !== 'en';
+  var $ = function(id){ return document.getElementById(id); };
+  var zh = (localStorage.getItem('ros-traffic-lang') || (navigator.language || '').slice(0,2)) !== 'en';
   var legacy = localStorage.getItem('ros-traffic-theme');
   var mode = localStorage.getItem('ros-mode') || (legacy === 'dark' ? 'dark' : legacy === 'light' ? 'light' : 'system');
   var saved = localStorage.getItem('ros-theme');
@@ -295,45 +407,194 @@
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.scheme = scheme;
   document.documentElement.dataset.themeDark = (scheme === 'dark' ? '1' : '0');
-  var next = new URLSearchParams(location.search).get('next') || '/';
-  if (!/^\/(?!\/)/.test(next)) next = '/';
-  var $ = function(id){ return document.getElementById(id); };
-  var STRENGTH = zh ? ['','弱','一般','良好','很强'] : ['','Weak','Fair','Good','Strong'];
+  document.documentElement.lang = zh ? 'zh-CN' : 'en';
 
-  $('title').textContent = zh ? '登录 ROS Center' : 'Sign in to ROS Center';
-  $('sub').textContent = zh ? '请输入 WebUI 账号与密码' : 'Enter your WebUI username and password';
-  $('lUser').textContent = zh ? '账号' : 'Username';
-  $('lPass').textContent = zh ? '密码' : 'Password';
-  $('go').textContent = zh ? '登 录' : 'Sign in';
-  $('footText').textContent = zh ? '登录状态保存在本浏览器的安全 Cookie 中 · 7 天有效' : 'Session is kept in a secure HttpOnly cookie · valid for 7 days';
-  $('lOtp').textContent = zh ? '两步验证码' : 'Verification code';
-  $('otpGo').textContent = zh ? '验 证 并 登 录' : 'Verify & sign in';
-  $('otpBack').textContent = zh ? '返回' : 'Back';
-  $('lSu').textContent = zh ? '管理员账号' : 'Administrator username';
-  $('lSp').textContent = zh ? '密码（至少 8 位）' : 'Password (8+ characters)';
-  $('lSp2').textContent = zh ? '确认密码' : 'Confirm password';
-  $('setupGo').textContent = zh ? '创建管理员并登录' : 'Create administrator & sign in';
-  $('bpH1').innerHTML = zh ? '集中管理你的<br>MikroTik 网络' : 'Manage your<br>MikroTik network';
-  $('bpSub').textContent = zh ? '设备状态、实时流量与模板化配置，在一个界面里完成。'
-    : 'Device status, live traffic and template-based configuration in one interface.';
-  $('f1t').textContent = zh ? '多设备总览' : 'Multi-device overview';
-  $('f1s').textContent = zh ? '状态、流量与固件一目了然' : 'Status, traffic and firmware at a glance';
-  $('f2t').textContent = zh ? '模板化快速配置' : 'Template quick setup';
-  $('f2s').textContent = zh ? '常用场景一键下发，随改随生效' : 'Apply common scenarios in one click';
-  $('f3t').textContent = zh ? '用户与权限' : 'Users & permissions';
-  $('f3s').textContent = zh ? '账户、分组与访问控制集中管理' : 'Accounts, groups and access control in one place';
-  $('eye').setAttribute('aria-label', zh ? '显示密码' : 'Show password');
-  $('spEye').setAttribute('aria-label', zh ? '显示密码' : 'Show password');
+  var next = new URLSearchParams(location.search).get('next') || '/';
+  if (!/^\/(?![/\\])/.test(next)) next = '/';
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  var T = zh ? {
+    docTitle: '登录 ROS Center',
+    signIn: '登 录', signingIn: '登录中…',
+    username: '账号', password: '密码', userPh: 'admin', passPh: '输入密码',
+    welcome: '欢迎回来', welcomeSub: '输入 WebUI 账号，继续管理你的网络。',
+    setupTitle: '初始化 ROS Center', setupSub: '首次安装：创建第一个管理员账户。',
+    hintSetup: '新安装不会生成默认账号或密码。创建后将直接登录，之后可在「用户与权限」中新增账户。',
+    footLogin: '登录状态保存在本浏览器的安全 Cookie 中 · 7 天有效',
+    footSetup: '此页面只在首次安装时出现',
+    otpTitle: '两步验证', otpSub: '请输入验证器应用中的 6 位验证码',
+    otpLabel: '两步验证码', otpGo: '验 证 并 登 录', otpBusy: '验证中…', back: '返回',
+    suLabel: '管理员账号', spLabel: '密码（至少 8 位）', spPh: '设置一个强密码',
+    sp2Label: '确认密码', sp2Ph: '再输入一次',
+    setupGo: '创建管理员并登录', setupBusy: '创建中…',
+    needUser: '请输入账号', needPass: '请输入密码', needCode: '请输入 6 位验证码',
+    badUser: '账号需为 1-32 位字母/数字/_/./-',
+    passShort: '密码至少 8 位', mismatch: '两次输入的密码不一致',
+    loginFail: '登录失败', verifyFail: '验证失败', setupFail: '创建失败',
+    netFail: '无法连接服务，请稍后重试',
+    doneLogin: '登录成功', doneSetup: '管理员已创建', doneGo: '正在进入控制台…',
+    online: '服务正常', offline: '连接失败', connecting: '连接中…',
+    brandSub: 'MikroTik 集中管理中心',
+    segLogin: '登录', segSetup: '首次安装', segLocked: '首次安装完成后可登录',
+    showPass: '显示密码', hidePass: '隐藏密码',
+    strength: ['','弱','一般','良好','很强'],
+    chips: [['多设备总览','状态、流量与固件一目了然'],['模板化配置','常用场景一键下发'],['用户与权限','账户、分组与访问控制'],['安全会话','安全 Cookie 与两步验证']]
+  } : {
+    docTitle: 'Sign in · ROS Center',
+    signIn: 'Sign in', signingIn: 'Signing in…',
+    username: 'Username', password: 'Password', userPh: 'admin', passPh: 'Enter password',
+    welcome: 'Welcome back', welcomeSub: 'Sign in with your WebUI account to manage your network.',
+    setupTitle: 'Set up ROS Center', setupSub: 'First run: create the first administrator account.',
+    hintSetup: 'No default account or password is created. You will be signed in after setup; more accounts can be added later under Users & Permissions.',
+    footLogin: 'Session is kept in a secure HttpOnly cookie · valid for 7 days',
+    footSetup: 'This page is shown only on first install',
+    otpTitle: 'Two-factor verification', otpSub: 'Enter the 6-digit code from your authenticator app',
+    otpLabel: 'Verification code', otpGo: 'Verify & sign in', otpBusy: 'Verifying…', back: 'Back',
+    suLabel: 'Administrator username', spLabel: 'Password (8+ characters)', spPh: 'Choose a strong password',
+    sp2Label: 'Confirm password', sp2Ph: 'Enter it again',
+    setupGo: 'Create administrator & sign in', setupBusy: 'Creating…',
+    needUser: 'Enter your username', needPass: 'Enter your password', needCode: 'Enter the 6-digit code',
+    badUser: 'Use 1-32 letters, digits, _, . or -',
+    passShort: 'Password must be at least 8 characters', mismatch: 'Passwords do not match',
+    loginFail: 'Login failed', verifyFail: 'Verification failed', setupFail: 'Setup failed',
+    netFail: 'Unable to reach the service. Try again.',
+    doneLogin: 'Signed in', doneSetup: 'Administrator created', doneGo: 'Entering the console…',
+    online: 'Online', offline: 'Unreachable', connecting: 'Connecting…',
+    brandSub: 'MikroTik management console',
+    segLogin: 'Sign in', segSetup: 'First run', segLocked: 'Available after setup',
+    showPass: 'Show password', hidePass: 'Hide password',
+    strength: ['','Weak','Fair','Good','Strong'],
+    chips: [['Multi-device overview','Status, traffic and firmware at a glance'],['Template quick setup','Apply common scenarios in one click'],['Users & permissions','Accounts, groups and access control'],['Secure sessions','Secure cookie with two-factor support']]
+  };
+
+  var card = $('card'), seg = $('seg'), authBody = $('authBody'), done = $('done');
+  var pending2fa = null, redirectTimer = null;
+
+  document.title = T.docTitle;
+  $('brandSub').textContent = T.brandSub;
+  $('statusText').textContent = T.connecting;
+  $('lUser').textContent = T.username;
+  $('lPass').textContent = T.password;
+  $('user').placeholder = T.userPh;
+  $('pass').placeholder = T.passPh;
+  $('go').textContent = T.signIn;
+  $('lOtp').textContent = T.otpLabel;
+  $('otpGo').textContent = T.otpGo;
+  $('otpBack').textContent = T.back;
+  $('lSu').textContent = T.suLabel;
+  $('lSp').textContent = T.spLabel;
+  $('sp').placeholder = T.spPh;
+  $('lSp2').textContent = T.sp2Label;
+  $('sp2').placeholder = T.sp2Ph;
+  $('setupGo').textContent = T.setupGo;
+  $('segLogin').textContent = T.segLogin;
+  $('segLogin').title = T.segLocked;
+  $('segSetup').textContent = T.segSetup;
+  $('eye').setAttribute('aria-label', T.showPass);
+  $('spEye').setAttribute('aria-label', T.showPass);
+  for (var ci = 0; ci < T.chips.length; ci++) {
+    $('c' + (ci + 1) + 't').textContent = T.chips[ci][0];
+    $('c' + (ci + 1) + 's').textContent = T.chips[ci][1];
+  }
 
   function setEye(btn, input, show){
     input.type = show ? 'text' : 'password';
     btn.classList.toggle('on', show);
     btn.setAttribute('aria-pressed', show ? 'true' : 'false');
-    btn.setAttribute('aria-label', show ? (zh?'隐藏密码':'Hide password') : (zh?'显示密码':'Show password'));
+    btn.setAttribute('aria-label', show ? T.hidePass : T.showPass);
   }
-  $('eye').onclick = function(){ setEye(this, $('pass'), this.classList.contains('on') === false); };
-  $('spEye').onclick = function(){ setEye(this, $('sp'), this.classList.contains('on') === false); };
+  $('eye').onclick = function(){ setEye(this, $('pass'), !this.classList.contains('on')); };
+  $('spEye').onclick = function(){ setEye(this, $('sp'), !this.classList.contains('on')); };
 
+  function setStatus(ok){
+    $('statusPill').classList.toggle('off', !ok);
+    $('statusText').textContent = ok ? T.online : T.offline;
+  }
+
+  function clearErrors(){
+    $('err').textContent = '';
+    $('otpErr').textContent = '';
+    $('setupErr').textContent = '';
+  }
+  function clearBad(){
+    ['userCtl','passCtl','suCtl','spCtl','sp2Ctl'].forEach(function(id){ $(id).classList.remove('bad'); });
+  }
+  function focusSoon(el, force){
+    if (!el) return;
+    if (!force && window.innerWidth <= 760) return;
+    setTimeout(function(){ try { el.focus({ preventScroll: true }); } catch(e){} }, 60);
+  }
+
+  function showLogin(){
+    clearErrors(); clearBad();
+    authBody.hidden = false; done.hidden = true;
+    $('form').hidden = false; $('otpForm').hidden = true; $('setupForm').hidden = true;
+    seg.hidden = true;
+    $('title').textContent = T.welcome;
+    $('sub').textContent = T.welcomeSub;
+    $('hint').hidden = true;
+    $('footText').textContent = T.footLogin;
+  }
+
+  function showSetup(){
+    clearErrors(); clearBad();
+    authBody.hidden = false; done.hidden = true;
+    $('form').hidden = true; $('otpForm').hidden = true; $('setupForm').hidden = false;
+    seg.hidden = false; seg.classList.add('setup');
+    $('title').textContent = T.setupTitle;
+    $('sub').textContent = T.setupSub;
+    $('hint').textContent = T.hintSetup;
+    $('hint').hidden = false;
+    $('footText').textContent = T.footSetup;
+    focusSoon($('su'));
+  }
+
+  function showOtp(){
+    clearErrors();
+    authBody.hidden = false; done.hidden = true;
+    $('form').hidden = true; $('otpForm').hidden = false; $('setupForm').hidden = true;
+    seg.hidden = true;
+    $('title').textContent = T.otpTitle;
+    $('sub').textContent = T.otpSub;
+    $('hint').hidden = true;
+    $('footText').textContent = T.footLogin;
+    $('otp').value = '';
+    focusSoon($('otp'), true);
+  }
+
+  function showDone(isSetup){
+    authBody.hidden = true;
+    done.hidden = false;
+    $('doneTitle').textContent = isSetup ? T.doneSetup : T.doneLogin;
+    $('doneText').textContent = T.doneGo;
+    $('footText').textContent = T.footLogin;
+    card.classList.add('glow');
+    setTimeout(function(){ card.classList.remove('glow'); }, 1400);
+    clearTimeout(redirectTimer);
+    redirectTimer = setTimeout(function(){ location.replace(next); }, reduceMotion ? 250 : 1100);
+  }
+
+  function shake(){
+    card.classList.remove('shake');
+    void card.offsetWidth;
+    card.classList.add('shake');
+  }
+  card.addEventListener('animationend', function(e){
+    if (e.animationName === 'rise') card.classList.add('settled');
+    if (e.animationName === 'shake') card.classList.remove('shake');
+  });
+
+  function busy(btn, label){
+    btn.dataset.label = btn.textContent;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin"></span>' + label;
+  }
+  function idle(btn){
+    btn.disabled = false;
+    btn.textContent = btn.dataset.label || btn.textContent;
+  }
+
+  var score = 0;
   function pwScore(p){
     var s = 0;
     if (p.length >= 8) s++;
@@ -343,47 +604,33 @@
     return Math.min(s, 4);
   }
   $('sp').oninput = function(){
-    var p = this.value, sc = p ? Math.max(pwScore(p), 1) : 0;
-    $('pwMeter').dataset.score = sc;
-    $('pwLabel').textContent = sc ? STRENGTH[sc] : '';
+    var p = this.value;
+    score = p ? Math.max(pwScore(p), 1) : 0;
+    $('pwMeter').dataset.score = score;
+    $('pwLabel').textContent = score ? T.strength[score] : '';
   };
-  $('sp2').oninput = function(){
-    var ctl = $('sp2Ctl'), mm = $('pwMatch');
+  function checkMatch(){
+    var v = $('sp2').value, ctl = $('sp2Ctl'), mm = $('pwMatch');
     ctl.classList.remove('ok','bad');
     mm.textContent = '';
-    if (!this.value) return;
-    if (this.value === $('sp').value) ctl.classList.add('ok');
-    else { ctl.classList.add('bad'); mm.textContent = zh ? '两次输入的密码不一致' : 'Passwords do not match'; }
-  };
-  $('sp').addEventListener('input', function(){ if ($('sp2').value) $('sp2').oninput(); });
+    if (!v) return;
+    if (v === $('sp').value) ctl.classList.add('ok');
+    else { ctl.classList.add('bad'); mm.textContent = T.mismatch; }
+  }
+  $('sp2').oninput = checkMatch;
+  $('sp').addEventListener('input', function(){ if ($('sp2').value) checkMatch(); });
 
-  fetch('/api/auth').then(function(r){ return r.json(); }).then(function(d){
-    if (d && d.setupRequired) {
-      $('form').style.display = 'none';
-      $('otpForm').style.display = 'none';
-      $('setupForm').style.display = '';
-      $('title').textContent = zh ? '初始化 ROS Center' : 'Set up ROS Center';
-      $('sub').textContent = zh ? '首次安装：创建第一个管理员账户' : 'First run: create the first administrator';
-      $('bpBadge').textContent = zh ? 'setup' : 'setup';
-      $('authBadge').textContent = zh ? 'setup' : 'setup';
-      var h0 = $('hint');
-      h0.innerHTML = zh
-        ? '新安装不会生成默认账号或密码。创建后将直接登录，之后可在「用户与权限」中新增账户。'
-        : 'No default username or password is created. You will be signed in after setup; more accounts can be added later.';
-      h0.style.display = '';
-      $('footText').textContent = zh ? '此页面只在首次安装时出现' : 'This page is shown only on first install';
-      $('su').focus();
-      return;
-    }
+  showLogin();
+
+  fetch('/api/auth', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    if (d && d.setupRequired) { setStatus(true); showSetup(); return; }
     if (d && d.enabled === false) {
-      /* auth 关闭时直接进主页；但要防止 next 指回登录页或异常反复跳转造成死循环 */
+      setStatus(true);
       if (/^\/login(\.html)?([?#]|$)/.test(next)) next = '/';
-      /* 仅统计最近 8 秒内的往返次数；正常进入主页后计数自然失效 */
       var st = null;
       try { st = JSON.parse(sessionStorage.getItem('ros-login-redirect') || 'null'); } catch(e){}
       if (!st || Date.now() - (st.t || 0) > 8000) st = { t: Date.now(), n: 0 };
       if (st.n >= 2) {
-        /* 已往返两次仍回到登录页，停下来让用户看到页面，而不是无限刷新 */
         try { sessionStorage.removeItem('ros-login-redirect'); } catch(e){}
         $('err').textContent = zh ? '服务暂时无法正常进入，请刷新重试' : 'Unable to enter, please refresh';
         return;
@@ -391,78 +638,107 @@
       st.n += 1; st.t = Date.now();
       try { sessionStorage.setItem('ros-login-redirect', JSON.stringify(st)); } catch(e){}
       location.replace(next);
+      return;
     }
-  }).catch(function(){});
+    setStatus(true);
+    focusSoon($('user'));
+  }).catch(function(){ setStatus(false); });
 
   $('form').onsubmit = function(e){
     e.preventDefault();
-    var err = $('err'), go = $('go');
-    err.textContent = '';
-    go.disabled = true;
-    go.innerHTML = '<span class="spin"></span>' + (zh ? '登录中…' : 'Signing in…');
-    fetch('/api/login', { method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ user: $('user').value.trim(), password: $('pass').value }) })
-      .then(function(r){ return r.json().then(function(d){ return { ok:r.ok, d:d }; }); })
+    var err = $('err'), user = $('user'), pass = $('pass');
+    clearErrors();
+    $('userCtl').classList.remove('bad');
+    $('passCtl').classList.remove('bad');
+    if (!user.value.trim()) {
+      $('userCtl').classList.add('bad');
+      err.textContent = T.needUser; shake(); focusSoon(user, true); return;
+    }
+    if (!pass.value) {
+      $('passCtl').classList.add('bad');
+      err.textContent = T.needPass; shake(); focusSoon(pass, true); return;
+    }
+    var go = $('go');
+    busy(go, T.signingIn);
+    fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user: user.value.trim(), password: pass.value }) })
+      .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, d: d }; }); })
       .then(function(x){
         if (x.d && x.d.need2fa) {
-          window.__pending2fa = x.d.pending;
-          $('form').style.display = 'none';
-          $('otpForm').style.display = '';
-          $('title').textContent = zh ? '两步验证' : 'Two-factor verification';
-          $('sub').textContent = zh ? '请输入验证器应用中的 6 位验证码' : 'Enter the 6-digit code from your authenticator';
-          $('otp').focus();
+          pending2fa = x.d.pending;
+          showOtp();
           return;
         }
-        if (!x.ok || x.d.error) { err.textContent = x.d.error || (zh?'登录失败':'Login failed'); return; }
-        location.replace(next);
+        if (!x.ok || (x.d && x.d.error)) {
+          err.textContent = (x.d && x.d.error) || T.loginFail;
+          shake();
+          return;
+        }
+        showDone(false);
       })
-      .catch(function(){ err.textContent = zh ? '无法连接服务，请稍后重试' : 'Connection failed. Try again.'; })
-      .finally(function(){
-        go.disabled = false;
-        go.textContent = zh ? '登 录' : 'Sign in';
-      });
+      .catch(function(){ err.textContent = T.netFail; shake(); })
+      .finally(function(){ idle(go); });
   };
-  $('otpBack').onclick = function(){
-    $('otpForm').style.display = 'none'; $('form').style.display = '';
-    $('title').textContent = zh ? '登录 ROS Center' : 'Sign in to ROS Center';
-    $('sub').textContent = zh ? '请输入 WebUI 账号与密码' : 'Enter your WebUI username and password';
-    $('otpErr').textContent = ''; window.__pending2fa = null;
-  };
-  $('setupForm').onsubmit = function(e){
-    e.preventDefault();
-    var setupErr = $('setupErr'), setupGo = $('setupGo');
-    setupErr.textContent = '';
-    var u = $('su').value.trim(), p = $('sp').value, p2 = $('sp2').value;
-    if (!/^[A-Za-z0-9_.\-]{1,32}$/.test(u)) { setupErr.textContent = zh ? '账号需为 1-32 位字母/数字/_/./-' : 'Use 1-32 letters, digits, _, . or -'; return; }
-    if (p.length < 8) { setupErr.textContent = zh ? '密码至少 8 位' : 'Password must be at least 8 characters'; return; }
-    if (p !== p2) { setupErr.textContent = zh ? '两次输入的密码不一致' : 'Passwords do not match'; return; }
-    setupGo.disabled = true;
-    setupGo.innerHTML = '<span class="spin"></span>' + (zh ? '创建中…' : 'Creating…');
-    fetch('/api/setup/register', { method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ user: u, password: p }) })
-      .then(function(r){ return r.json().then(function(d){ return { ok:r.ok, d:d }; }); })
-      .then(function(x){
-        if (!x.ok || x.d.error) { setupErr.textContent = x.d.error || (zh?'创建失败':'Setup failed'); return; }
-        location.replace(next);
-      })
-      .catch(function(){ setupErr.textContent = zh ? '无法连接服务，请稍后重试' : 'Connection failed. Try again.'; })
-      .finally(function(){ setupGo.disabled = false; setupGo.textContent = zh ? '创建管理员并登录' : 'Create administrator & sign in'; });
-  };
+
   $('otpForm').onsubmit = function(e){
     e.preventDefault();
-    var otpErr = $('otpErr'), otpGo = $('otpGo');
-    otpErr.textContent = '';
-    otpGo.disabled = true;
-    otpGo.textContent = zh ? '验证中…' : 'Verifying…';
-    fetch('/api/login/2fa', { method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ pending: window.__pending2fa || '', code: $('otp').value.trim() }) })
-      .then(function(r){ return r.json().then(function(d){ return { ok:r.ok, d:d }; }); })
+    var err = $('otpErr'), code = $('otp').value.trim();
+    clearErrors();
+    if (!/^\d{6}$/.test(code)) { err.textContent = T.needCode; shake(); focusSoon($('otp'), true); return; }
+    var go = $('otpGo');
+    busy(go, T.otpBusy);
+    fetch('/api/login/2fa', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pending: pending2fa || '', code: code }) })
+      .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, d: d }; }); })
       .then(function(x){
-        if (!x.ok || x.d.error) { otpErr.textContent = x.d.error || (zh?'验证失败':'Verification failed'); return; }
-        location.replace(next);
+        if (!x.ok || (x.d && x.d.error)) {
+          err.textContent = (x.d && x.d.error) || T.verifyFail;
+          shake();
+          return;
+        }
+        showDone(false);
       })
-      .catch(function(){ otpErr.textContent = zh ? '无法连接服务，请稍后重试' : 'Connection failed. Try again.'; })
-      .finally(function(){ otpGo.disabled = false; otpGo.textContent = zh ? '验 证 并 登 录' : 'Verify & sign in'; });
+      .catch(function(){ err.textContent = T.netFail; shake(); })
+      .finally(function(){ idle(go); });
+  };
+  $('otpBack').onclick = function(){
+    pending2fa = null;
+    $('otp').value = '';
+    showLogin();
+    focusSoon($('user'));
+  };
+
+  $('setupForm').onsubmit = function(e){
+    e.preventDefault();
+    var err = $('setupErr'), user = $('su'), p1 = $('sp').value, p2 = $('sp2').value;
+    clearErrors(); clearBad();
+    if (!/^[A-Za-z0-9_.\-]{1,32}$/.test(user.value.trim())) {
+      $('suCtl').classList.add('bad');
+      err.textContent = T.badUser; shake(); focusSoon(user, true); return;
+    }
+    if (Array.from(p1).length < 8) {
+      $('spCtl').classList.add('bad');
+      err.textContent = T.passShort; shake(); focusSoon($('sp'), true); return;
+    }
+    if (p1 !== p2) {
+      $('sp2Ctl').classList.add('bad');
+      err.textContent = T.mismatch; shake(); focusSoon($('sp2'), true); return;
+    }
+    var go = $('setupGo');
+    busy(go, T.setupBusy);
+    fetch('/api/setup/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user: user.value.trim(), password: p1 }) })
+      .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, d: d }; }); })
+      .then(function(x){
+        if (!x.ok || (x.d && x.d.error)) {
+          err.textContent = (x.d && x.d.error) || T.setupFail;
+          shake();
+          return;
+        }
+        showDone(true);
+      })
+      .catch(function(){ err.textContent = T.netFail; shake(); })
+      .finally(function(){ idle(go); });
   };
 })();
 </script>
