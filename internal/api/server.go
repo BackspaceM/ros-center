@@ -531,6 +531,11 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request, p string) {
 			http.NotFound(w, r)
 			return
 		}
+		/* 把当前版本直接注入入口 HTML，页面首帧就显示真实版本，避免异步填充造成的闪烁。
+		   按实际读取的文件判断，SPA 回落（如 /dashboard）同样返回 index.html，也要注入。 */
+		if fp == filepath.Join(s.cfg.PublicDir, "index.html") {
+			data = []byte(strings.ReplaceAll(string(data), "__ROS_VERSION__", s.cfg.Version))
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(data)
