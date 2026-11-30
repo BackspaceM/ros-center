@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ROS Center · Sign in</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<style>
+  :root{
+    --bg:#f4f6f9; --card:#ffffff; --ink:#171b22; --muted:#7c8592; --line:#e3e7ee;
+    --soft:#f2f5f8; --accent:#2563eb; --accent-hover:#1d4ed8; --err:#e5484d; --ok:#16a271;
+    --panel:#0f1520; --panel-ink:#f2f5fa; --panel-muted:#8f9bad;
+    --ring:color-mix(in srgb,var(--accent) 15%,transparent);
+    --shadow:0 1px 2px rgba(16,24,40,.04),0 18px 44px rgba(16,24,40,.08);
+  }
+  html[data-scheme="dark"]{
+    --bg:#0b0d11; --card:#15181e; --ink:#eef0f3; --muted:#8b929c; --line:#272c34;
+    --soft:#1b1f26; --accent:#4a90ff; --accent-hover:#3a7ce8;
+    --panel:#0d1119; --panel-ink:#eef2f8; --panel-muted:#8a96a8;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 22px 48px rgba(0,0,0,.42);
+  }
+  /* 其它配色沿用各自强调色 */
+  html[data-scheme="light"][data-theme="default"]{--accent:#2563eb;--accent-hover:#1d4ed8}
+  html[data-scheme="light"][data-theme="ocean"]{--accent:#1f8fbf;--accent-hover:#16749c}
+  html[data-scheme="light"][data-theme="aurora"]{--accent:#2ab8e0;--accent-hover:#1598bd}
+  html[data-scheme="light"][data-theme="sakura"]{--accent:#d9668f;--accent-hover:#bd4f79}
+  html[data-scheme="light"][data-theme="forest"]{--accent:#2f8f5b;--accent-hover:#247447}
+  html[data-scheme="light"][data-theme="amber"]{--accent:#d9851c;--accent-hover:#b56a10}
+  html[data-scheme="light"][data-theme="violet"]{--accent:#6d5ce0;--accent-hover:#5745c4}
+  html[data-scheme="light"][data-theme="coffee"]{--accent:#a9773f;--accent-hover:#8b5e30}
+  html[data-scheme="light"][data-theme="mint"]{--accent:#1f9e8f;--accent-hover:#167c71}
+  html[data-scheme="light"][data-theme="mono"]{--accent:#3a3a3a;--accent-hover:#1f1f1f}
+  html[data-scheme="light"][data-theme="porcelain"]{--accent:#1a4f9c;--accent-hover:#123c78}
+  html[data-scheme="dark"][data-theme="sakura"]{--accent:#e88bb0;--accent-hover:#d4739b}
+  html[data-scheme="dark"][data-theme="forest"]{--accent:#5fc98f;--accent-hover:#48ae77}
+  html[data-scheme="dark"][data-theme="violet"]{--accent:#a794ff;--accent-hover:#8f79ee}
+  html[data-scheme="dark"][data-theme="mono"]{--accent:#bdbdbd;--accent-hover:#d4d4d4}
+  html{color-scheme:light}
+  html[data-scheme="dark"]{color-scheme:dark}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
+  svg{display:block}
+  .ic{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .shell{min-height:100vh;display:grid;grid-template-columns:minmax(400px,46%) minmax(0,1fr)}
+
+  /* ── 左侧品牌面板 ── */
+  .brand-panel{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:48px;
+    padding:44px 48px 40px;background:var(--panel);color:var(--panel-ink)}
+  .brand-panel::before{content:"";position:absolute;z-index:0;inset:-25% -30% auto;height:75%;pointer-events:none;
+    background:radial-gradient(46% 52% at 32% 34%,color-mix(in srgb,var(--accent) 30%,transparent),transparent 72%),
+      radial-gradient(34% 40% at 82% 8%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 70%)}
+  .brand-panel::after{content:"";position:absolute;z-index:0;inset:0;pointer-events:none;
+    background-image:radial-gradient(circle at 50% 50%,rgba(255,255,255,.055) 0 1px,transparent 1px 26px);
+    background-size:26px 26px;
+    -webkit-mask-image:linear-gradient(180deg,rgba(0,0,0,.7),rgba(0,0,0,.25) 45%,transparent 85%);
+    mask-image:linear-gradient(180deg,rgba(0,0,0,.7),rgba(0,0,0,.25) 45%,transparent 85%)}
+  .bp-head,.bp-hero,.bp-foot{position:relative;z-index:1}
+  .bp-head{display:flex;align-items:center;gap:12px}
+  .bp-logo{width:38px;height:38px;flex:none;border-radius:11px;overflow:hidden;
+    box-shadow:0 10px 26px color-mix(in srgb,var(--accent) 38%,transparent)}
+  .bp-logo img{width:100%;height:100%;display:block}
+  .bp-name{display:flex;align-items:center;gap:10px;font-size:16.5px;font-weight:800;letter-spacing:-.3px}
+  .bp-name small{padding:2px 8px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);
+    color:var(--panel-muted);font-size:9px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+  .bp-hero{max-width:460px;margin:auto 0}
+  .bp-hero h2{margin:0 0 13px;font-size:31px;line-height:1.22;letter-spacing:-.7px;font-weight:700;color:var(--panel-ink)}
+  .bp-hero>p{margin:0 0 32px;max-width:410px;color:var(--panel-muted);font-size:13.5px;line-height:1.6}
+  .bp-feats{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:19px}
+  .bp-feats li{display:flex;align-items:flex-start;gap:13px}
+  .bp-ico{flex:none;width:35px;height:35px;border-radius:10px;display:grid;place-items:center;
+    color:color-mix(in srgb,var(--accent) 55%,#fff);
+    background:color-mix(in srgb,var(--accent) 16%,transparent);
+    border:1px solid color-mix(in srgb,var(--accent) 28%,transparent)}
+  .bp-ico svg{width:17px;height:17px}
+  .bp-feats b{display:block;font-size:13px;font-weight:600;line-height:1.4;color:var(--panel-ink)}
+  .bp-feats small{display:block;margin-top:2px;font-size:12px;color:var(--panel-muted)}
+  .bp-foot{display:flex;align-items:center;gap:9px;color:var(--panel-muted);font-size:11.5px;letter-spacing:.05em}
+  .bp-foot .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);
+    box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 20%,transparent)}
+
+  /* ── 右侧登录区 ── */
+  .auth{display:flex;align-items:center;justify-content:center;padding:56px 28px;background:var(--bg)}
+  html[data-theme="porcelain"] .auth{background-color:var(--bg);
+    background-image:radial-gradient(circle at 50% 50%,rgba(26,79,156,.09) 0 1px,transparent 1px 12px);background-size:104px 104px}
+  .auth-inner{width:100%;max-width:392px}
+  .auth-brand{display:none}
+  h1{margin:0 0 6px;font-size:22px;font-weight:650;letter-spacing:-.4px}
+  .sub{margin:0 0 22px;color:var(--muted);font-size:12.5px}
+  .hint{margin:0 0 18px;padding:9px 12px;border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));
+    border-radius:9px;background:color-mix(in srgb,var(--accent) 6%,var(--card));color:var(--ink);
+    font-size:11.5px;line-height:1.6}
+  .hint code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);
+    border:1px solid var(--line);border-radius:4px;padding:0 4px}
+  label{display:block;font-size:12px;font-weight:500;margin:0 0 7px;color:var(--muted)}
+  .field{margin-bottom:16px}
+  .ctl{position:relative}
+  .ctl .ico{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:17px;height:17px;
+    color:var(--muted);pointer-events:none}
+  .ctl .ico svg{width:17px;height:17px}
+  input{width:100%;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);
+    padding:0 12px 0 38px;font:inherit;outline:none;transition:border-color .15s,box-shadow .15s,background-color .15s}
+  input::placeholder{color:var(--muted);opacity:.75}
+  input:focus{border-color:var(--accent);box-shadow:0 0 0 3.5px var(--ring)}
+  .field.pw input{padding-right:44px}
+  .eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;border-radius:8px;
+    background:transparent;color:var(--muted);cursor:pointer;display:grid;place-items:center}
+  .eye:hover{background:var(--soft);color:var(--ink)}
+  .eye svg{width:17px;height:17px}
+  .eye .i-off{display:none}
+  .eye.on .i-on{display:none}
+  .eye.on .i-off{display:block}
+  .ctl.ok input{border-color:color-mix(in srgb,var(--ok) 55%,var(--line))}
+  .ctl.bad input{border-color:color-mix(in srgb,var(--err) 60%,var(--line))}
+  .btn{position:relative;width:100%;height:44px;margin-top:6px;border:0;border-radius:10px;cursor:pointer;
+    font:600 14px inherit;color:#fff;
+    background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 90%,#fff),var(--accent));
+    box-shadow:0 1px 2px rgba(16,24,40,.12),0 10px 22px color-mix(in srgb,var(--accent) 24%,transparent);
+    transition:filter .15s,transform .06s}
+  .btn:hover{filter:brightness(1.06)}
+  .btn:active{transform:translateY(1px)}
+  .btn:disabled{opacity:.6;cursor:not-allowed;filter:none;transform:none}
+  .err{min-height:18px;margin-top:10px;color:var(--err);font-size:12px;text-align:center}
+  .foot{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:26px;padding-top:18px;
+    border-top:1px solid var(--line);color:var(--muted);font-size:11px;text-align:center}
+  .foot svg{width:13px;height:13px;flex:none}
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;
+    border-radius:50%;animation:s .7s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes s{to{transform:rotate(360deg)}}
+  .otp-input{text-align:center;font-size:21px;font-weight:600;letter-spacing:.42em;padding:0 0 0 .42em;
+    font-variant-numeric:tabular-nums}
+  .otp-input::placeholder{letter-spacing:.42em;font-weight:500}
+  .back{display:block;margin:12px auto 0;padding:4px 10px;border:0;border-radius:7px;background:transparent;
+    color:var(--muted);font:500 12px inherit;cursor:pointer}
+  .back:hover{background:var(--soft);color:var(--ink)}
+  .pw-meter{display:flex;align-items:center;gap:4px;margin:9px 1px 0}
+  .pw-meter i{height:4px;flex:1;border-radius:99px;background:var(--line);transition:background-color .2s}
+  .pw-meter[data-score="1"] i:nth-child(1){background:var(--err)}
+  .pw-meter[data-score="2"] i:nth-child(-n+2){background:#e0a123}
+  .pw-meter[data-score="3"] i:nth-child(-n+3){background:var(--accent)}
+  .pw-meter[data-score="4"] i{background:var(--ok)}
+  .pw-label{flex:none;min-width:30px;margin-left:7px;text-align:right;font-size:11px;color:var(--muted)}
+  .pw-meter[data-score="1"] .pw-label{color:var(--err)}
+  .pw-meter[data-score="4"] .pw-label{color:var(--ok)}
+  .mismatch{min-height:16px;margin:5px 1px 0;font-size:11px;color:var(--err)}
+
+  @media (max-width:980px){
+    .shell{grid-template-columns:1fr}
+    .brand-panel{display:none}
+    .auth{padding:36px 20px 44px;align-items:flex-start}
+    .auth-inner{max-width:400px;margin:0 auto}
+    .auth-brand{display:flex;align-items:center;gap:10px;margin-bottom:34px}
+    .auth-brand .logo{width:32px;height:32px;flex:none;border-radius:9px;overflow:hidden;
+      box-shadow:0 6px 16px color-mix(in srgb,var(--accent) 30%,transparent)}
+    .auth-brand .logo img{width:100%;height:100%}
+    .auth-brand b{font-size:15px;font-weight:800;letter-spacing:-.3px}
+    .auth-brand small{padding:1px 7px;border-radius:999px;background:var(--soft);border:1px solid var(--line);
+      color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+  }
+  @media (max-width:420px){
+    .auth{padding:28px 16px 36px}
+    h1{font-size:20px}
+  }
+  @media (max-height:660px) and (min-width:981px){
+    .brand-panel{padding:32px 40px}
+    .bp-hero h2{font-size:26px}
+    .bp-feats{gap:13px}
+  }
+</style>
+</head>
+<body>
+<main class="shell">
+  <aside class="brand-panel" aria-hidden="true">
+    <div class="bp-head">
+      <span class="bp-logo"><img src="/logo.svg" alt=""></span>
+      <span class="bp-name">ROS Center<small id="bpBadge">sign in</small></span>
+    </div>
+    <div class="bp-hero">
+      <h2 id="bpH1">集中管理你的<br>MikroTik 网络</h2>
+      <p id="bpSub">设备状态、实时流量与模板化配置，在一个界面里完成。</p>
+      <ul class="bp-feats">
+        <li>
+          <span class="bp-ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.1"/><circle cx="18" cy="6" r="2.1"/><circle cx="12" cy="18" r="2.1"/><path d="M8.1 6h7.8M7.1 7.9l3.8 7.6M16.9 7.9l-3.8 7.6"/></svg></span>
+          <span><b id="f1t">多设备总览</b><small id="f1s">状态、流量与固件一目了然</small></span>
+        </li>
+        <li>
+          <span class="bp-ico"><svg class="ic" viewBox="0 0 24 24"><path d="M13 2.5 4.8 13.4h5.9L10 21.5l8.2-10.9h-5.9z"/></svg></span>
+          <span><b id="f2t">模板化快速配置</b><small id="f2s">常用场景一键下发，随改随生效</small></span>
+        </li>
+        <li>
+          <span class="bp-ico"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3.2 19 5.8v5.4c0 4.3-2.9 7.8-7 9.5-4.1-1.7-7-5.2-7-9.5V5.8z"/><path d="m9 11.9 2.1 2.1 4-4.1"/></svg></span>
+          <span><b id="f3t">用户与权限</b><small id="f3s">账户、分组与访问控制集中管理</small></span>
+        </li>
+      </ul>
+    </div>
+    <div class="bp-foot"><span class="dot"></span><span>RouterOS · WebUI</span></div>
+  </aside>
+
+  <section class="auth">
+    <div class="auth-inner">
+      <div class="auth-brand" aria-hidden="true">
+        <span class="logo"><img src="/logo.svg" alt=""></span>
+        <b>ROS Center</b><small id="authBadge">sign in</small>
+      </div>
+      <h1 id="title">登录 ROS Center</h1>
+      <p class="sub" id="sub">请输入 WebUI 账号与密码</p>
+      <p class="hint" id="hint" style="display:none"></p>
+
+      <form id="form" autocomplete="on">
+        <div class="field">
+          <label for="user" id="lUser">账号</label>
+          <div class="ctl">
+            <span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8.2" r="3.6"/><path d="M4.9 20a7.1 7.1 0 0 1 14.2 0"/></svg></span>
+            <input id="user" name="username" autocomplete="username" required autofocus>
+          </div>
+        </div>
+        <div class="field pw">
+          <label for="pass" id="lPass">密码</label>
+          <div class="ctl">
+            <span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="4.6" y="10.4" width="14.8" height="9.9" rx="2.4"/><path d="M8.1 10.4V7.9a3.9 3.9 0 0 1 7.8 0v2.5"/></svg></span>
+            <input id="pass" name="password" type="password" autocomplete="current-password">
+            <button class="eye" id="eye" type="button" aria-label="显示密码" aria-pressed="false">
+              <svg class="ic i-on" viewBox="0 0 24 24"><path d="M2.6 12S6.2 5.6 12 5.6 21.4 12 21.4 12 17.8 18.4 12 18.4 2.6 12 2.6 12Z"/><circle cx="12" cy="12" r="3.1"/></svg>
+              <svg class="ic i-off" viewBox="0 0 24 24"><path d="M3.4 3.4l17.2 17.2"/><path d="M10.1 6.1a9.6 9.6 0 0 1 1.9-.2c5.8 0 9.4 6.1 9.4 6.1a17.2 17.2 0 0 1-3.2 3.8M6.7 6.9A17 17 0 0 0 2.6 12S6.2 18.4 12 18.4c1.5 0 2.9-.4 4.1-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+            </button>
+          </div>
+        </div>
+        <button class="btn" id="go" type="submit">登 录</button>
+        <div class="err" id="err"></div>
+      </form>
+
+      <form id="otpForm" style="display:none" autocomplete="off">
+        <div class="field">
+          <label for="otp" id="lOtp">两步验证码</label>
+          <div class="ctl">
+            <input id="otp" class="otp-input" name="otp" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+              autocomplete="one-time-code" placeholder="000000" required style="padding:0 .42em 0 0;text-align:center">
+          </div>
+        </div>
+        <button class="btn" id="otpGo" type="submit">验 证 并 登 录</button>
+        <button class="back" id="otpBack" type="button">返回</button>
+        <div class="err" id="otpErr"></div>
+      </form>
+
+      <form id="setupForm" style="display:none" autocomplete="off">
+        <div class="field">
+          <label for="su" id="lSu">管理员账号</label>
+          <div class="ctl">
+            <span class="ico"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8.2" r="3.6"/><path d="M4.9 20a7.1 7.1 0 0 1 14.2 0"/></svg></span>
+            <input id="su" name="username" autocomplete="username" required autofocus placeholder="admin">
+          </div>
+        </div>
+        <div class="field pw">
+          <label for="sp" id="lSp">密码（至少 8 位）</label>
+          <div class="ctl">
+            <span class="ico"><svg class="ic" viewBox="0 0 24 24"><rect x="4.6" y="10.4" width="14.8" height="9.9" rx="2.4"/><path d="M8.1 10.4V7.9a3.9 3.9 0 0 1 7.8 0v2.5"/></svg></span>
+            <input id="sp" name="new-password" type="password" autocomplete="new-password" minlength="8" required>
+            <button class="eye" id="spEye" type="button" aria-label="显示密码" aria-pressed="false">
+              <svg class="ic i-on" viewBox="0 0 24 24"><path d="M2.6 12S6.2 5.6 12 5.6 21.4 12 21.4 12 17.8 18.4 12 18.4 2.6 12 2.6 12Z"/><circle cx="12" cy="12" r="3.1"/></svg>
+              <svg class="ic i-off" viewBox="0 0 24 24"><path d="M3.4 3.4l17.2 17.2"/><path d="M10.1 6.1a9.6 9.6 0 0 1 1.9-.2c5.8 0 9.4 6.1 9.4 6.1a17.2 17.2 0 0 1-3.2 3.8M6.7 6.9A17 17 0 0 0 2.6 12S6.2 18.4 12 18.4c1.5 0 2.9-.4 4.1-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+            </button>
+          </div>
+          <div class="pw-meter" id="pwMeter" data-score="0"><i></i><i></i><i></i><i></i><span class="pw-label" id="pwLabel"></span></div>
+        </div>
+        <div class="field pw">
+          <label for="sp2" id="lSp2">确认密码</label>
+          <div class="ctl" id="sp2Ctl">
+            <span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3.2 19 5.8v5.4c0 4.3-2.9 7.8-7 9.5-4.1-1.7-7-5.2-7-9.5V5.8z"/><path d="m9 11.9 2.1 2.1 4-4.1"/></svg></span>
+            <input id="sp2" name="confirm-password" type="password" autocomplete="new-password" minlength="8" required>
+          </div>
+          <div class="mismatch" id="pwMatch"></div>
+        </div>
+        <button class="btn" id="setupGo" type="submit">创建管理员并登录</button>
+        <div class="err" id="setupErr"></div>
+      </form>
+
+      <div class="foot" id="foot">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="4.6" y="10.4" width="14.8" height="9.9" rx="2.4"/><path d="M8.1 10.4V7.9a3.9 3.9 0 0 1 7.8 0v2.5"/></svg>
+        <span id="footText">登录状态会保存在本浏览器的安全 Cookie 中</span>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+(function(){
+  var zh = (localStorage.getItem('ros-traffic-lang') || (navigator.language||'').slice(0,2)) !== 'en';
+  var legacy = localStorage.getItem('ros-traffic-theme');
+  var mode = localStorage.getItem('ros-mode') || (legacy === 'dark' ? 'dark' : legacy === 'light' ? 'light' : 'system');
+  var saved = localStorage.getItem('ros-theme');
+  var theme = (!saved || saved === 'unifi') ? 'default' : saved;
+  var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  var scheme = mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.scheme = scheme;
+  document.documentElement.dataset.themeDark = (scheme === 'dark' ? '1' : '0');
+  var next = new URLSearchParams(location.search).get('next') || '/';
+  if (!/^\/(?!\/)/.test(next)) next = '/';
+  var $ = function(id){ return document.getElementById(id); };
+  var STRENGTH = zh ? ['','弱','一般','良好','很强'] : ['','Weak','Fair','Good','Strong'];
+
+  $('title').textContent = zh ? '登录 ROS Center' : 'Sign in to ROS Center';
+  $('sub').textContent = zh ? '请输入 WebUI 账号与密码' : 'Enter your WebUI username and password';
+  $('lUser').textContent = zh ? '账号' : 'Username';
+  $('lPass').textContent = zh ? '密码' : 'Password';
+  $('go').textContent = zh ? '登 录' : 'Sign in';
+  $('footText').textContent = zh ? '登录状态保存在本浏览器的安全 Cookie 中 · 7 天有效' : 'Session is kept in a secure HttpOnly cookie · valid for 7 days';
+  $('lOtp').textContent = zh ? '两步验证码' : 'Verification code';
+  $('otpGo').textContent = zh ? '验 证 并 登 录' : 'Verify & sign in';
+  $('otpBack').textContent = zh ? '返回' : 'Back';
+  $('lSu').textContent = zh ? '管理员账号' : 'Administrator username';
+  $('lSp').textContent = zh ? '密码（至少 8 位）' : 'Password (8+ characters)';
+  $('lSp2').textContent = zh ? '确认密码' : 'Confirm password';
+  $('setupGo').textContent = zh ? '创建管理员并登录' : 'Create administrator & sign in';
+  $('bpH1').innerHTML = zh ? '集中管理你的<br>MikroTik 网络' : 'Manage your<br>MikroTik network';
+  $('bpSub').textContent = zh ? '设备状态、实时流量与模板化配置，在一个界面里完成。'
+    : 'Device status, live traffic and template-based configuration in one interface.';
+  $('f1t').textContent = zh ? '多设备总览' : 'Multi-device overview';
+  $('f1s').textContent = zh ? '状态、流量与固件一目了然' : 'Status, traffic and firmware at a glance';
+  $('f2t').textContent = zh ? '模板化快速配置' : 'Template quick setup';
+  $('f2s').textContent = zh ? '常用场景一键下发，随改随生效' : 'Apply common scenarios in one click';
+  $('f3t').textContent = zh ? '用户与权限' : 'Users & permissions';
+  $('f3s').textContent = zh ? '账户、分组与访问控制集中管理' : 'Accounts, groups and access control in one place';
+  $('eye').setAttribute('aria-label', zh ? '显示密码' : 'Show password');
+  $('spEye').setAttribute('aria-label', zh ? '显示密码' : 'Show password');
+
+  function setEye(btn, input, show){
+    input.type = show ? 'text' : 'password';
+    btn.classList.toggle('on', show);
+    btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+    btn.setAttribute('aria-label', show ? (zh?'隐藏密码':'Hide password') : (zh?'显示密码':'Show password'));
+  }
+  $('eye').onclick = function(){ setEye(this, $('pass'), this.classList.contains('on') === false); };
+  $('spEye').onclick = function(){ setEye(this, $('sp'), this.classList.contains('on') === false); };
+
+  function pwScore(p){
+    var s = 0;
+    if (p.length >= 8) s++;
+    if (p.length >= 12) s++;
+    if (/[a-z]/.test(p) && /[A-Z]/.test(p)) s++;
+    if (/\d/.test(p) && /[^A-Za-z0-9]/.test(p)) s++;
+    return Math.min(s, 4);
+  }
+  $('sp').oninput = function(){
+    var p = this.value, sc = p ? Math.max(pwScore(p), 1) : 0;
+    $('pwMeter').dataset.score = sc;
+    $('pwLabel').textContent = sc ? STRENGTH[sc] : '';
+  };
+  $('sp2').oninput = function(){
+    var ctl = $('sp2Ctl'), mm = $('pwMatch');
+    ctl.classList.remove('ok','bad');
+    mm.textContent = '';
+    if (!this.value) return;
+    if (this.value === $('sp').value) ctl.classList.add('ok');
+    else { ctl.classList.add('bad'); mm.textContent = zh ? '两次输入的密码不一致' : 'Passwords do not match'; }
+  };
+  $('sp').addEventListener('input', function(){ if ($('sp2').value) $('sp2').oninput(); });
+
+  fetch('/api/auth').then(function(r){ return r.json(); }).then(function(d){
+    if (d && d.setupRequired) {
+      $('form').style.display = 'none';
+      $('otpForm').style.display = 'none';
+      $('setupForm').style.display = '';
+      $('title').textContent = zh ? '初始化 ROS Center' : 'Set up ROS Center';
+      $('sub').textContent = zh ? '首次安装：创建第一个管理员账户' : 'First run: create the first administrator';
+      $('bpBadge').textContent = zh ? 'setup' : 'setup';
+      $('authBadge').textContent = zh ? 'setup' : 'setup';
+      var h0 = $('hint');
+      h0.innerHTML = zh
+        ? '新安装不会生成默认账号或密码。创建后将直接登录，之后可在「用户与权限」中新增账户。'
+        : 'No default username or password is created. You will be signed in after setup; more accounts can be added later.';
+      h0.style.display = '';
+      $('footText').textContent = zh ? '此页面只在首次安装时出现' : 'This page is shown only on first install';
+      $('su').focus();
+      return;
+    }
+    if (d && d.enabled === false) {
+      /* auth 关闭时直接进主页；但要防止 next 指回登录页或异常反复跳转造成死循环 */
+      if (/^\/login(\.html)?([?#]|$)/.test(next)) next = '/';
+      /* 仅统计最近 8 秒内的往返次数；正常进入主页后计数自然失效 */
+      var st = null;
+      try { st = JSON.parse(sessionStorage.getItem('ros-login-redirect') || 'null'); } catch(e){}
+      if (!st || Date.now() - (st.t || 0) > 8000) st = { t: Date.now(), n: 0 };
+      if (st.n >= 2) {
+        /* 已往返两次仍回到登录页，停下来让用户看到页面，而不是无限刷新 */
+        try { sessionStorage.removeItem('ros-login-redirect'); } catch(e){}
+        $('err').textContent = zh ? '服务暂时无法正常进入，请刷新重试' : 'Unable to enter, please refresh';
+        return;
+      }
+      st.n += 1; st.t = Date.now();
+      try { sessionStorage.setItem('ros-login-redirect', JSON.stringify(st)); } catch(e){}
+      location.replace(next);
+    }
+  }).catch(function(){});
+
+  $('form').onsubmit = function(e){
+    e.preventDefault();
+    var err = $('err'), go = $('go');
+    err.textContent = '';
+    go.disabled = true;
+    go.innerHTML = '<span class="spin"></span>' + (zh ? '登录中…' : 'Signing in…');
+    fetch('/api/login', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ user: $('user').value.trim(), password: $('pass').value }) })
+      .then(function(r){ return r.json().then(function(d){ return { ok:r.ok, d:d }; }); })
+      .then(function(x){
+        if (x.d && x.d.need2fa) {
+          window.__pending2fa = x.d.pending;
+          $('form').style.display = 'none';
+          $('otpForm').style.display = '';
+          $('title').textContent = zh ? '两步验证' : 'Two-factor verification';
+          $('sub').textContent = zh ? '请输入验证器应用中的 6 位验证码' : 'Enter the 6-digit code from your authenticator';
+          $('otp').focus();
+          return;
+        }
+        if (!x.ok || x.d.error) { err.textContent = x.d.error || (zh?'登录失败':'Login failed'); return; }
+        location.replace(next);
+      })
+      .catch(function(){ err.textContent = zh ? '无法连接服务，请稍后重试' : 'Connection failed. Try again.'; })
+      .finally(function(){
+        go.disabled = false;
+        go.textContent = zh ? '登 录' : 'Sign in';
+      });
+  };
+  $('otpBack').onclick = function(){
+    $('otpForm').style.display = 'none'; $('form').style.display = '';
+    $('title').textContent = zh ? '登录 ROS Center' : 'Sign in to ROS Center';
+    $('sub').textContent = zh ? '请输入 WebUI 账号与密码' : 'Enter your WebUI username and password';
+    $('otpErr').textContent = ''; window.__pending2fa = null;
+  };
+  $('setupForm').onsubmit = function(e){
+    e.preventDefault();
+    var setupErr = $('setupErr'), setupGo = $('setupGo');
+    setupErr.textContent = '';
+    var u = $('su').value.trim(), p = $('sp').value, p2 = $('sp2').value;
+    if (!/^[A-Za-z0-9_.\-]{1,32}$/.test(u)) { setupErr.textContent = zh ? '账号需为 1-32 位字母/数字/_/./-' : 'Use 1-32 letters, digits, _, . or -'; return; }
+    if (p.length < 8) { setupErr.textContent = zh ? '密码至少 8 位' : 'Password must be at least 8 characters'; return; }
+    if (p !== p2) { setupErr.textContent = zh ? '两次输入的密码不一致' : 'Passwords do not match'; return; }
+    setupGo.disabled = true;
+    setupGo.innerHTML = '<span class="spin"></span>' + (zh ? '创建中…' : 'Creating…');
+    fetch('/api/setup/register', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ user: u, password: p }) })
+      .then(function(r){ return r.json().then(function(d){ return { ok:r.ok, d:d }; }); })
+      .then(function(x){
+        if (!x.ok || x.d.error) { setupErr.textContent = x.d.error || (zh?'创建失败':'Setup failed'); return; }
+        location.replace(next);
+      })
+      .catch(function(){ setupErr.textContent = zh ? '无法连接服务，请稍后重试' : 'Connection failed. Try again.'; })
+      .finally(function(){ setupGo.disabled = false; setupGo.textContent = zh ? '创建管理员并登录' : 'Create administrator & sign in'; });
+  };
+  $('otpForm').onsubmit = function(e){
+    e.preventDefault();
+    var otpErr = $('otpErr'), otpGo = $('otpGo');
+    otpErr.textContent = '';
+    otpGo.disabled = true;
+    otpGo.textContent = zh ? '验证中…' : 'Verifying…';
+    fetch('/api/login/2fa', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ pending: window.__pending2fa || '', code: $('otp').value.trim() }) })
+      .then(function(r){ return r.json().then(function(d){ return { ok:r.ok, d:d }; }); })
+      .then(function(x){
+        if (!x.ok || x.d.error) { otpErr.textContent = x.d.error || (zh?'验证失败':'Verification failed'); return; }
+        location.replace(next);
+      })
+      .catch(function(){ otpErr.textContent = zh ? '无法连接服务，请稍后重试' : 'Connection failed. Try again.'; })
+      .finally(function(){ otpGo.disabled = false; otpGo.textContent = zh ? '验 证 并 登 录' : 'Verify & sign in'; });
+  };
+})();
+</script>
+</body>
+</html>

@@ -1,36 +1,34 @@
 # ROS Center · RouterOS Control Center
 
-[中文文档](README.md)
+[中文](README.md) · A lightweight, dependency-free RouterOS multi-device control center: live traffic, topology, categorized config, quick setup and backup/restore. It talks to RouterOS over API (8728/8729); no scripts or containers are needed on the router.
 
-A lightweight, dependency-free RouterOS multi-device control center: live traffic, traffic statistics, categorized config, network topology and backup/restore — all in one Docker image. It talks to RouterOS over API (8728/8729); no scripts or containers are needed on the router.
+> **v1.1.44 and earlier were Node.js. Starting with v2.0.0 the project is rewritten in Go** — a single binary with no Node runtime. Desktop builds and the Docker image share the same source.
 
 ## Screenshots
 
 | Dashboard | Network topology |
 | --- | --- |
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Topology](docs/screenshots/topology.png) |
+| ![Dashboard](docs/screenshots/go-dashboard-en.png) | ![Topology](docs/screenshots/go-topology-en.png) |
 
-| Backup & restore | Liquid glass theme |
+| Quick setup (advanced templates) | Interfaces & addresses |
 | --- | --- |
-| ![Backup](docs/screenshots/backup-restore.png) | ![Liquid glass](docs/screenshots/theme-liquid.png) |
+| ![Quick setup](docs/screenshots/go-quicksetup.png) | ![Interfaces](docs/screenshots/go-config.png) |
 
 More screenshots: [docs/screenshots](docs/screenshots).
 
 ## Features
 
-- **Multi-device**: switch from the top bar; add / edit / test / remove devices; each device has its own connection, history and config cache
-- **Dashboard**: native `monitor-traffic` streaming; total up/down, trend chart, interface type breakdown, connection ranking, device health; drag-to-reorder and show/hide blocks
-- **Traffic statistics**: reads real interface counters, sampled every second and accumulated per interface per day; survives PPPoE re-dials; today/week/month/all-time trends
-- **Network topology**: auto-discovery via neighbours + DHCP leases; draggable layered layout, zoom/pan, per-node icon and live up/down rates; type-coloured flashlight beams that brighten with traffic; per-IP/MAC live measurement (a MAC auto-discovers both IPv4 and IPv6 addresses, including changing SLAAC ones, and sums them) and calculated-flow nodes
-- **Categorized config**: interfaces, IP, DHCP, DNS, routes, firewall, WiFi, AC, PPP, WireGuard, queues, users, scripts and more; full CRUD, search, sort, adjustable columns and block sizes; DHCP leases reuse topology device live rates
-- **Backup & restore**: one-click backup/restore of all WebUI settings, plus full RouterOS config export (including sensitive entries) with an automatic rollback backup before import
-- **Maintenance tools**: reboot, ICMP diagnosis with live results, real-time event stream, recent config changes; update checker with in-app self-update; one-click network setup
-- **Bilingual & themes**: switch Chinese/English in one click; 14 colour schemes × light/dark/system, including an Apple-style liquid glass theme
-- **Security**: WebUI session login; credentials encrypted at rest with AES-256-GCM
+- **Multi-device**: switch from the top bar; add / edit / test devices; each device has its own connection and cache
+- **Dashboard**: `monitor-traffic` streaming, trend charts, connection ranking, device health; drag-to-reorder and show/hide blocks
+- **Traffic statistics**: reads real interface counters, accumulated per interface per day; survives PPPoE re-dials
+- **Network topology**: auto-discovery via neighbours + DHCP, draggable layout, live rates, per-IP/MAC measurement
+- **Categorized config**: interfaces, IP, DHCP, DNS, routes, firewall, WiFi, VPN, queues, users, scripts and more
+- **Quick setup**: one-click internet setup; advanced templates for multi-WAN, VLAN + SSID, source NAT, auto re-dial, grouped SOCKS, DDNS and more
+- **Backup & restore**: one-click backup/restore of WebUI settings and full RouterOS config
+- **Bilingual & themes**: Chinese/English toggle, multiple colour schemes and light/dark/system modes
+- **Security**: first-run administrator registration (no default account), session login, credentials encrypted with AES-256-GCM, SQLite storage
 
 ## Quick start
-
-Docker Compose (recommended):
 
 ```bash
 mkdir ros-center && cd ros-center
@@ -38,9 +36,9 @@ curl -O https://raw.githubusercontent.com/BackspaceM/ros-center/main/docker-comp
 mkdir -p data && docker compose up -d
 ```
 
-Open `http://<host-ip>:10086` and add your RouterOS under "System → Device manager". Connection settings, credentials, themes and update options are all edited in the WebUI — no `.env` file needed.
+Open `http://<host-ip>:10086`, create the first administrator, then add your RouterOS under "Devices & firmware".
 
-Other options (desktop installers / portable / local Node): see [Releases](https://github.com/BackspaceM/ros-center/releases).
+Desktop builds for macOS / Windows / Linux (single binary, no terminal window) are on [Releases](https://github.com/BackspaceM/ros-center/releases). Unzip and run — it starts a local service and opens your browser.
 
 ## RouterOS preparation
 
@@ -57,7 +55,7 @@ Grant only the required menus to accounts that need write access; never use a fu
 
 ## Security notes
 
-API (8728) is plain text by default — use it only on a trusted LAN, and enable API-SSL (8729) with a certificate for public networks. Set a WebUI login password and put an HTTPS reverse proxy in front before exposing it to the internet. `data/` holds all settings and statistics: persist the whole directory and restrict its permissions.
+API (8728) is plain text by default — use it only on a trusted LAN, and enable API-SSL (8729) with a certificate for public networks. Put an HTTPS reverse proxy in front before exposing the WebUI to the internet. `data/` holds all settings and statistics: persist it and restrict its permissions.
 
 ## License
 

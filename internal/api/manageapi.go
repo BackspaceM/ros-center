@@ -1,0 +1,922 @@
+package api
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+// ---- /api/settings ----
+
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	d := s.selectedDevice(r)
+	if r.Method == "GET" {
+		out := map[string]any{
+			"host": "", "port": 0, "user": "", "tls": false, "demo": false,
+			"mode": "", "connected": false, "error": "", "hostPort": 0, "go": true,
+		}
+		if d != nil {
+			out["host"] = d.Host
+			out["port"] = d.Port
+			out["user"] = d.User
+			out["tls"] = d.TLS
+			out["demo"] = d.Mode == "demo"
+			out["mode"] = d.Mode
+			if d.Enabled && d.Host != "" && d.Host != "127.0.0.1" {
+				if _, err := s.deviceClient(d); err == nil {
+					out["connected"] = true
+				} else {
+					out["error"] = err.Error()
+				}
+			}
+		}
+		s.json(w, 200, out)
+		return
+	}
+	if r.Method != "POST" {
+		s.err(w, 405, "method not allowed")
+		return
+	}
+	b, _ := s.readBody(r, 1<<20)
+	reg := s.loadDevices()
+	if d == nil || len(reg.devices) == 0 {
+		s.err(w, 400, "没有可用设备")
+		return
+	}
+	idx := -1
+	for i := range reg.devices {
+		if reg.devices[i].ID == d.ID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		s.err(w, 400, "设备不存在")
+		return
+	}
+	target := &reg.devices[idx]
+	if v, ok := b["host"]; ok {
+		host := s.str(v)
+		if host == "" || strings.ContainsAny(host, " \t\r\n") {
+			s.err(w, 400, "地址格式不正确")
+			return
+		}
+		target.Host = host
+	}
+	if v, ok := b["port"]; ok {
+		p := int(toInt(v))
+		if p < 1 || p > 65535 {
+			s.err(w, 400, "端口不正确")
+			return
+		}
+		target.Port = p
+	}
+	if v, ok := b["user"]; ok {
+		user := s.str(v)
+		if user == "" {
+			s.err(w, 400, "账号不能为空")
+			return
+		}
+		target.User = user
+	}
+	if v, ok := b["password"]; ok && s.str(v) != "" {
+		target.Password = s.str(v)
+	}
+	if v, ok := b["tls"]; ok {
+		target.TLS = toBool(v)
+	}
+	if v, ok := b["demo"]; ok {
+		if toBool(v) {
+			target.Mode = "demo"
+		} else if target.Mode == "demo" {
+			target.Mode = ""
+		}
+	}
+	reg.save()
+	s.cfg.Pool.Remove(target.ID)
+	s.json(w, 200, map[string]any{
+		"ok": true, "host": target.Host, "port": target.Port,
+		"user": target.User, "tls": target.TLS, "mode": target.Mode,
+		"connected": false, "restartRequired": false, "go": true,
+	})
+}
+
+// ---- /api/data-policy ----
+
+type dataPolicyDoc struct {
+	ChunkMB  int                       `json:"chunkMB"`
+	MaxFiles int                       `json:"maxFiles"`
+	KeepDays int                       `json:"keepDays"`
+	Devices  map[string]map[string]int `json:"devices,omitempty"`
+}
+
+func (s *Server) policyFile() string { return filepath.Join(s.cfg.DataDir, "data-policy.json") }
+
+func (s *Server) loadPolicy() dataPolicyDoc {
+	p := dataPolicyDoc{ChunkMB: 5, MaxFiles: 30, KeepDays: 30, Devices: map[string]map[string]int{}}
+	b, err := os.ReadFile(s.policyFile())
+	if err != nil {
+		return p
+	}
+	_ = json.Unmarshal(b, &p)
+	if p.ChunkMB <= 0 {
+		p.ChunkMB = 5
+	}
+	if p.MaxFiles <= 0 {
+		p.MaxFiles = 30
+	}
+	if p.KeepDays <= 0 {
+		p.KeepDays = 30
+	}
+	if p.Devices == nil {
+		p.Devices = map[string]map[string]int{}
+	}
+	return p
+}
+
+func (s *Server) handleDataPolicy(w http.ResponseWriter, r *http.Request) {
+	p := s.loadPolicy()
+	if r.Method == "GET" {
+		stats := []any{}
+		for _, d := range s.loadDevices().list() {
+			files, bytes := 0, int64(0)
+			dir := filepath.Join(s.cfg.DataDir, "trend", d.ID)
+			if entries, err := os.ReadDir(dir); err == nil {
+				for _, e := range entries {
+					if strings.HasSuffix(e.Name(), ".json") {
+						files++
+						if info, err := e.Info(); err == nil {
+							bytes += info.Size()
+						}
+					}
+				}
+			}
+			effective := map[string]int{"chunkMB": p.ChunkMB, "maxFiles": p.MaxFiles, "keepDays": p.KeepDays}
+			if custom, ok := p.Devices[d.ID]; ok {
+				for k, v := range custom {
+					effective[k] = v
+				}
+			}
+			stat := map[string]any{
+				"id": d.ID, "name": d.Name, "files": files, "bytes": bytes,
+				"custom": p.Devices[d.ID] != nil, "policy": effective,
+			}
+			if s.metrics != nil {
+				rows, bytes := s.metrics.Stats(d.ID)
+				stat["metricsRows"] = rows
+				stat["metricsBytes"] = bytes
+			}
+			stats = append(stats, stat)
+		}
+		s.json(w, 200, map[string]any{
+			"chunkMB": p.ChunkMB, "maxFiles": p.MaxFiles, "keepDays": p.KeepDays,
+			"devices": p.Devices,
+			"advice": map[string]any{
+				"chunkMB": 5, "maxFiles": 30, "keepDays": 30,
+				"note": "按天分片：一天约 1–2 MB，建议单份 5 MB、最多 30 份，可覆盖约 1 个月。",
+			},
+			"limits": map[string]any{"chunkMB": map[string]int{"min": 1, "max": 100}, "maxFiles": map[string]int{"min": 1, "max": 365}, "keepDays": map[string]int{"min": 1, "max": 3650}},
+			"stats":  stats, "go": true,
+		})
+		return
+	}
+	if r.Method != "POST" {
+		s.err(w, 405, "method not allowed")
+		return
+	}
+	b, _ := s.readBody(r, 1<<20)
+	deviceID := strings.TrimSpace(s.str(b["deviceId"]))
+	if deviceID != "" && !regexp.MustCompile(`^[a-zA-Z0-9_-]+$`).MatchString(deviceID) {
+		s.err(w, 400, "设备 ID 不合法")
+		return
+	}
+	clamp := func(v any, lo, hi int) int {
+		n := int(toInt(v))
+		if n < lo {
+			n = lo
+		}
+		if n > hi {
+			n = hi
+		}
+		return n
+	}
+	if deviceID != "" {
+		if toBool(b["inherit"]) {
+			delete(p.Devices, deviceID)
+		} else {
+			cur := map[string]int{"chunkMB": p.ChunkMB, "maxFiles": p.MaxFiles, "keepDays": p.KeepDays}
+			for k, v := range p.Devices[deviceID] {
+				cur[k] = v
+			}
+			if v, ok := b["chunkMB"]; ok {
+				cur["chunkMB"] = clamp(v, 1, 100)
+			}
+			if v, ok := b["maxFiles"]; ok {
+				cur["maxFiles"] = clamp(v, 1, 365)
+			}
+			if v, ok := b["keepDays"]; ok {
+				cur["keepDays"] = clamp(v, 1, 3650)
+			}
+			p.Devices[deviceID] = cur
+		}
+	} else {
+		if v, ok := b["chunkMB"]; ok {
+			p.ChunkMB = clamp(v, 1, 100)
+		}
+		if v, ok := b["maxFiles"]; ok {
+			p.MaxFiles = clamp(v, 1, 365)
+		}
+		if v, ok := b["keepDays"]; ok {
+			p.KeepDays = clamp(v, 1, 3650)
+		}
+	}
+	out, _ := json.MarshalIndent(p, "", "  ")
+	if err := os.WriteFile(s.policyFile(), out, 0600); err != nil {
+		s.err(w, 400, "策略已应用，但写入失败: "+err.Error())
+		return
+	}
+	if s.metrics != nil && deviceID == "" {
+		s.metrics.SetRetentionDays(p.KeepDays)
+	}
+	s.json(w, 200, map[string]any{"ok": true, "chunkMB": p.ChunkMB, "maxFiles": p.MaxFiles, "keepDays": p.KeepDays})
+}
+
+// ---- /api/topology ----
+
+type topoDoc struct {
+	V       int                   `json:"v"`
+	Devices map[string]topoDevice `json:"devices"`
+	Icons   []string              `json:"icons"`
+}
+
+type topoDevice struct {
+	Nodes     []map[string]any `json:"nodes"`
+	UpdatedAt int64            `json:"updatedAt"`
+}
+
+func (s *Server) topoFile() string { return filepath.Join(s.cfg.DataDir, "topology.json") }
+
+func (s *Server) loadTopo() topoDoc {
+	doc := topoDoc{Devices: map[string]topoDevice{}, Icons: []string{}}
+	b, err := os.ReadFile(s.topoFile())
+	if err != nil {
+		return doc
+	}
+	_ = json.Unmarshal(b, &doc)
+	if doc.Devices == nil {
+		doc.Devices = map[string]topoDevice{}
+	}
+	return doc
+}
+
+func (s *Server) saveTopo(doc topoDoc) error {
+	doc.V = 1
+	b, _ := json.MarshalIndent(doc, "", "  ")
+	return os.WriteFile(s.topoFile(), b, 0600)
+}
+
+func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
+	d := s.selectedDevice(r)
+	doc := s.loadTopo()
+	if r.Method == "GET" {
+		custom := []any{}
+		updatedAt := int64(0)
+		if d != nil {
+			if store, ok := doc.Devices[d.ID]; ok {
+				for _, n := range store.Nodes {
+					if deleted, _ := n["deleted"].(bool); !deleted {
+						custom = append(custom, n)
+					}
+				}
+				updatedAt = store.UpdatedAt
+			}
+		}
+		demo := d != nil && d.Demo
+		auto, leases, notes, counts, ok := s.autoTopology(d, demo)
+		if auto == nil {
+			auto = []map[string]any{}
+		}
+		if leases == nil {
+			leases = []map[string]any{}
+		}
+		s.json(w, 200, map[string]any{
+			"deviceId": idOf(d), "auto": auto, "custom": custom, "leases": leases,
+			"discovery": map[string]any{"ok": ok, "notes": notes, "counts": counts},
+			"updatedAt": updatedAt, "demo": demo, "go": true,
+		})
+		return
+	}
+	if r.Method != "POST" {
+		s.err(w, 405, "method not allowed")
+		return
+	}
+	if d == nil {
+		s.err(w, 400, "没有可用设备")
+		return
+	}
+	b, _ := s.readBody(r, 4<<20)
+	raw, ok := b["nodes"].([]any)
+	if !ok {
+		s.err(w, 400, "节点格式错误")
+		return
+	}
+	allowed := map[string]bool{"router": true, "switch": true, "ap": true, "nas": true, "dns": true, "proxy": true, "client": true, "other": true}
+	clean := []map[string]any{}
+	seen := map[string]bool{}
+	for _, v := range raw {
+		n, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		id := truncate(s.str(n["id"]), 80)
+		name := truncate(strings.TrimSpace(s.str(n["name"])), 48)
+		if id == "" || name == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		typ := s.str(n["type"])
+		if !allowed[typ] {
+			typ = "other"
+		}
+		row := map[string]any{
+			"id": id, "name": name, "type": typ,
+			"ip": truncate(s.str(n["ip"]), 64), "mac": truncate(s.str(n["mac"]), 32),
+			"parent": n["parent"], "parentPort": truncate(s.str(n["parentPort"]), 32),
+			"iface": truncate(s.str(n["iface"]), 64), "ipRate": toBool(n["ipRate"]),
+			"anim": s.str(n["anim"]), "deleted": toBool(n["deleted"]),
+			"note": truncate(s.str(n["note"]), 120), "x": toInt(n["x"]), "y": toInt(n["y"]),
+			"order": toInt(n["order"]), "icon": s.str(n["icon"]),
+		}
+		if row["anim"] != "pulse" && row["anim"] != "flow" && row["anim"] != "ripple" {
+			row["anim"] = "none"
+		}
+		row["calcFrom"] = strSlice(n["calcFrom"], 80, 64)
+		row["ports"] = strSlice(n["ports"], 32, 64)
+		clean = append(clean, row)
+	}
+	doc.Devices[d.ID] = topoDevice{Nodes: clean, UpdatedAt: time.Now().UnixMilli()}
+	if err := s.saveTopo(doc); err != nil {
+		s.err(w, 400, "保存拓扑失败: "+err.Error())
+		return
+	}
+	s.json(w, 200, map[string]any{"ok": true, "nodes": clean, "count": len(clean)})
+}
+
+func idOf(d *device) string {
+	if d == nil {
+		return ""
+	}
+	return d.ID
+}
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+func strSlice(v any, maxLen, maxCount int) []string {
+	out := []string{}
+	arr, ok := v.([]any)
+	if !ok {
+		return out
+	}
+	for i, x := range arr {
+		if i >= maxCount {
+			break
+		}
+		s := truncate(strings.TrimSpace(fmt.Sprint(x)), maxLen)
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ---- /api/topology/icons ----
+
+func (s *Server) handleTopologyIcons(w http.ResponseWriter, r *http.Request) {
+	dir := filepath.Join(s.cfg.DataDir, "topology-icons")
+	if r.Method == "GET" {
+		entries, err := os.ReadDir(dir)
+		out := []string{}
+		if err == nil {
+			for _, e := range entries {
+				if e.IsDir() {
+					continue
+				}
+				out = append(out, e.Name())
+			}
+		}
+		sort.Strings(out)
+		s.json(w, 200, map[string]any{"icons": out, "go": true})
+		return
+	}
+	_ = os.MkdirAll(dir, 0700)
+	b, _ := s.readBody(r, 4<<20)
+	if r.URL.Path == "/api/topology/icon/delete" {
+		name := filepath.Base(strings.TrimSpace(s.str(b["name"])))
+		if name == "" || name == "." {
+			s.err(w, 400, "名称不合法")
+			return
+		}
+		_ = os.Remove(filepath.Join(dir, name))
+		s.json(w, 200, map[string]any{"ok": true, "name": name})
+		return
+	}
+	if r.URL.Path == "/api/topology/icon/rename" {
+		from := filepath.Base(strings.TrimSpace(s.str(b["from"])))
+		to := filepath.Base(strings.TrimSpace(s.str(b["to"])))
+		if from == "" || to == "" {
+			s.err(w, 400, "名称不合法")
+			return
+		}
+		err := os.Rename(filepath.Join(dir, from), filepath.Join(dir, to))
+		if err != nil {
+			s.err(w, 400, err.Error())
+			return
+		}
+		s.json(w, 200, map[string]any{"ok": true, "from": from, "to": to})
+		return
+	}
+	// 上传图标：data:image/svg+xml;base64,... 或纯文件名
+	name := filepath.Base(strings.TrimSpace(s.str(b["name"])))
+	if name == "" || name == "." {
+		s.err(w, 400, "名称不合法")
+		return
+	}
+	data := s.str(b["data"])
+	if idx := strings.Index(data, ","); idx >= 0 {
+		data = data[idx+1:]
+	}
+	raw, err := decodeBase64(data)
+	if err != nil || len(raw) > 2<<20 {
+		s.err(w, 400, "图标内容不合法")
+		return
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), raw, 0600); err != nil {
+		s.err(w, 400, err.Error())
+		return
+	}
+	s.json(w, 200, map[string]any{"ok": true, "name": name, "url": "/api/topology/icon/" + name})
+}
+
+func (s *Server) serveTopologyIcon(w http.ResponseWriter, r *http.Request) {
+	name := filepath.Base(strings.TrimPrefix(r.URL.Path, "/api/topology/icon/"))
+	if name == "" || name == "." {
+		http.NotFound(w, r)
+		return
+	}
+	fp := filepath.Join(s.cfg.DataDir, "topology-icons", name)
+	if _, err := os.Stat(fp); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	mime := "image/svg+xml"
+	switch ext {
+	case ".png":
+		mime = "image/png"
+	case ".gif":
+		mime = "image/gif"
+	case ".webp":
+		mime = "image/webp"
+	case ".jpg", ".jpeg":
+		mime = "image/jpeg"
+	}
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	http.ServeFile(w, r, fp)
+}
+
+// ---- /api/backup/* ----
+
+func (s *Server) backupConfigFile() string { return filepath.Join(s.cfg.DataDir, "backup-config.json") }
+
+func (s *Server) loadBackupConfig() map[string]any {
+	b, err := os.ReadFile(s.backupConfigFile())
+	out := map[string]any{"name": ""}
+	if err == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
+}
+
+// readDirBase64 把目录下的普通文件按 文件名→base64 打包，用于备份图标与头像。
+func (s *Server) readDirBase64(rel, nameRe string) map[string]string {
+	out := map[string]string{}
+	re := regexp.MustCompile(nameRe)
+	dir := filepath.Join(s.cfg.DataDir, rel)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if e.IsDir() || !re.MatchString(e.Name()) {
+			continue
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && len(b) <= 8<<20 {
+			out[e.Name()] = base64.StdEncoding.EncodeToString(b)
+		}
+	}
+	return out
+}
+
+// handleRestore 导入 WebUI 全量备份。数据库文件不能覆盖正在使用的句柄，
+// 先落为 .pending，进程重启时由 authdb.ApplyPending 替换。
+func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		s.err(w, 405, "method not allowed")
+		return
+	}
+	b, _ := s.readBody(r, 16<<20)
+	if s.str(b["format"]) != "ros-center-backup" {
+		s.err(w, 400, "备份文件格式不正确 / Invalid backup file")
+		return
+	}
+	filesMap, _ := b["files"].(map[string]any)
+	if filesMap == nil {
+		s.err(w, 400, "备份文件格式不正确 / Invalid backup file")
+		return
+	}
+	allowed := map[string]bool{
+		"devices.json": true, "topology.json": true, "update.json": true,
+		"settings.json": true, "data-policy.json": true, "backup-config.json": true,
+		"session.secret": true, "secret.key": true, "auth.json": true,
+	}
+	stamp := time.Now().Format("20060102-150405")
+	safeDir := filepath.Join(s.cfg.DataDir, "pre-restore-"+stamp)
+	_ = os.MkdirAll(safeDir, 0700)
+	for name := range allowed {
+		fp := filepath.Join(s.cfg.DataDir, name)
+		if raw, err := os.ReadFile(fp); err == nil {
+			_ = os.WriteFile(filepath.Join(safeDir, name), raw, 0600)
+		}
+	}
+	written := 0
+	dbPending := false
+	for name, v := range filesMap {
+		b64, ok := v.(string)
+		if !ok || len(b64) > 12<<20 {
+			continue
+		}
+		if name == "ros-center.db" {
+			raw, err := decodeBase64(b64)
+			if err != nil {
+				continue
+			}
+			if err := os.WriteFile(filepath.Join(s.cfg.DataDir, "ros-center.db.pending"), raw, 0600); err == nil {
+				dbPending = true
+			}
+			continue
+		}
+		if !allowed[name] {
+			continue
+		}
+		raw, err := decodeBase64(b64)
+		if err != nil {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(s.cfg.DataDir, name), raw, 0600); err == nil {
+			written++
+		}
+	}
+	restoreDir := func(rel, nameRe string, key string) int {
+		m, _ := b[key].(map[string]any)
+		re := regexp.MustCompile(nameRe)
+		dir := filepath.Join(s.cfg.DataDir, rel)
+		_ = os.MkdirAll(dir, 0700)
+		n := 0
+		for name, v := range m {
+			b64, ok := v.(string)
+			if !ok || !re.MatchString(name) || len(b64) > 8<<20 {
+				continue
+			}
+			raw, err := decodeBase64(b64)
+			if err != nil {
+				continue
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), raw, 0600); err == nil {
+				n++
+			}
+		}
+		return n
+	}
+	icons := restoreDir("topology-icons", `^[a-zA-Z0-9_\-\p{Han} .]+\.(png|jpe?g|webp|gif|svg)$`, "icons")
+	avatars := restoreDir(filepath.Join("user", "avatar"), `^[a-zA-Z0-9_-]+\.png$`, "avatar")
+	s.mon.signal()
+	s.json(w, 200, map[string]any{
+		"ok": true, "written": written, "icons": icons, "avatars": avatars,
+		"safeDir": filepath.Base(safeDir), "dbPending": dbPending, "restartRequired": dbPending, "go": true,
+	})
+}
+
+func (s *Server) handleBackupConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "GET" {
+		out := s.loadBackupConfig()
+		out["ok"] = true
+		out["go"] = true
+		s.json(w, 200, out)
+		return
+	}
+	b, _ := s.readBody(r, 1<<20)
+	name := strings.TrimSpace(s.str(b["name"]))
+	if !regexp.MustCompile(`^[\p{Han}a-zA-Z0-9_-]*$`).MatchString(name) {
+		s.err(w, 400, "备份名称只能包含字母、数字、汉字、下划线和短横线")
+		return
+	}
+	out, _ := json.MarshalIndent(map[string]any{"name": truncate(name, 48)}, "", "  ")
+	if err := os.WriteFile(s.backupConfigFile(), out, 0600); err != nil {
+		s.err(w, 400, "写入失败: "+err.Error())
+		return
+	}
+	s.json(w, 200, map[string]any{"ok": true, "name": truncate(name, 48)})
+}
+
+func (s *Server) handleBackupFiles(w http.ResponseWriter, r *http.Request) {
+	d := s.selectedDevice(r)
+	out := map[string]any{"deviceId": idOf(d), "files": []any{}, "updatedAt": time.Now().UnixMilli(), "demo": d != nil && d.Demo, "go": true}
+	if d == nil {
+		s.json(w, 200, out)
+		return
+	}
+	if d.Demo {
+		out["note"] = "演示模式不读取真实备份文件"
+		s.json(w, 200, out)
+		return
+	}
+	if st := s.mon.get(d.ID); st == nil || !st.Connected {
+		out["error"] = "路由器未连接"
+		s.json(w, 200, out)
+		return
+	}
+	c, err := s.deviceClient(d)
+	if err != nil {
+		out["error"] = err.Error()
+		s.json(w, 200, out)
+		return
+	}
+	rows, err := execRows(c, "/file")
+	if err != nil {
+		out["error"] = err.Error()
+		s.json(w, 200, out)
+		return
+	}
+	type bf struct {
+		Name    string  `json:"name"`
+		Size    float64 `json:"size"`
+		Type    string  `json:"type"`
+		Method  string  `json:"method"`
+		Created string  `json:"created"`
+		TS      int64   `json:"ts"`
+	}
+	files := []bf{}
+	for _, row := range rows {
+		name := strV(row, "name")
+		lower := strings.ToLower(name)
+		if !strings.HasSuffix(lower, ".backup") && !strings.HasSuffix(lower, ".rsc") {
+			continue
+		}
+		kind := "config"
+		if strings.HasSuffix(lower, ".backup") {
+			kind = "system"
+		}
+		method := "manual"
+		if strings.HasPrefix(strings.ToLower(name), "auto") {
+			method = "auto"
+		}
+		created := strV(row, "creation-time")
+		files = append(files, bf{
+			Name: name, Size: numF(row["size"]), Type: kind, Method: method,
+			Created: created, TS: parseRouterTime(created),
+		})
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].TS > files[j].TS })
+	out["files"] = files
+	s.json(w, 200, out)
+}
+
+func parseRouterTime(v string) int64 {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	for _, layout := range []string{"Jan/02/2006 15:04:05", "2006-01-02 15:04:05", time.RFC3339} {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t.UnixMilli()
+		}
+	}
+	return 0
+}
+
+func (s *Server) handleBackupCreate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		s.err(w, 405, "method not allowed")
+		return
+	}
+	b, _ := s.readBody(r, 1<<20)
+	d := s.deviceFromBody(r, b)
+	if d == nil {
+		s.err(w, 400, "目标设备不存在，未创建备份")
+		return
+	}
+	kind := strings.TrimSpace(s.str(b["kind"]))
+	if kind == "" {
+		kind = "config"
+	}
+	if kind != "config" && kind != "system" {
+		s.err(w, 400, "不支持的备份类型")
+		return
+	}
+	name := strings.TrimSpace(s.str(b["name"]))
+	if name == "" {
+		name = "export-" + time.Now().Format("2006-01-02")
+	}
+	if !regexp.MustCompile(`^[\p{L}\p{N}_-]+$`).MatchString(name) {
+		s.err(w, 400, "备份名称不合法")
+		return
+	}
+	if d.Demo {
+		ext := ".rsc"
+		if kind == "system" {
+			ext = ".backup"
+		}
+		s.json(w, 200, map[string]any{"ok": true, "demo": true, "name": name, "kind": kind, "fileName": name + ext})
+		return
+	}
+	c, err := s.deviceClient(d)
+	if err != nil {
+		s.err(w, 400, err.Error())
+		return
+	}
+	if kind == "system" {
+		args := []string{"=name=" + name}
+		dontEncrypt, _ := b["dontEncrypt"].(bool)
+		password := strings.TrimSpace(s.str(b["password"]))
+		encryption := strings.TrimSpace(s.str(b["encryption"]))
+		if dontEncrypt || password == "" {
+			args = append(args, "=dont-encrypt=yes")
+		} else {
+			args = append(args, "=password="+password)
+			if encryption != "" {
+				args = append(args, "=encryption="+encryption)
+			}
+		}
+		reply, err := c.Exec(append([]string{"/system/backup/save"}, args...)...)
+		if err != nil {
+			s.err(w, 400, err.Error())
+			return
+		}
+		if reply.Type == "trap" {
+			s.err(w, 400, reply.Message)
+			return
+		}
+		s.writeBackupStatus(d.ID, name, false, "/flash/"+name+".backup")
+		s.json(w, 200, map[string]any{"ok": true, "name": name, "kind": "system", "fileName": name + ".backup"})
+		return
+	}
+	reply, err := c.Exec("/export", "=file="+name, "=show-sensitive=yes")
+	if err != nil {
+		s.err(w, 400, err.Error())
+		return
+	}
+	if reply.Type == "trap" {
+		reply, err = c.Exec("/export", "=file="+name, "=hide-sensitive=no")
+		if err != nil {
+			s.err(w, 400, err.Error())
+			return
+		}
+		if reply.Type == "trap" {
+			s.err(w, 400, reply.Message)
+			return
+		}
+	}
+	s.writeBackupStatus(d.ID, name, false, "/flash/"+name+".rsc")
+	s.json(w, 200, map[string]any{"ok": true, "name": name, "kind": "config", "fileName": name + ".rsc"})
+}
+
+// writeBackupStatus 记录最近一次成功备份；前端读取 location 字段显示位置。
+func (s *Server) writeBackupStatus(devID, name string, demo bool, location string) {
+	statusFile := filepath.Join(s.cfg.DataDir, "backup-status.json")
+	status := map[string]any{}
+	if raw, err := os.ReadFile(statusFile); err == nil {
+		_ = json.Unmarshal(raw, &status)
+	}
+	status[devID] = map[string]any{"name": name, "at": time.Now().UnixMilli(), "location": location, "demo": demo}
+	raw, _ := json.MarshalIndent(status, "", "  ")
+	_ = os.WriteFile(statusFile, raw, 0600)
+}
+
+func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
+	d := s.selectedDevice(r)
+	if d == nil {
+		s.err(w, 400, "没有可用设备")
+		return
+	}
+	name := filepath.Base(strings.TrimSpace(r.URL.Query().Get("name")))
+	if !regexp.MustCompile(`^[\p{L}\p{N}_.-]+\.(backup|rsc)$`).MatchString(name) {
+		s.err(w, 400, "备份文件名不合法")
+		return
+	}
+	if d.Demo {
+		s.err(w, 400, "演示模式没有可下载的真实备份")
+		return
+	}
+	if st := s.mon.get(d.ID); st == nil || !st.Connected {
+		s.err(w, 400, "路由器未连接")
+		return
+	}
+	buf, err := ftpRetrieveBuffer(d.Host, 21, d.User, d.Password, name, 30*time.Second, true)
+	if err != nil {
+		msg := "FTP 下载失败: " + err.Error()
+		if strings.Contains(err.Error(), "connection refused") {
+			msg += "（路由器未开启 FTP 服务，请在 RouterOS /ip/service 中启用 ftp 后重试）"
+		}
+		s.err(w, 400, msg)
+		return
+	}
+	ct := "application/octet-stream"
+	if strings.HasSuffix(strings.ToLower(name), ".rsc") {
+		ct = "text/plain; charset=utf-8"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(buf)
+}
+
+func (s *Server) handleBackupRemove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		s.err(w, 405, "method not allowed")
+		return
+	}
+	b, _ := s.readBody(r, 1<<20)
+	d := s.deviceFromBody(r, b)
+	if d == nil {
+		s.err(w, 400, "目标设备不存在，未删除任何文件")
+		return
+	}
+	name := filepath.Base(strings.TrimSpace(s.str(b["name"])))
+	if !regexp.MustCompile(`^[\p{L}\p{N}_.-]+\.(backup|rsc)$`).MatchString(name) {
+		s.err(w, 400, "文件名不合法")
+		return
+	}
+	if d.Demo {
+		s.json(w, 200, map[string]any{"ok": true, "demo": true, "name": name})
+		return
+	}
+	c, err := s.deviceClient(d)
+	if err != nil {
+		s.err(w, 400, err.Error())
+		return
+	}
+	rows, err := execRows(c, "/file")
+	if err != nil {
+		s.err(w, 400, err.Error())
+		return
+	}
+	id := ""
+	for _, row := range rows {
+		if strV(row, "name") == name {
+			id = strV(row, ".id")
+			break
+		}
+	}
+	if id == "" {
+		s.json(w, 404, map[string]any{"ok": false, "notFound": true, "name": name, "error": "路由器上未找到该文件"})
+		return
+	}
+	reply, err := c.Exec("/file/remove", "=.id="+id)
+	if err != nil || reply.Type == "trap" {
+		msg := "删除失败"
+		if reply.Type == "trap" {
+			msg = reply.Message
+		} else if err != nil {
+			msg = err.Error()
+		}
+		s.err(w, 400, msg)
+		return
+	}
+	s.json(w, 200, map[string]any{"ok": true, "name": name})
+}
+
+func (s *Server) handleBackupStatus(w http.ResponseWriter, r *http.Request) {
+	d := s.selectedDevice(r)
+	status := map[string]any{}
+	if raw, err := os.ReadFile(filepath.Join(s.cfg.DataDir, "backup-status.json")); err == nil {
+		_ = json.Unmarshal(raw, &status)
+	}
+	var devStatus any
+	if d != nil {
+		devStatus = status[d.ID]
+	}
+	s.json(w, 200, map[string]any{"ok": true, "deviceId": idOf(d), "status": devStatus, "go": true})
+}

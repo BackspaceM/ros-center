@@ -1,0 +1,1572 @@
+{
+ "dashboard": [],
+ "traffic": [],
+ "connections": [
+  {
+   ".id": "*C1",
+   "src-address": "10.0.0.23:51244",
+   "dst-address": "223.5.5.5:53",
+   "protocol": "udp",
+   "connection-state": "established",
+   "bytes": "184320"
+  },
+  {
+   ".id": "*C2",
+   "src-address": "10.0.0.31:44318",
+   "dst-address": "142.250.78.14:443",
+   "protocol": "tcp",
+   "flags": "SAC",
+   "tcp-state": "established",
+   "orig-bytes": "1048576",
+   "repl-bytes": "8373248"
+  },
+  {
+   ".id": "*C3",
+   "src-address": "10.0.0.45:33891",
+   "dst-address": "10.0.0.1:53",
+   "protocol": "udp",
+   "connection-state": "new",
+   "bytes": "2048"
+  },
+  {
+   ".id": "*C4",
+   "src-address": "10.0.0.18:60122",
+   "dst-address": "1.12.0.36:443",
+   "protocol": "tcp",
+   "flags": "SA",
+   "tcp-state": "established",
+   "orig-bytes": "409600",
+   "repl-bytes": "1639212"
+  },
+  {
+   ".id": "*C5",
+   "src-address": "10.0.0.52:52301",
+   "dst-address": "151.101.1.69:443",
+   "protocol": "tcp",
+   "connection-state": "time-wait",
+   "bytes": "632144"
+  }
+ ],
+ "connections6": [
+  {
+   ".id": "*D1",
+   "src-address": "[2408:xxxx:1:2::23]:51244",
+   "dst-address": "[2400:3200::1]:53",
+   "protocol": "udp",
+   "connection-state": "established",
+   "bytes": "98304"
+  },
+  {
+   ".id": "*D2",
+   "src-address": "[2408:xxxx:1:2::31]:44320",
+   "dst-address": "[2606:4700::6810:1234]:443",
+   "protocol": "tcp",
+   "flags": "SAC",
+   "tcp-state": "established",
+   "orig-bytes": "524288",
+   "repl-bytes": "4718592"
+  },
+  {
+   ".id": "*D3",
+   "src-address": "[fe80::1]:546",
+   "dst-address": "[ff02::1:2]:547",
+   "protocol": "udp",
+   "connection-state": "new",
+   "bytes": "1024"
+  }
+ ],
+ "interfaces": [
+  {
+   ".id": "*1",
+   "name": "ether1",
+   "type": "ether",
+   "mtu": "1500",
+   "mac-address": "48:A9:8A:11:20:01",
+   "comment": "WAN 外网",
+   "disabled": "false",
+   "running": "true"
+  },
+  {
+   ".id": "*2",
+   "name": "ether2",
+   "type": "ether",
+   "mtu": "1500",
+   "mac-address": "48:A9:8A:11:20:02",
+   "comment": "LAN 主网",
+   "disabled": "false",
+   "running": "true"
+  },
+  {
+   ".id": "*3",
+   "name": "ether3",
+   "type": "ether",
+   "mtu": "1500",
+   "mac-address": "48:A9:8A:11:20:03",
+   "comment": "NAS",
+   "disabled": "false",
+   "running": "true"
+  },
+  {
+   ".id": "*4",
+   "name": "ether4",
+   "type": "ether",
+   "mtu": "1500",
+   "mac-address": "48:A9:8A:11:20:04",
+   "comment": "AP 回程",
+   "disabled": "false",
+   "running": "true"
+  },
+  {
+   ".id": "*5",
+   "name": "ether5",
+   "type": "ether",
+   "mtu": "1500",
+   "mac-address": "48:A9:8A:11:20:05",
+   "comment": "",
+   "disabled": "true",
+   "running": "false"
+  },
+  {
+   ".id": "*6",
+   "name": "bridge-lan",
+   "type": "bridge",
+   "mtu": "1500",
+   "mac-address": "48:A9:8A:11:20:02",
+   "comment": "LAN 桥",
+   "disabled": "false",
+   "running": "true"
+  },
+  {
+   ".id": "*7",
+   "name": "docker-br",
+   "type": "bridge",
+   "mtu": "1500",
+   "mac-address": "02:3E:1A:9C:44:10",
+   "comment": "容器网络",
+   "disabled": "false",
+   "running": "true"
+  },
+  {
+   ".id": "*8",
+   "name": "wg1",
+   "type": "wireguard",
+   "mtu": "1420",
+   "mac-address": "",
+   "comment": "WireGuard",
+   "disabled": "false",
+   "running": "true"
+  }
+ ],
+ "bridgePorts": [
+  {
+   ".id": "*P1",
+   "interface": "ether2",
+   "bridge": "bridge-lan",
+   "priority": "0x80",
+   "edge": "auto",
+   "pvid": "1",
+   "frame-types": "admit-all",
+   "path-cost": "19999",
+   "ingress-filtering": "true",
+   "bpdu-guard": "false",
+   "hw": "true",
+   "comment": "LAN 主网",
+   "full-duplex": "true",
+   "disabled": "false",
+   "role": "designated",
+   "state": "forwarding"
+  },
+  {
+   ".id": "*P2",
+   "interface": "ether3",
+   "bridge": "bridge-lan",
+   "priority": "0x80",
+   "edge": "auto",
+   "pvid": "1",
+   "frame-types": "admit-all",
+   "path-cost": "19999",
+   "ingress-filtering": "true",
+   "bpdu-guard": "false",
+   "hw": "true",
+   "comment": "NAS",
+   "full-duplex": "true",
+   "disabled": "false",
+   "role": "designated",
+   "state": "forwarding"
+  },
+  {
+   ".id": "*P3",
+   "interface": "ether4",
+   "bridge": "bridge-lan",
+   "priority": "0x80",
+   "edge": "auto",
+   "pvid": "1",
+   "frame-types": "admit-all",
+   "path-cost": "19999",
+   "ingress-filtering": "true",
+   "bpdu-guard": "false",
+   "hw": "true",
+   "comment": "AP 回程",
+   "full-duplex": "true",
+   "disabled": "false",
+   "role": "designated",
+   "state": "forwarding"
+  },
+  {
+   ".id": "*P4",
+   "interface": "ether5",
+   "bridge": "bridge-lan",
+   "priority": "0x80",
+   "edge": "auto",
+   "pvid": "1",
+   "frame-types": "admit-all",
+   "path-cost": "19999",
+   "ingress-filtering": "true",
+   "bpdu-guard": "false",
+   "hw": "true",
+   "comment": "",
+   "disabled": "true",
+   "role": "disabled",
+   "state": "disabled"
+  }
+ ],
+ "ipAddresses": [
+  {
+   ".id": "*1",
+   "address": "10.0.0.1/24",
+   "interface": "bridge-lan",
+   "network": "10.0.0.0",
+   "comment": "LAN 网关",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "address": "192.168.100.1/24",
+   "interface": "docker-br",
+   "network": "192.168.100.0",
+   "comment": "容器网段",
+   "disabled": "false"
+  },
+  {
+   ".id": "*3",
+   "address": "10.0.1.2/30",
+   "interface": "ether1",
+   "network": "10.0.1.0",
+   "comment": "WAN 上行",
+   "disabled": "false"
+  }
+ ],
+ "ipv6Addresses": [
+  {
+   ".id": "*1",
+   "address": "2001:db8:10::1/64",
+   "interface": "bridge-lan",
+   "advertise": "true",
+   "comment": "LAN IPv6（文档前缀）",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "address": "2001:db8:10:100::1/64",
+   "interface": "docker-br",
+   "advertise": "false",
+   "comment": "容器 IPv6",
+   "disabled": "false"
+  }
+ ],
+ "dhcpClients": [
+  {
+   ".id": "*1",
+   "interface": "ether1",
+   "dhcp-options": "",
+   "use-peer-dns": "false",
+   "add-default-route": "true",
+   "status": "bound",
+   "comment": "WAN",
+   "disabled": "false"
+  }
+ ],
+ "dhcpServers": [
+  {
+   ".id": "*1",
+   "name": "dhcp-lan",
+   "interface": "bridge-lan",
+   "address-pool": "lan-pool",
+   "lease-time": "1d",
+   "dhcp-option-set": "lan-extras",
+   "comment": "LAN DHCP",
+   "disabled": "false"
+  }
+ ],
+ "dhcpNetworks": [
+  {
+   ".id": "*1",
+   "address": "10.0.0.0/24",
+   "gateway": "10.0.0.1",
+   "dns-server": "10.0.0.1",
+   "domain": "lan",
+   "dhcp-option": "",
+   "dhcp-option-set": "lan-extras",
+   "comment": "",
+   "disabled": "false"
+  }
+ ],
+ "dhcpOptions": [
+  {
+   ".id": "*1",
+   "name": "ntp-server",
+   "code": "42",
+   "value": "'10.0.0.1'",
+   "raw-value": "",
+   "force": "false",
+   "comment": "向客户端下发 NTP 服务器"
+  },
+  {
+   ".id": "*2",
+   "name": "tftp-server",
+   "code": "66",
+   "value": "s'10.0.0.31'",
+   "raw-value": "",
+   "force": "true",
+   "comment": "PXE / TFTP 服务器"
+  },
+  {
+   ".id": "*3",
+   "name": "classless-routes",
+   "code": "121",
+   "value": "0x18A000000A016501000A016501",
+   "raw-value": "",
+   "force": "false",
+   "comment": "无类静态路由"
+  }
+ ],
+ "dhcpOptionSets": [
+  {
+   ".id": "*1",
+   "name": "lan-extras",
+   "options": "ntp-server,classless-routes",
+   "comment": "LAN 常用附加选项"
+  },
+  {
+   ".id": "*2",
+   "name": "pxe-bios",
+   "options": "tftp-server",
+   "comment": "PXE BIOS 客户端"
+  }
+ ],
+ "dhcpLeases": [
+  {
+   ".id": "*1",
+   "address": "10.0.0.23",
+   "mac-address": "A4:83:E7:2C:91:0A",
+   "host-name": "MacBook-Pro",
+   "server": "dhcp-lan",
+   "status": "bound",
+   "dynamic": "true",
+   "expires-after": "22:41:08",
+   "comment": ""
+  },
+  {
+   ".id": "*2",
+   "address": "10.0.0.31",
+   "mac-address": "3C:22:FB:71:0D:92",
+   "host-name": "NAS",
+   "server": "dhcp-lan",
+   "status": "bound",
+   "dynamic": "false",
+   "expires-after": "never",
+   "comment": "静态保留"
+  },
+  {
+   ".id": "*3",
+   "address": "10.0.0.45",
+   "mac-address": "DC:A6:32:88:14:EF",
+   "host-name": "RaspberryPi",
+   "server": "dhcp-lan",
+   "status": "bound",
+   "dynamic": "true",
+   "expires-after": "11:02:47",
+   "comment": ""
+  },
+  {
+   ".id": "*4",
+   "address": "10.0.0.52",
+   "mac-address": "B8:27:EB:41:9C:03",
+   "host-name": "AP-Living",
+   "server": "dhcp-lan",
+   "status": "waiting",
+   "dynamic": "true",
+   "expires-after": "",
+   "comment": ""
+  }
+ ],
+ "dns": [
+  {
+   ".id": "*1",
+   "servers": "223.5.5.5,119.29.29.29",
+   "dynamic-servers": "10.0.1.1",
+   "allow-remote-requests": "true",
+   "cache-size": "4096KiB",
+   "cache-used": "1284KiB",
+   "cache-max-ttl": "1w",
+   "query-server-timeout": "2s",
+   "query-total-timeout": "10s",
+   "max-concurrent-queries": "1024",
+   "max-cache-entry-count": "4096",
+   "address-preferred": "ipv4",
+   "use-dns-server-fqdn": "false"
+  }
+ ],
+ "dnsStatic": [
+  {
+   ".id": "*1",
+   "name": "router.lan",
+   "address": "10.0.0.1",
+   "ttl": "1d",
+   "comment": "路由器",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "name": "nas.lan",
+   "address": "10.0.0.31",
+   "ttl": "1d",
+   "comment": "NAS",
+   "disabled": "false"
+  }
+ ],
+ "routes": [
+  {
+   ".id": "*1",
+   "dst-address": "0.0.0.0/0",
+   "gateway": "10.0.1.1",
+   "distance": "1",
+   "routing-table": "main",
+   "comment": "默认路由",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "dst-address": "10.0.0.0/24",
+   "gateway": "bridge-lan",
+   "distance": "0",
+   "routing-table": "main",
+   "comment": "LAN 直连",
+   "disabled": "false"
+  },
+  {
+   ".id": "*3",
+   "dst-address": "10.10.0.0/24",
+   "gateway": "10.10.0.2",
+   "gateway-interface": "wg1",
+   "distance": "10",
+   "routing-table": "main",
+   "comment": "WireGuard 对端",
+   "disabled": "false"
+  },
+  {
+   ".id": "*4",
+   "dst-address": "192.168.50.0/24",
+   "gateway": "10.10.0.2",
+   "gateway-interface": "wg1",
+   "distance": "20",
+   "routing-table": "main",
+   "comment": "远程办公网",
+   "disabled": "false"
+  },
+  {
+   ".id": "*5",
+   "dst-address": "192.168.100.0/24",
+   "gateway": "docker-br",
+   "distance": "0",
+   "routing-table": "main",
+   "comment": "容器",
+   "disabled": "false"
+  },
+  {
+   ".id": "*6",
+   "dst-address": "198.51.100.0/24",
+   "gateway": "10.0.1.1",
+   "distance": "1",
+   "routing-table": "main",
+   "comment": "文档网段",
+   "disabled": "false"
+  },
+  {
+   ".id": "*7",
+   "dst-address": "10.66.0.0/16",
+   "gateway": "10.0.1.1",
+   "distance": "5",
+   "routing-table": "policy-main",
+   "comment": "策略：NAS 走 WAN",
+   "disabled": "false"
+  }
+ ],
+ "ipv6Routes": [
+  {
+   ".id": "*1",
+   "dst-address": "::/0",
+   "gateway": "fe80::1%ether1",
+   "distance": "1",
+   "comment": "默认路由",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "dst-address": "2001:db8:10::/64",
+   "gateway": "bridge-lan",
+   "distance": "0",
+   "comment": "LAN 前缀",
+   "disabled": "false"
+  },
+  {
+   ".id": "*3",
+   "dst-address": "2001:db8:100::/48",
+   "gateway": "fe80::2%wg1",
+   "distance": "10",
+   "comment": "WireGuard IPv6",
+   "disabled": "false"
+  }
+ ],
+ "pools": [
+  {
+   ".id": "*1",
+   "name": "lan-pool",
+   "ranges": "10.0.0.100-10.0.0.200",
+   "comment": "LAN 地址池"
+  }
+ ],
+ "neighbors": [
+  {
+   ".id": "*1",
+   "identity": "NAS",
+   "address": "10.0.0.31",
+   "mac-address": "3C:22:FB:71:0D:92",
+   "interface": "ether3",
+   "platform": "Linux"
+  },
+  {
+   ".id": "*2",
+   "identity": "AP-Living",
+   "address": "10.0.0.52",
+   "mac-address": "B8:27:EB:41:9C:03",
+   "interface": "ether4",
+   "platform": "RouterOS"
+  }
+ ],
+ "arp": [
+  {
+   ".id": "*1",
+   "address": "10.0.0.1",
+   "mac-address": "48:A9:8A:11:20:02",
+   "interface": "bridge-lan",
+   "dynamic": "false",
+   "complete": "true",
+   "comment": "网关"
+  },
+  {
+   ".id": "*2",
+   "address": "10.0.0.23",
+   "mac-address": "A4:83:E7:2C:91:0A",
+   "interface": "bridge-lan",
+   "dynamic": "true",
+   "complete": "true",
+   "comment": ""
+  },
+  {
+   ".id": "*3",
+   "address": "10.0.0.31",
+   "mac-address": "3C:22:FB:71:0D:92",
+   "interface": "bridge-lan",
+   "dynamic": "true",
+   "complete": "true",
+   "comment": ""
+  },
+  {
+   ".id": "*4",
+   "address": "10.0.0.45",
+   "mac-address": "DC:A6:32:88:14:EF",
+   "interface": "bridge-lan",
+   "dynamic": "true",
+   "complete": "true",
+   "comment": ""
+  },
+  {
+   ".id": "*5",
+   "address": "10.0.0.77",
+   "mac-address": "00:00:00:00:00:00",
+   "interface": "ether1",
+   "dynamic": "true",
+   "complete": "false",
+   "comment": ""
+  }
+ ],
+ "ipv6Neighbors": [
+  {
+   ".id": "*1",
+   "address": "fe80::a683:e7ff:fe2c:910a",
+   "mac-address": "A4:83:E7:2C:91:0A",
+   "interface": "bridge-lan",
+   "status": "reachable"
+  },
+  {
+   ".id": "*2",
+   "address": "fe80::3e22:fbff:fe71:d92",
+   "mac-address": "3C:22:FB:71:0D:92",
+   "interface": "bridge-lan",
+   "status": "reachable"
+  },
+  {
+   ".id": "*3",
+   "address": "fe80::dca6:32ff:fe88:14ef",
+   "mac-address": "DC:A6:32:88:14:EF",
+   "interface": "bridge-lan",
+   "status": "stale"
+  }
+ ],
+ "firewallFilter": [
+  {
+   ".id": "*1",
+   "chain": "input",
+   "action": "accept",
+   "src-address": "",
+   "dst-address": "",
+   "protocol": "icmp",
+   "dst-port": "",
+   "in-interface": "bridge-lan",
+   "out-interface": "",
+   "comment": "允许 LAN Ping",
+   "packets": "12840",
+   "bytes": "2211840",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "chain": "input",
+   "action": "drop",
+   "src-address": "",
+   "dst-address": "",
+   "protocol": "tcp",
+   "dst-port": "22",
+   "in-interface": "ether1",
+   "out-interface": "",
+   "comment": "拒绝外网 SSH",
+   "packets": "9360",
+   "bytes": "573440",
+   "disabled": "false"
+  },
+  {
+   ".id": "*3",
+   "chain": "forward",
+   "action": "accept",
+   "src-address": "10.0.0.0/24",
+   "dst-address": "",
+   "protocol": "",
+   "dst-port": "",
+   "in-interface": "bridge-lan",
+   "out-interface": "",
+   "comment": "允许 LAN 转发",
+   "packets": "48210",
+   "bytes": "23666688",
+   "disabled": "false"
+  },
+  {
+   ".id": "*4",
+   "chain": "input",
+   "action": "accept",
+   "src-address": "10.0.0.0/24",
+   "dst-address": "",
+   "protocol": "tcp",
+   "dst-port": "8291",
+   "in-interface": "",
+   "out-interface": "",
+   "comment": "允许 LAN WinBox",
+   "packets": "1180",
+   "bytes": "201780",
+   "disabled": "false"
+  },
+  {
+   ".id": "*5",
+   "chain": "forward",
+   "action": "reject",
+   "src-address": "",
+   "dst-address": "",
+   "protocol": "tcp",
+   "dst-port": "25",
+   "in-interface": "ether1",
+   "out-interface": "",
+   "comment": "拒绝外网 SMTP",
+   "packets": "4100",
+   "bytes": "311600",
+   "disabled": "false"
+  }
+ ],
+ "firewallNat": [
+  {
+   ".id": "*1",
+   "chain": "srcnat",
+   "action": "masquerade",
+   "src-address": "10.0.0.0/24",
+   "dst-address": "",
+   "protocol": "",
+   "dst-port": "",
+   "to-addresses": "",
+   "to-ports": "",
+   "out-interface": "ether1",
+   "comment": "WAN 伪装",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "chain": "dstnat",
+   "action": "dst-nat",
+   "src-address": "",
+   "dst-address": "",
+   "protocol": "tcp",
+   "dst-port": "8080",
+   "to-addresses": "10.0.0.31:5000",
+   "to-ports": "",
+   "out-interface": "",
+   "comment": "NAS 端口映射",
+   "disabled": "false"
+  }
+ ],
+ "firewallMangle": [
+  {
+   ".id": "*1",
+   "chain": "prerouting",
+   "action": "mark-connection",
+   "src-address": "10.0.0.0/24",
+   "dst-address": "",
+   "new-connection-mark": "lan-conn",
+   "new-packet-mark": "",
+   "passthrough": "true",
+   "comment": "LAN 标记",
+   "disabled": "false"
+  }
+ ],
+ "addressLists": [
+  {
+   ".id": "*1",
+   "list": "allowed-admin",
+   "address": "10.0.0.23",
+   "timeout": "",
+   "comment": "管理机",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "list": "blocked",
+   "address": "45.133.1.22",
+   "timeout": "",
+   "comment": "扫描器",
+   "disabled": "false"
+  }
+ ],
+ "servicePorts": [
+  {
+   ".id": "*1",
+   "name": "ssh",
+   "port": "22",
+   "protocol": "tcp",
+   "comment": "",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "name": "www",
+   "port": "80",
+   "protocol": "tcp",
+   "comment": "",
+   "disabled": "false"
+  },
+  {
+   ".id": "*3",
+   "name": "api",
+   "port": "8728",
+   "protocol": "tcp",
+   "comment": "",
+   "disabled": "false"
+  },
+  {
+   ".id": "*4",
+   "name": "winbox",
+   "port": "8291",
+   "protocol": "tcp",
+   "comment": "",
+   "disabled": "false"
+  }
+ ],
+ "firewall6Filter": [
+  {
+   ".id": "*1",
+   "chain": "input",
+   "action": "accept",
+   "src-address": "",
+   "dst-address": "",
+   "protocol": "icmpv6",
+   "dst-port": "",
+   "in-interface": "",
+   "out-interface": "",
+   "comment": "允许 ICMPv6",
+   "packets": "1580",
+   "bytes": "189600",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "chain": "input",
+   "action": "accept",
+   "src-address": "fe80::/10",
+   "dst-address": "",
+   "protocol": "udp",
+   "dst-port": "546",
+   "in-interface": "ether1",
+   "out-interface": "",
+   "comment": "允许 DHCPv6-PD",
+   "packets": "320",
+   "bytes": "51712",
+   "disabled": "false"
+  },
+  {
+   ".id": "*3",
+   "chain": "input",
+   "action": "drop",
+   "src-address": "",
+   "dst-address": "",
+   "protocol": "",
+   "dst-port": "",
+   "in-interface": "ether1",
+   "out-interface": "",
+   "comment": "拒绝外网入站",
+   "packets": "21760",
+   "bytes": "1697280",
+   "disabled": "false"
+  },
+  {
+   ".id": "*4",
+   "chain": "forward",
+   "action": "accept",
+   "src-address": "",
+   "dst-address": "",
+   "protocol": "icmpv6",
+   "dst-port": "",
+   "in-interface": "bridge-lan",
+   "out-interface": "",
+   "comment": "允许 LAN 转发",
+   "packets": "5830",
+   "bytes": "699600",
+   "disabled": "false"
+  }
+ ],
+ "firewall6Mangle": [
+  {
+   ".id": "*1",
+   "chain": "prerouting",
+   "action": "mark-connection",
+   "src-address": "2001:db8::/32",
+   "dst-address": "",
+   "new-connection-mark": "v6-conn",
+   "new-packet-mark": "",
+   "passthrough": "true",
+   "comment": "IPv6 标记",
+   "disabled": "false"
+  }
+ ],
+ "addressLists6": [
+  {
+   ".id": "*1",
+   "list": "v6-local",
+   "address": "2001:db8::/32",
+   "timeout": "",
+   "comment": "本地前缀",
+   "disabled": "false"
+  }
+ ],
+ "servicePorts6": [
+  {
+   ".id": "*1",
+   "name": "ssh",
+   "port": "22",
+   "protocol": "tcp",
+   "comment": "",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "name": "www",
+   "port": "80",
+   "protocol": "tcp",
+   "comment": "",
+   "disabled": "false"
+  }
+ ],
+ "wifi": [
+  {
+   ".id": "*1",
+   "name": "wifi1",
+   "ssid": "HomeNet-5G",
+   "band": "5ghz-ax",
+   "mode": "ap",
+   "channel": "36",
+   "comment": "主 SSID",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "name": "wifi2",
+   "ssid": "HomeNet-2G",
+   "band": "2ghz",
+   "mode": "ap",
+   "channel": "auto",
+   "comment": "兼容 SSID",
+   "disabled": "false"
+  }
+ ],
+ "wirelessSec": [
+  {
+   ".id": "*1",
+   "name": "sec-home",
+   "authentication-types": "wpa2-psk,wpa3-psk",
+   "wpa2-pre-shared-key": "••••••••",
+   "wpa3-pre-shared-key": ""
+  }
+ ],
+ "capsmanCtl": [
+  {
+   ".id": "*1",
+   "enabled": "true",
+   "interfaces": "bridge-lan",
+   "ca-certificate": "auto",
+   "certificate": "auto",
+   "require-peer-certificate": "false",
+   "upgrade-policy": "suggest-same-version",
+   "package-path": ""
+  }
+ ],
+ "wifiConfig": [
+  {
+   ".id": "*1",
+   "name": "cfg-main",
+   "ssid": "HomeNet-AC",
+   "mode": "ap",
+   "band": "5ghz-ax",
+   "channel": "channel-5g",
+   "security": "sec-home",
+   "datapath": "dp-lan",
+   "country": "CN",
+   "max-station-count": "64",
+   "comment": "主 SSID 模板",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "name": "cfg-guest",
+   "ssid": "HomeNet-Guest",
+   "mode": "ap",
+   "band": "2ghz",
+   "channel": "channel-2g",
+   "security": "sec-guest",
+   "datapath": "dp-guest",
+   "country": "CN",
+   "max-station-count": "32",
+   "comment": "访客网络",
+   "disabled": "false"
+  }
+ ],
+ "wifiProv": [
+  {
+   ".id": "*1",
+   "name": "prov-all",
+   "action": "create-dynamic-enabled",
+   "master-configuration": "cfg-main",
+   "slave-configurations": "cfg-guest",
+   "supported-bands": "2ghz,5ghz",
+   "identity-regexp": "",
+   "radio-mac": "",
+   "name-format": "identity",
+   "name-prefix": "",
+   "comment": "",
+   "disabled": "false"
+  }
+ ],
+ "wifiCap": [
+  {
+   ".id": "*1",
+   "enabled": "true",
+   "interfaces": "wifi1,wifi2",
+   "discovery-interface": "bridge-lan",
+   "capsman-addresses": "10.0.0.1",
+   "capsman-names": "",
+   "certificate": "auto",
+   "bridge": "bridge-lan",
+   "static-virtual": "false"
+  }
+ ],
+ "wifiRemote": [
+  {
+   ".id": "*1",
+   "name": "cap-livingroom",
+   "identity": "AP-Living",
+   "address": "10.0.0.52",
+   "state": "running",
+   "version": "7.15.2",
+   "board": "hAP ax3"
+  },
+  {
+   ".id": "*2",
+   "name": "cap-bedroom",
+   "identity": "AP-Bedroom",
+   "address": "10.0.0.53",
+   "state": "running",
+   "version": "7.15.2",
+   "board": "hAP ax2"
+  }
+ ],
+ "wifiReg": [
+  {
+   ".id": "*1",
+   "interface": "cap-livingroom-5G",
+   "mac-address": "A4:83:E7:2C:10:AA",
+   "ssid": "HomeNet-AC",
+   "signal": "-52",
+   "tx-rate": "866Mbps",
+   "rx-rate": "780Mbps",
+   "uptime": "2h15m"
+  },
+  {
+   ".id": "*2",
+   "interface": "cap-bedroom-2G",
+   "mac-address": "DC:A6:32:88:14:BB",
+   "ssid": "HomeNet-Guest",
+   "signal": "-61",
+   "tx-rate": "144Mbps",
+   "rx-rate": "130Mbps",
+   "uptime": "46m"
+  }
+ ],
+ "pppSecrets": [
+  {
+   ".id": "*1",
+   "name": "vpn-user",
+   "password": "••••••••",
+   "service": "l2tp",
+   "profile": "default-encryption",
+   "local-address": "10.0.9.1",
+   "remote-address": "10.0.9.10",
+   "comment": "远程拨号",
+   "disabled": "false"
+  }
+ ],
+ "pppProfiles": [
+  {
+   ".id": "*1",
+   "name": "default-encryption",
+   "local-address": "10.0.9.1",
+   "remote-address": "10.0.9.2-10.0.9.20",
+   "dns-server": "10.0.0.1",
+   "comment": ""
+  }
+ ],
+ "pppActive": [
+  {
+   ".id": "*1",
+   "name": "vpn-user",
+   "service": "l2tp",
+   "address": "10.0.9.10",
+   "caller-id": "203.0.113.44",
+   "uptime": "2h14m"
+  }
+ ],
+ "wireguard": [
+  {
+   ".id": "*1",
+   "name": "wg1",
+   "listen-port": "13231",
+   "private-key": "oE7tM2QwX9vK4pL6nR8sY1aB3cD5eF7gH0jKlMnOpQ=",
+   "public-key": "u7gYAg5tkioJDcm3hyS7pm79eADKPs/ZUGON6/fF3iI=",
+   "mtu": "1420",
+   "comment": "站点互联",
+   "disabled": "false"
+  }
+ ],
+ "wgPeers": [
+  {
+   ".id": "*1",
+   "name": "branch-1",
+   "interface": "wg1",
+   "private-key": "auto",
+   "public-key": "8sT9kL2mN4pQ6rV8wX0yZ2aB4cD6eF8gH0jK2lM4nP6=",
+   "endpoint": "203.0.113.9",
+   "endpoint-port": "13231",
+   "allowed-address": "10.0.9.2/32",
+   "preshared-key": "",
+   "persistent-keepalive": "25s",
+   "responder": "false",
+   "comment": "分支",
+   "disabled": "false"
+  }
+ ],
+ "simpleQueues": [
+  {
+   ".id": "*1",
+   "name": "limit-nas",
+   "target": "10.0.0.31/32",
+   "max-limit": "20M/50M",
+   "limit-at": "5M/10M",
+   "priority": "8",
+   "comment": "NAS 限速",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "name": "guest",
+   "target": "10.0.0.150-10.0.0.200",
+   "max-limit": "5M/10M",
+   "limit-at": "1M/2M",
+   "priority": "8",
+   "comment": "访客",
+   "disabled": "false"
+  }
+ ],
+ "queueTree": [
+  {
+   ".id": "*1",
+   "name": "wan-down",
+   "parent": "global",
+   "packet-mark": "lan-conn",
+   "max-limit": "200M",
+   "priority": "8",
+   "comment": "",
+   "disabled": "false"
+  }
+ ],
+ "identity": [
+  {
+   ".id": "*1",
+   "name": "RouterOS-10.0.0.1"
+  }
+ ],
+ "clock": [
+  {
+   ".id": "*1",
+   "time": "17:05:32",
+   "date": "2026-11-17",
+   "time-zone-name": "Asia/Shanghai"
+  }
+ ],
+ "ntp": [
+  {
+   ".id": "*1",
+   "enabled": "true",
+   "server": "0.pool.ntp.org",
+   "server2": "1.pool.ntp.org",
+   "frequency": "weekly"
+  }
+ ],
+ "cloud": [
+  {
+   ".id": "*1",
+   "ddns-enabled": "false",
+   "ddns-update-interval": "00:01:00",
+   "update-time": "2026-11-27 09:12:44",
+   "public-address": "203.0.113.24",
+   "dns-name": "router-demo.sn.mynetname.net",
+   "warning": "DDNS 未启用"
+  }
+ ],
+ "users": [
+  {
+   ".id": "*1",
+   "name": "admin",
+   "group": "full",
+   "comment": "管理员"
+  },
+  {
+   ".id": "*2",
+   "name": "Backspace",
+   "group": "full",
+   "comment": ""
+  },
+  {
+   ".id": "*3",
+   "name": "monitor",
+   "group": "read",
+   "comment": "监控只读"
+  }
+ ],
+ "userGroups": [
+  {
+   ".id": "*1",
+   "name": "full",
+   "policy": "ftp,reboot,read,write,policy,test,winbox,password,sniff,sensitive,api",
+   "comment": ""
+  },
+  {
+   ".id": "*2",
+   "name": "read",
+   "policy": "read,winbox,api",
+   "comment": ""
+  }
+ ],
+ "services": [
+  {
+   ".id": "*1",
+   "name": "ssh",
+   "port": "22",
+   "protocol": "tcp",
+   "available-from": "10.0.0.0/24",
+   "comment": "",
+   "disabled": "false"
+  },
+  {
+   ".id": "*2",
+   "name": "www",
+   "port": "80",
+   "protocol": "tcp",
+   "available-from": "",
+   "comment": "",
+   "disabled": "false"
+  },
+  {
+   ".id": "*3",
+   "name": "api",
+   "port": "8728",
+   "protocol": "tcp",
+   "available-from": "10.0.0.0/24",
+   "comment": "",
+   "disabled": "false"
+  },
+  {
+   ".id": "*4",
+   "name": "winbox",
+   "port": "8291",
+   "protocol": "tcp",
+   "available-from": "",
+   "comment": "",
+   "disabled": "false"
+  },
+  {
+   ".id": "*5",
+   "name": "ftp",
+   "port": "21",
+   "protocol": "tcp",
+   "available-from": "",
+   "comment": "",
+   "disabled": "true"
+  }
+ ],
+ "schedulers": [
+  {
+   ".id": "*1",
+   "name": "daily-backup",
+   "on-event": "/system/backup/save name=daily",
+   "start-date": "2026-01-01",
+   "start-time": "03:00:00",
+   "interval": "1d",
+   "comment": "每日备份",
+   "disabled": "false"
+  }
+ ],
+ "scripts": [
+  {
+   ".id": "*1",
+   "name": "backup",
+   "source": "/system/backup/save name=auto-backup",
+   "owner": "admin",
+   "policy": "read,write",
+   "dont-require-permissions": "false",
+   "run-count": "3",
+   "last-started": "2026-11-17 09:00:00",
+   "comment": "备份脚本"
+  }
+ ],
+ "systemPackage": [
+  {
+   ".id": "*1",
+   "name": "routeros",
+   "version": "7.15.2",
+   "enabled": "true",
+   "scheduled": "false"
+  },
+  {
+   ".id": "*2",
+   "name": "wifi",
+   "version": "7.15.2",
+   "enabled": "true",
+   "scheduled": "false"
+  },
+  {
+   ".id": "*3",
+   "name": "container",
+   "version": "7.15.2",
+   "enabled": "false",
+   "scheduled": "false"
+  }
+ ],
+ "netwatch": [
+  {
+   ".id": "*1",
+   "host": "10.0.0.1",
+   "status": "up",
+   "since": "3d04:12:33",
+   "comment": "网关"
+  },
+  {
+   ".id": "*2",
+   "host": "223.5.5.5",
+   "status": "up",
+   "since": "3d04:12:31",
+   "comment": "DNS"
+  },
+  {
+   ".id": "*3",
+   "host": "1.1.1.1",
+   "status": "up",
+   "since": "12:31:08",
+   "comment": "外部网站"
+  }
+ ],
+ "logs": [
+  {
+   ".id": "*L1",
+   "time": "21:41:54",
+   "topics": "firewall",
+   "message": "dropped input from 45.133.1.22, port 22"
+  },
+  {
+   ".id": "*L2",
+   "time": "21:41:17",
+   "topics": "system",
+   "message": "clock updated from ntp1.example.net"
+  },
+  {
+   ".id": "*L3",
+   "time": "21:40:40",
+   "topics": "user",
+   "message": "user Backspace logged in from 10.0.0.23 via api"
+  },
+  {
+   ".id": "*L4",
+   "time": "21:40:03",
+   "topics": "ip",
+   "message": "DNS cache flushed"
+  },
+  {
+   ".id": "*L5",
+   "time": "21:39:26",
+   "topics": "firewall",
+   "message": "dropped invalid packet from 198.51.100.7"
+  },
+  {
+   ".id": "*L6",
+   "time": "21:38:49",
+   "topics": "firewall",
+   "message": "dropped input from 45.133.1.22, port 22"
+  },
+  {
+   ".id": "*L7",
+   "time": "21:38:12",
+   "topics": "system",
+   "message": "clock updated from ntp1.example.net"
+  },
+  {
+   ".id": "*L8",
+   "time": "21:37:35",
+   "topics": "firewall",
+   "message": "accepted input: TCP 10.0.0.23 -> 10.0.0.1:8291"
+  },
+  {
+   ".id": "*L9",
+   "time": "21:36:58",
+   "topics": "ip",
+   "message": "DNS cache flushed"
+  },
+  {
+   ".id": "*L10",
+   "time": "21:36:21",
+   "topics": "firewall",
+   "message": "dropped invalid packet from 198.51.100.7"
+  },
+  {
+   ".id": "*L11",
+   "time": "21:35:44",
+   "topics": "firewall",
+   "message": "dropped input from 45.133.1.22, port 22"
+  },
+  {
+   ".id": "*L12",
+   "time": "21:35:07",
+   "topics": "system",
+   "message": "clock updated from ntp1.example.net"
+  },
+  {
+   ".id": "*L13",
+   "time": "21:34:30",
+   "topics": "firewall",
+   "message": "accepted input: TCP 10.0.0.23 -> 10.0.0.1:8291"
+  },
+  {
+   ".id": "*L14",
+   "time": "21:33:53",
+   "topics": "ip",
+   "message": "DNS cache flushed"
+  },
+  {
+   ".id": "*L15",
+   "time": "21:33:16",
+   "topics": "firewall",
+   "message": "dropped invalid packet from 198.51.100.7"
+  },
+  {
+   ".id": "*L16",
+   "time": "21:32:39",
+   "topics": "wifi",
+   "message": "wifi1: station connected, signal -54dBm"
+  },
+  {
+   ".id": "*L17",
+   "time": "21:32:02",
+   "topics": "system",
+   "message": "clock updated from ntp1.example.net"
+  },
+  {
+   ".id": "*L18",
+   "time": "21:31:25",
+   "topics": "firewall",
+   "message": "accepted input: TCP 10.0.0.23 -> 10.0.0.1:8291"
+  },
+  {
+   ".id": "*L19",
+   "time": "21:30:48",
+   "topics": "ip",
+   "message": "DNS cache flushed"
+  },
+  {
+   ".id": "*L20",
+   "time": "21:30:11",
+   "topics": "firewall",
+   "message": "dropped invalid packet from 198.51.100.7"
+  },
+  {
+   ".id": "*L21",
+   "time": "21:29:34",
+   "topics": "wifi",
+   "message": "wifi1: station connected, signal -54dBm"
+  },
+  {
+   ".id": "*L22",
+   "time": "21:28:57",
+   "topics": "system",
+   "message": "clock updated from ntp1.example.net"
+  },
+  {
+   ".id": "*L23",
+   "time": "21:28:20",
+   "topics": "firewall",
+   "message": "accepted input: TCP 10.0.0.23 -> 10.0.0.1:8291"
+  },
+  {
+   ".id": "*L24",
+   "time": "21:27:43",
+   "topics": "system",
+   "message": "system backup saved: daily.backup"
+  },
+  {
+   ".id": "*L25",
+   "time": "21:27:06",
+   "topics": "firewall",
+   "message": "dropped invalid packet from 198.51.100.7"
+  },
+  {
+   ".id": "*L26",
+   "time": "21:26:29",
+   "topics": "wifi",
+   "message": "wifi1: station connected, signal -54dBm"
+  },
+  {
+   ".id": "*L27",
+   "time": "21:25:52",
+   "topics": "system",
+   "message": "clock updated from ntp1.example.net"
+  },
+  {
+   ".id": "*L28",
+   "time": "21:25:15",
+   "topics": "firewall",
+   "message": "accepted input: TCP 10.0.0.23 -> 10.0.0.1:8291"
+  },
+  {
+   ".id": "*L29",
+   "time": "21:24:38",
+   "topics": "system",
+   "message": "system backup saved: daily.backup"
+  },
+  {
+   ".id": "*L30",
+   "time": "21:24:01",
+   "topics": "firewall",
+   "message": "dropped invalid packet from 198.51.100.7"
+  },
+  {
+   ".id": "*L31",
+   "time": "21:23:24",
+   "topics": "wifi",
+   "message": "wifi1: station connected, signal -54dBm"
+  },
+  {
+   ".id": "*L32",
+   "time": "21:22:47",
+   "topics": "wifi",
+   "message": "wifi1: station disconnected, 34:1c:f0:aa:07:82"
+  },
+  {
+   ".id": "*L33",
+   "time": "21:22:10",
+   "topics": "firewall",
+   "message": "accepted input: TCP 10.0.0.23 -> 10.0.0.1:8291"
+  },
+  {
+   ".id": "*L34",
+   "time": "21:21:33",
+   "topics": "system",
+   "message": "system backup saved: daily.backup"
+  },
+  {
+   ".id": "*L35",
+   "time": "21:20:56",
+   "topics": "firewall",
+   "message": "dropped invalid packet from 198.51.100.7"
+  },
+  {
+   ".id": "*L36",
+   "time": "21:20:19",
+   "topics": "wifi",
+   "message": "wifi1: station connected, signal -54dBm"
+  },
+  {
+   ".id": "*L37",
+   "time": "21:19:42",
+   "topics": "wifi",
+   "message": "wifi1: station disconnected, 34:1c:f0:aa:07:82"
+  },
+  {
+   ".id": "*L38",
+   "time": "21:19:05",
+   "topics": "firewall",
+   "message": "accepted input: TCP 10.0.0.23 -> 10.0.0.1:8291"
+  },
+  {
+   ".id": "*L39",
+   "time": "21:18:28",
+   "topics": "system",
+   "message": "system backup saved: daily.backup"
+  },
+  {
+   ".id": "*L40",
+   "time": "21:17:51",
+   "topics": "dhcp",
+   "message": "DHCP lease renewed for 10.0.0.24"
+  }
+ ]
+}
