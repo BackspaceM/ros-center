@@ -668,7 +668,6 @@ func (s *Server) applyDockerInplaceUpdate(cfg map[string]any, version string) (m
 		exe = "/app/ros-center"
 	}
 	exe, _ = filepath.Abs(exe)
-	base := filepath.Dir(exe) // 通常是 /app
 	workDir := filepath.Join(s.cfg.DataDir, "updates")
 	_ = os.MkdirAll(workDir, 0700)
 
