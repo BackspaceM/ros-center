@@ -939,7 +939,7 @@ async function loadSnapshot() {
     if (d.ifaces) applyData(d);
   } catch (e) { /* ws fallback */ }
 }
-/* Go 版后端暂无 WebSocket 推送：WS 连不上时用短轮询补齐实时帧，
+/* 后端暂无 WebSocket 推送：WS 连不上时用短轮询补齐实时帧，
    这样仪表盘、侧栏运行信息和状态点不会一直停在 connecting。 */
 function startSnapshotPoll() {
   if (snapshotPoll) return;
@@ -1312,7 +1312,7 @@ async function boot() {
   /* 侧栏品牌旁显示当前版本，方便截图识别 */
   fetch('/api/health', { cache: 'no-store' }).then((r) => r.json()).then((h) => {
     const el = $('brandVer');
-    if (el && h && h.version) el.textContent = 'v' + String(h.version).replace(/^go-?/i, '').replace(/^v/i, '');
+    if (el && h && h.version) el.textContent = 'v' + String(h.version).replace(/^v/i, '');
   }).catch(() => {});
   await loadSnapshot();   // 首屏先拿到真实运行模式，避免一上来误标 DEMO
   connect();

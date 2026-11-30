@@ -186,7 +186,7 @@
   }
   function webuiSysVersionCardHtml() {
     const raw = String(WEBUI.version || '').trim();
-    const ver = raw ? 'v' + raw.replace(/^go-/i, '').replace(/^v/i, '') : '—';
+    const ver = raw ? 'v' + raw.replace(/^v/i, '') : '—';
     return kpiCard({ span: 'span3', id: 'pgSysVerCard', label: L('系统版本', 'System version'), icon: 'layers', color: 'teal',
       num: ver,
       state: { dot: raw ? 'green' : 'muted', text: raw ? L('运行中', 'Running') : L('未知', 'Unknown') },
@@ -1384,16 +1384,12 @@
     }
     await refreshBackupFiles(true);
   }
-  function scanRow(label, value, tag) {
-    return `<div class="ui-scan-row"><span>${esc(label)}</span>${tag ? `<span class="tag">${esc(tag)}</span>` : `<b>${esc(value)}</b>`}</div>`;
-  }
   async function checkUpdates() {
     const all = (state.devices || []).filter((d) => (d.status || {}).enabled !== false);
     const online = all.filter((d) => isLive(d.status));
-    const curVer = rosVersion() || '—';
     const spin = `<span class="scan-spin">${ic('refresh')}</span>`;
     const modal = UI.openModal({
-      title: L('检查更新', 'Check updates'), sub: L('设备与固件 · 扫描固件与控制台版本', 'Devices & firmware · scan firmware and console version'),
+      title: L('检查更新', 'Check updates'), sub: L('设备与固件 · 仅扫描 RouterOS 固件版本', 'Devices & firmware · scan RouterOS firmware only'),
       body: `<div class="ui-scan">
         <div class="ui-scan-head"><b id="fwScanTitle">${esc(L('正在连接更新服务并扫描设备…', 'Connecting to update service and scanning devices…'))}</b><span id="fwScanPct">0 / ${online.length}</span></div>
         <div class="ui-scan-bar" id="fwScanBar"><i></i></div>
@@ -1422,10 +1418,6 @@
     };
     let done = 0;
     let okCount = 0;
-    /* 控制台更新检查与设备固件扫描并行，减少等待 */
-    let consoleRes = null, consoleErr = '';
-    const consoleP = api('/api/update/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
-      .then((r) => { consoleRes = r; }).catch((e) => { consoleErr = (e && e.message) || L('检查失败', 'Check failed'); });
     for (const d of online) {
       setRow(d.id, `<span class="scan-name">${ex(d.name)}</span><b>${spin}${esc(L('检测中…', 'Checking…'))}</b>`, true);
       try {
@@ -1442,19 +1434,12 @@
         done++; setRow(d.id, `<span class="scan-name">${ex(d.name)}</span><span class="scan-ver">—</span><span class="badge neutral">${esc((e && e.message) || L('检测失败', 'Check failed'))}</span>`, false);
       }
     }
-    await consoleP;
-    const st = (consoleRes && consoleRes.status) || {};
-    const latest = st.latest || {};
-    const hasUp = !!(st.hasUpdate);
+    if (barEl) barEl.classList.add('is-done');
     if (rowsBox) {
-      const curConsole = (DV.up && DV.up.runtime && DV.up.runtime.version) || '—';
-      rowsBox.insertAdjacentHTML('beforeend', `<div class="ui-scan-row"><span class="scan-name">${esc(L('ROS Center 控制台', 'ROS Center console'))}</span><span class="scan-ver">${ex(curConsole)}${hasUp ? '<span>→</span><b>' + ex(latest.version || '') + '</b>' : ''}</span>${consoleErr ? `<span class="badge neutral">${esc(consoleErr)}</span>` : hasUp ? `<span class="badge reject">${esc(L('可更新', 'Update'))}</span><button class="btn-xs" type="button" data-act="dev-open-updates">${esc(L('查看', 'Open'))}</button>` : `<span class="badge allow">${esc(L('已是最新', 'Up to date'))}</span>`}</div>`);
       if (titleEl) titleEl.textContent = L('扫描完成', 'Scan complete');
       if (pctEl) pctEl.textContent = done + ' / ' + online.length;
     }
-    if (barEl) barEl.classList.add('is-done');
-    if (consoleRes) { DV.up = { status: st, runtime: (DV.up && DV.up.runtime) || null }; }
-    toast(L('更新检查完成', 'Update check complete') + ' · ' + L('固件', 'Firmware') + ' ' + okCount + ' ' + L('台', 'devices'), 'ok');
+    toast(L('固件检查完成', 'Firmware scan complete') + ' · ' + okCount + ' ' + L('台', 'devices'), 'ok');
     await loadDevicesData(true);
   }
   /* ---------- 用户与权限 ---------- */
