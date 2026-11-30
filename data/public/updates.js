@@ -281,16 +281,16 @@
     if (cta) {
       cta.hidden = !canUpdate;
       cta.disabled = !d.available || !!d.busy;
-      cta.textContent = kind === 'docker' ? L('拉取并重建', 'Pull & recreate') : L('立即更新', 'Update now');
+      cta.textContent = kind === 'docker' ? L('下载并更新', 'Download & update') : L('立即更新', 'Update now');
       const why = !d.available
         ? ((d.reason || '').split('\n')[0] || L('当前环境不支持一键更新', 'Auto-update unavailable here'))
         : (d.busy ? L('正在更新…', 'Updating…')
-          : kind === 'docker' ? L('经 docker.sock 拉取新镜像并重建容器，数据卷保留', 'Pull a new image via docker.sock and recreate; data volume kept')
+          : kind === 'docker' ? L('下载新版本程序，替换后自动重启，配置与数据保留', 'Download the new build, replace and restart; config and data kept')
           : L('下载更新并替换程序文件，配置与数据保留', 'Download and replace program files; config and data kept'));
       cta.title = why;
     }
 
-    /* 自动更新开关：Docker 未映射 socket / 无权限时禁用，源码隐藏 */
+    /* 自动更新开关：Docker 依赖程序目录可写 + 容器自动重启策略，源码隐藏 */
     const autoRow = $('updAutoApplyRow');
     const autoChk = $('updAutoApply');
     const autoHint = $('updAutoApplyHint');
@@ -301,7 +301,7 @@
     }
     if (autoHint) {
       autoHint.textContent = !canUpdate && kind === 'docker'
-        ? L('未映射 docker.sock，无法自动更新', 'docker.sock not mounted — auto-update disabled')
+        ? ((d.reason || L('当前环境不支持自动更新', 'Auto-update unavailable here')).split('\n')[0])
         : L('服务端定时检查，发现新版本自动更新（无需人工操作）', 'Server-side check; apply new versions automatically');
     }
 
@@ -311,7 +311,7 @@
       let html = '';
       if (!d.available) {
         const reason = (d.reason || '').split('\n')[0] || L('当前环境不支持一键更新', 'Auto-update unavailable here');
-        html = `<div class="notice">${ic('alert')}<div><b>${esc(L('一键更新不可用', 'Auto-update unavailable'))}</b>：${esc(reason)}${kind === 'docker' && dk.socketExists ? `<br><span class="mono" style="font-size:10px">socket ${esc(dk.socket)} · gid=${dk.socketGid} · uid/gid ${dk.processUid}/${dk.processGid}${dk.available === false && dk.socketExists ? ' · ' + esc(L('无权访问', 'no access')) : ''}</span>` : ''}</div></div>`;
+        html = `<div class="notice">${ic('alert')}<div><b>${esc(L('一键更新不可用', 'Auto-update unavailable'))}</b>：${esc(reason)}</div></div>`;
       } else if (r) {
         html = r.ok
           ? `<div class="notice green">${ic('check')}<div><b>${esc(L('上次更新成功', 'Last update succeeded'))}</b> · ${esc(r.mode || '')} ${esc(r.version || '')} · ${esc(fmtTime(r.finishedAt || r.verifiedAt || r.at))}${r.message ? ' · ' + esc(r.message) : ''}</div></div>`

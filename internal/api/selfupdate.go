@@ -57,6 +57,10 @@ type dockerInfo struct {
 	DataMount     string `json:"dataMount,omitempty"`
 	RestartPolicy string `json:"restartPolicy,omitempty"`
 	ApiVersion    string `json:"apiVersion,omitempty"`
+	// 应用内替换（MoviePilot 式）能力：不依赖 docker.sock，只要程序文件可写
+	InplaceAvailable bool   `json:"inplaceAvailable"`
+	InplaceReason    string `json:"inplaceReason,omitempty"`
+	BinaryPath       string `json:"binaryPath,omitempty"`
 }
 
 type dockerPlan struct {
@@ -316,7 +320,47 @@ func probeDocker() dockerInfo {
 	if !info.DataMounted {
 		info.Reason = "数据目录 /app/data 未挂载到宿主机，自动重建会丢失配置，请先添加 volume 映射"
 	}
+	// 应用内替换能力（MoviePilot 式，不依赖 docker.sock）：
+	// 只要程序文件可写且容器带自动重启策略，就能替换二进制后靠 restart policy 拉起新版本。
+	probeDockerInplace(&info)
 	return info
+}
+
+/* 探测“应用内替换二进制”能力，写入 dockerInfo 的 Inplace* 字段。 */
+func probeDockerInplace(info *dockerInfo) {
+	exe, err := os.Executable()
+	if err != nil {
+		info.InplaceReason = "无法定位当前程序文件"
+		return
+	}
+	exe, _ = filepath.Abs(exe)
+	info.BinaryPath = exe
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		info.InplaceReason = "暂不支持的架构 " + runtime.GOARCH
+		return
+	}
+	// 检查程序所在目录可写（同目录 rename 覆盖需要目录写权限）
+	f, err := os.OpenFile(filepath.Dir(exe), os.O_RDONLY, 0)
+	if err != nil {
+		info.InplaceReason = "程序目录不可读: " + err.Error()
+		return
+	}
+	_ = f.Close()
+	tmp := exe + ".writetest"
+	if w, e := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600); e == nil {
+		_ = w.Close()
+		_ = os.Remove(tmp)
+	} else {
+		info.InplaceReason = "程序目录不可写，无法应用内替换二进制"
+		return
+	}
+	// restart policy 需为 unless-stopped / always，否则进程退出后容器不会自动拉起
+	rp := info.RestartPolicy
+	if rp != "unless-stopped" && rp != "always" {
+		info.InplaceReason = "容器未设置 restart: unless-stopped/always，替换后无法自动重启"
+		return
+	}
+	info.InplaceAvailable = true
 }
 
 func splitImageRef(ref string) (repo, tag string) {
@@ -606,7 +650,104 @@ func writeUpdateStateIdle(dataDir string) {
 	writeJSONFile(path, state)
 }
 
-/* ---------- Docker 更新：拉镜像 + 生成计划 + 启动 helper ---------- */
+/* ---------- Docker 更新（MoviePilot 式）：容器内替换二进制 + 进程重启 ----------
+   不重建容器、不依赖 docker.sock / helper：
+   1) 从 GitHub Release 下载 linux 服务端二进制包并校验 sha256；
+   2) 原子替换容器可写层的 /app/ros-center；
+   3) 主进程延迟优雅退出，由 Docker restart: unless-stopped 重新执行新二进制。
+   配置/数据都在挂载的 /app/data，替换过程不受影响。 */
+
+func (s *Server) applyDockerInplaceUpdate(cfg map[string]any, version string) (map[string]any, error) {
+	proxy := strings.TrimSpace(anyStr(cfg["proxy"]))
+	arch := runtime.GOARCH // amd64 / arm64，与 release 产物命名一致
+	if arch != "amd64" && arch != "arm64" {
+		return nil, fmt.Errorf("暂不支持的架构 %s（仅 amd64/arm64）", arch)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		exe = "/app/ros-center"
+	}
+	exe, _ = filepath.Abs(exe)
+	base := filepath.Dir(exe) // 通常是 /app
+	workDir := filepath.Join(s.cfg.DataDir, "updates")
+	_ = os.MkdirAll(workDir, 0700)
+
+	asset := "ros-center-linux-" + arch + ".tar.gz"
+	url := "https://github.com/" + updateRepo + "/releases/download/" + version + "/" + asset
+	pkgPath := filepath.Join(workDir, asset)
+	s.setUpdateProgress(map[string]any{"stage": "download", "message": "正在下载 " + version + " 更新包", "at": time.Now().UTC().Format(time.RFC3339)})
+	if err := httpDownload(url, proxy, pkgPath); err != nil {
+		return nil, err
+	}
+	// sha256 校验（配套 .sha256 资源）
+	shaURL := url + ".sha256"
+	shaPath := filepath.Join(workDir, asset+".sha256")
+	if err := httpDownload(shaURL, proxy, shaPath); err == nil {
+		want := ""
+		if b, e := os.ReadFile(shaPath); e == nil {
+			fields := strings.Fields(string(b))
+			if len(fields) > 0 {
+				want = strings.TrimSpace(fields[0])
+			}
+		}
+		if want != "" {
+			if got, e := sha256File(pkgPath); e == nil && !strings.EqualFold(got, want) {
+				return nil, errors.New("更新包校验失败（SHA256 不匹配）")
+			}
+		}
+	}
+
+	// 解压到临时目录，取出新二进制
+	stage := filepath.Join(workDir, "docker-stage")
+	_ = os.RemoveAll(stage)
+	if err := untargzTo(pkgPath, stage); err != nil {
+		return nil, err
+	}
+	newBin := filepath.Join(stage, "ros-center")
+	if st, e := os.Stat(newBin); e != nil || st.Size() == 0 {
+		return nil, errors.New("更新包内未找到 ros-center 二进制")
+	}
+	// 校验新二进制可执行（ELF 头），避免误替换损坏文件
+	if f, e := os.Open(newBin); e == nil {
+		head := make([]byte, 4)
+		_, _, _ = f.ReadAt(head, 0)
+		f.Close()
+		if head[0] != 0x7f || head[1] != 'E' || head[2] != 'L' || head[3] != 'F' {
+			return nil, errors.New("更新包二进制格式不正确（非 ELF）")
+		}
+	}
+
+	// 原子替换：写同目录临时文件后 rename，保证跨文件系统也安全
+	_ = os.Chmod(newBin, 0755)
+	tmp := exe + ".new"
+	_ = os.Remove(tmp)
+	if err := os.WriteFile(tmp, mustReadFile(newBin), 0755); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(tmp, exe); err != nil {
+		_ = os.Remove(tmp)
+		return nil, fmt.Errorf("替换程序文件失败: %v", err)
+	}
+	writeJSONFile(s.updateFilePath(dockerResult), map[string]any{
+		"ok": true, "mode": "docker-inplace", "version": version,
+		"message": "程序已替换，进程正在重启", "finishedAt": time.Now().UTC().Format(time.RFC3339),
+	})
+	// 清 busy（写入结果即代表已就绪），随后让进程退出由 restart policy 拉起
+	writeUpdateStateIdle(s.cfg.DataDir)
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		os.Exit(restartCode)
+	}()
+	return map[string]any{"ok": true, "busy": false, "mode": "docker-inplace", "version": version,
+		"message": "程序已更新，正在重启生效"}, nil
+}
+
+func mustReadFile(path string) []byte {
+	b, _ := os.ReadFile(path)
+	return b
+}
+
+/* ---------- Docker 更新（旧）：拉镜像 + 生成计划 + 启动 helper ---------- */
 
 func (s *Server) applyDockerUpdate(cfg map[string]any, version string) (map[string]any, error) {
 	info := probeDocker()
@@ -1241,7 +1382,7 @@ func (s *Server) autoUpdateTick() {
 	kind := detectRuntimeKind()
 	if kind == "docker" {
 		dk := probeDocker()
-		if !dk.Available || !dk.DataMounted {
+		if !dk.InplaceAvailable {
 			return
 		}
 	} else if kind == "desktop" {
@@ -1255,7 +1396,7 @@ func (s *Server) autoUpdateTick() {
 	version := anyStr(latest["version"])
 	var err error
 	if kind == "docker" {
-		_, err = s.applyDockerUpdate(cfg, version)
+		_, err = s.applyDockerInplaceUpdate(cfg, version)
 	} else {
 		_, err = s.applyDesktopUpdate(cfg, latest, version)
 	}
