@@ -728,7 +728,8 @@ func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/api/update/self/status" || r.URL.Path == "/api/update/self/result" {
 		available, reason := false, ""
 		if kind == "docker" {
-			available, reason = dk.Available, dk.Reason
+			// 应用内替换更新不依赖 docker.sock，只看二进制可写 + 自动重启策略
+			available, reason = dk.InplaceAvailable, dk.InplaceReason
 		} else if kind == "desktop" {
 			available, reason = dt.Available, dt.Reason
 		} else {
@@ -777,15 +778,11 @@ func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 	var res map[string]any
 	var err error
 	if kind == "docker" {
-		if !dk.Available {
-			s.err(w, 400, dk.Reason)
+		if !dk.InplaceAvailable {
+			s.err(w, 400, dk.InplaceReason)
 			return
 		}
-		if !dk.DataMounted {
-			s.err(w, 400, dk.Reason)
-			return
-		}
-		res, err = s.applyDockerUpdate(cfg, version)
+		res, err = s.applyDockerInplaceUpdate(cfg, version)
 	} else {
 		if !dt.Available {
 			s.err(w, 400, dt.Reason)
