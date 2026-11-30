@@ -65,12 +65,6 @@ type connPrev struct {
 	Owners   []string
 }
 
-type ipSample struct {
-	T    int64
-	Up   float64
-	Down float64
-}
-
 type ipHistEntry struct {
 	Up, Down float64
 	T        int64
@@ -569,41 +563,48 @@ func (p *poller) ipRatesSnapshot(rt *devRuntime) any {
 
 // ---- 连接数统计 ----
 
+/*
+RouterOS 7.25.x 下 count-only 经 API 查询返回 0，改用普通 /print 拉行本地统计。
+
+	仅取 protocol 列减少数据量；若目标版本不返回该列，回退到普通 /print。
+	v4/v6 各拉一次，tcp/udp 在同一次结果里累计，避免 6 次往返。
+*/
 func collectConnections(c *routeros.Client) map[string]any {
-	count := func(path, query string) int {
-		words := []string{path, "=count-only="}
-		if query != "" {
-			words = append(words, query)
-		}
-		r, err := c.Exec(words...)
-		if err != nil || r.Type == "trap" {
-			return -1
-		}
-		for _, k := range []string{"ret", "count"} {
-			if v, ok := r.Attrs[k]; ok {
-				if n, e := strconv.Atoi(strings.TrimSpace(v)); e == nil {
-					return n
+	stat := func(path string) (total, tcp, udp int) {
+		r, err := c.Exec(path, "=.proplist=protocol")
+		valid := err == nil && r.Type != "trap" && len(r.Items) > 0
+		if valid {
+			valid = false
+			for _, item := range r.Items {
+				if _, ok := item["protocol"]; ok {
+					valid = true
+					break
 				}
 			}
 		}
-		return -1
-	}
-	n := func(x int) int {
-		if x < 0 {
-			return 0
+		if !valid {
+			r, err = c.Exec(path)
+			if err != nil || r.Type == "trap" {
+				return 0, 0, 0
+			}
 		}
-		return x
+		for _, item := range r.Items {
+			total++
+			switch strings.ToLower(strings.TrimSpace(item["protocol"])) {
+			case "tcp":
+				tcp++
+			case "udp":
+				udp++
+			}
+		}
+		return
 	}
-	v4 := count("/ip/firewall/connection/print", "")
-	v6 := count("/ipv6/firewall/connection/print", "")
-	tcp4 := count("/ip/firewall/connection/print", "?protocol=tcp")
-	udp4 := count("/ip/firewall/connection/print", "?protocol=udp")
-	tcp6 := count("/ipv6/firewall/connection/print", "?protocol=tcp")
-	udp6 := count("/ipv6/firewall/connection/print", "?protocol=udp")
+	v4, tcp4, udp4 := stat("/ip/firewall/connection/print")
+	v6, tcp6, udp6 := stat("/ipv6/firewall/connection/print")
 	return map[string]any{
-		"v4": n(v4), "v6": n(v6), "total": n(v4) + n(v6),
-		"tcp4": n(tcp4), "udp4": n(udp4), "tcp6": n(tcp6), "udp6": n(udp6),
-		"tcp": n(tcp4) + n(tcp6), "udp": n(udp4) + n(udp6),
+		"v4": v4, "v6": v6, "total": v4 + v6,
+		"tcp4": tcp4, "udp4": udp4, "tcp6": tcp6, "udp6": udp6,
+		"tcp": tcp4 + tcp6, "udp": udp4 + udp6,
 	}
 }
 

@@ -684,7 +684,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		"format": "ros-center-backup", "version": s.cfg.Version,
 		"createdAt": time.Now().Format(time.RFC3339), "files": files,
 		"icons":  s.readDirBase64("topology-icons", `^(index\.json|[a-zA-Z0-9_\-\p{Han} .]+\.(png|jpe?g|webp|gif|svg))$`),
-		"avatar": s.readDirBase64(filepath.Join("user", "avatar"), `^[a-zA-Z0-9_-]+\.png$`),
+		"avatar": s.readDirBase64(filepath.Join("user", "avatar"), `^[a-zA-Z0-9_-]+\.(png|jpe?g|gif|webp)$`),
 		"go":     true,
 	})
 }

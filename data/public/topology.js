@@ -29,7 +29,6 @@
 
   const typeLabel = (tp) => L(TYPE_ZH[tp] || TYPE_ZH.other, TYPE_EN[tp] || TYPE_EN.other);
   const currentDeviceId = () => (($('deviceSelect') && $('deviceSelect').value) || state.deviceId || '');
-  const isCustom = (id) => !!((data && data.custom) || []).find((n) => n.id === id);
   /* 拓扑速率统一用字节单位（B/s、KB/s、MB/s、GB/s），与 BT 客户端口径一致 */
   const fmtRate = (b) => { const r = fmtBytesRate(b); return r.v + r.u; };
 
@@ -144,8 +143,8 @@
       { key: 'dash', label: L('仪表盘检测目标', 'Dashboard target'), type: 'static', value: dashHost || L('未配置', 'Not set'), hint: L('相同 IP 自动复用，不重复写入 Netwatch', 'Same IP is reused without a duplicate Netwatch entry') },
     ];
     rows.forEach((r, i) => {
-      fields.push({ key: 't' + (i + 1), label: L(`检测目标 ${i + 1}`, `Target ${i + 1}`), type: 'text', value: r.host, placeholder: '114.114.114.114' });
-      fields.push({ key: 'n' + (i + 1), label: L(`备注 ${i + 1}（RouterOS comment）`, `Note ${i + 1} (RouterOS comment)`), type: 'text', value: r.label, placeholder: L('如：114 网关', 'e.g. 114 gateway') });
+      fields.push({ key: 't' + (i + 1), label: L(`检测目标 ${i + 1}`, `Target ${i + 1}`), type: 'text', value: r.host, placeholder: L('IP 地址或域名', 'IP address or hostname') });
+      fields.push({ key: 'n' + (i + 1), label: L(`备注 ${i + 1}（RouterOS comment）`, `Note ${i + 1} (RouterOS comment)`), type: 'text', value: r.label, placeholder: L('备注名称', 'Note') });
     });
     UI.openForm({
       title: L('链路质量配置', 'Link quality settings'),
@@ -239,18 +238,13 @@
     return arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
   };
   /* 与 dash-v2.js「系统状态」卡链路质量使用同一份 /api/link-quality(netwatch) 数据，
-     显示口径也保持一致：微秒级延迟、整数丢包、同样的状态点/文案，不再单独配置探测目标。 */
-  const qStateDot = (r) => r.state === 'bad' ? 'is-red' : r.state === 'warn' ? 'is-amber' : r.state === 'ok' ? 'is-green' : 'is-muted';
-  const qStateText = (r) => r.state === 'bad' ? L('离线', 'Down') : r.state === 'warn' ? L('异常', 'Warn')
-    : r.state === 'ok' ? L('在线', 'Up') : L('未知', 'Unknown');
+     显示口径也保持一致：微秒级延迟，不再单独配置探测目标。 */
   const qLatencyText = (r) => {
     const ms = qualityNum(r.avg);
     if (ms == null) return '—';
     if (ms > 0 && ms < 1) return Math.round(ms * 1000) + ' µs';
     return ms.toFixed(ms < 10 ? 1 : 0) + ' ms';
   };
-  const qJitterText = (r) => { const v = qualityNum(r.jitter); return v == null ? '—' : v.toFixed(1) + ' ms'; };
-  const qLossText = (r) => { const v = qualityNum(r.loss); return v == null ? '—' : v.toFixed(0) + '%'; };
   function parseSeenSec(v) {
     const s = String(v || '').trim();
     if (!s) return 1e9;
@@ -325,15 +319,13 @@
         <div class="card-head topo-card-head">
           <div>
             <h2 class="card-title">${esc(L('实时拓扑', 'Live topology'))}</h2>
-            <div class="card-sub">${esc(L('自动发现 · 物理链路与无线链路', 'Auto-discovery · physical and wireless links'))}</div>
+            <div class="card-sub">${esc(L('设备随 DHCP 租约自动增删 · 物理与无线链路', 'Devices follow DHCP leases · physical and wireless links'))}</div>
           </div>
           <div class="topo-card-actions">
             ${state.authRole === 'read' ? '' : `<button class="btn btn-sm topo-ipall-btn" type="button" id="topoIpAll" title="${esc(L('点选要为哪些设备开启实时测速', 'Pick which devices to monitor'))}">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3-8 6 16 3-8h4"/></svg>${esc(L('按 IP 测速', 'Monitor by IP'))}<span class="topo-ipall-count" id="topoIpAllCount">0</span>
             </button>`}
             <button class="btn btn-sm" type="button" id="topoRefresh">${esc(L('发现', 'Discover'))}</button>
-            ${state.authRole === 'read' ? '' : `<button class="btn btn-sm ghost-danger" type="button" id="topoDelete">− ${esc(L('删除', 'Delete'))}</button>`}
-            ${state.authRole === 'read' ? '' : `<button class="btn btn-sm primary" type="button" id="topoAdd">+ ${esc(L('新增', 'Add'))}</button>`}
             <span class="status topo-card-status" id="topoCardStatus"><span class="dot is-green"></span>${esc(L('链路健康', 'Link health'))}</span>
           </div>
         </div>
@@ -405,8 +397,6 @@
       const st = $('topoStage'); if (st) delete st.dataset.centered;
       buildLayout(); fitView(); draw();
     };
-    if ($('topoAdd')) $('topoAdd').onclick = () => openEditor(null);
-    if ($('topoDelete')) $('topoDelete').onclick = () => deleteSelected();
     if ($('topoIpAll')) $('topoIpAll').onclick = () => openRatePicker();
     /* 按钮角标显示已开启测速的设备数 */
     syncIpAllSwitch = function () {
@@ -654,7 +644,12 @@
     const hidden = new Set(customList.filter((n) => n.deleted).map((n) => n.id));
     const map = new Map();
     for (const n of (data && data.auto) || []) if (!hidden.has(n.id)) map.set(n.id, { ...n, auto: true });
-    for (const n of customList) if (!n.deleted) map.set(n.id, { ...n, auto: false });
+    for (const n of customList) if (!n.deleted) {
+      /* 主机名以 DHCP 租约为准：租约上报了 host-name 时覆盖本地自定义名 */
+      const l = leaseForNode(n);
+      const host = l && l.hostname ? String(l.hostname) : '';
+      map.set(n.id, { ...n, name: host || n.name, auto: false });
+    }
     return [...map.values()];
   }
 
@@ -1307,10 +1302,10 @@
     });
   }
 
-  async function saveCustom(list, syncLeases) {
+  async function saveCustom(list) {
     const nodes2 = list || (data && data.custom) || [];
     try {
-      const d = await api('/api/topology', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nodes: nodes2, syncLeases: !!syncLeases }) });
+      const d = await api('/api/topology', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nodes: nodes2 }) });
       if (data) { data.custom = d.nodes || nodes2; data.updatedAt = d.updatedAt; }
       /* linkType/category 已随 nodes 提交给 /api/topology；后端 clean() 会丢弃这两个字段，
          所以用提交前的 nodes2 另存本地映射，保证线型和统计分类能跨刷新保留 */
@@ -1318,16 +1313,6 @@
       saveLocalMap(CAT_LOCAL_KEY(), nodes2, 'category');
       buildLayout(); draw(); syncIpAllSwitch();
       if (typeof window.__v2TopoKpiRefresh === 'function') window.__v2TopoKpiRefresh();
-      /* 租约同步结果提示：把新增/更新的静态租约数告诉用户 */
-      const ls = d && d.leaseSync;
-      if (ls && (ls.added || ls.updated || ls.noMac || ls.error)) {
-        const parts = [];
-        if (ls.added) parts.push(L(`已新增 ${ls.added} 条 DHCP 租约`, `${ls.added} DHCP lease(s) added`));
-        if (ls.updated) parts.push(L(`补全 ${ls.updated} 条`, `${ls.updated} completed`));
-        if (ls.noMac) parts.push(L(`${ls.noMac} 台未填 MAC 已跳过`, `${ls.noMac} without MAC skipped`));
-        if (ls.error) parts.push(L('租约同步失败', 'Lease sync failed') + ': ' + String(ls.error).slice(0, 60));
-        toast(parts.join(' · '), ls.error ? 'err' : 'ok');
-      }
       return true;
     } catch (e) { toast(e.message, 'err'); return false; }
   }
@@ -1592,35 +1577,41 @@
   }
 
   function openEditor(node) {
+    if (!node) return;
     if (state.authRole === 'read') { toast(L('只读账户无法编辑网络设备', 'Read-only account'), 'err'); return; }
-    /* 双击已有设备（包括自动发现的设备）永远是「编辑这个设备」，用同一个 id 覆盖，绝不新增副本 */
-    const isNew = !node;
-    const parentNode = node && map.get(node.parent);
-    const others = nodes.filter((n) => (!node || n.id !== node.id));
-    const parentOpts = others.map((n) => `<option value="${esc(n.id)}"${node && node.parent === n.id ? ' selected' : ''}>${esc(n.name)}</option>`).join('');
-    iconUrl = (node && node.icon) || '';
+    /* 设备由 RouterOS 邻居与 DHCP 租约自动发现；双击只保存展示属性，不会新增设备 */
+    const lease = leaseForNode(node);
+    const hostName = (lease && lease.hostname) || node.name || '';
+    const leaseComment = lease ? String(lease.comment || '') : '';
+    const parentNode = map.get(node.parent);
+    const others = nodes.filter((n) => n.id !== node.id);
+    const parentOpts = others.map((n) => `<option value="${esc(n.id)}"${node.parent === n.id ? ' selected' : ''}>${esc(n.name)}</option>`).join('');
+    iconUrl = node.icon || '';
     iconLabel = (iconLib.find((x) => x.url === iconUrl) || {}).label || '';
-    const relationDefault = !node ? 'child' : (node.parent ? 'child' : 'top');
-    const portsText = Array.isArray(node && node.ports) ? node.ports.join(', ') : '';
-    const calcList = descendantsOf(node ? node.id : '');
-    const calcSelected = Array.isArray(node && node.calcFrom) ? node.calcFrom : [];
+    const relationDefault = node.parent ? 'child' : 'top';
+    const portsText = Array.isArray(node.ports) ? node.ports.join(', ') : '';
+    const calcList = descendantsOf(node.id);
+    const calcSelected = Array.isArray(node.calcFrom) ? node.calcFrom : [];
     const calcRows = calcList.map(({ node: d, depth }) => `<label class="calc-opt" style="padding-left:${Math.min(depth, 6) * 12}px"><input type="checkbox" class="calc-chk" value="${esc(d.id)}"${calcSelected.includes(d.id) ? ' checked' : ''}><span>${esc(d.name)}</span><small>${esc(d.iface || typeLabel(d.type))}</small></label>`).join('');
     const section = (num, title, sub, inner) => `<section class="te-sec"><div class="te-sec-head"><span class="te-sec-num">${num}</span><div><h4>${esc(title)}</h4><p>${esc(sub)}</p></div></div><div class="te-sec-body">${inner}</div></section>`;
     const field = (label, ctrl, hint) => `<div class="te-field"><label>${esc(label)}</label>${ctrl}${hint ? `<div class="te-hint">${esc(hint)}</div>` : ''}</div>`;
     const introHtml = `<div class="ui-intro"><div class="ui-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg></div>
-      <div><b>${esc(isNew ? L('添加网络设备', 'Add network device') : L('编辑网络设备', 'Edit network device'))}</b><p>${esc(L('填写设备信息与层级关系；填 MAC + IPv4 时会联动 DHCP 租约。', 'Fill in device details and hierarchy; MAC + IPv4 syncs the DHCP lease.'))}</p></div></div>`;
+      <div><b>${esc(L('编辑网络设备', 'Edit network device'))}</b><p>${esc(L('设备由 RouterOS 邻居与 DHCP 租约自动发现；主机名、备注来自租约。新增或删除租约请在「DHCP 与 DNS」页操作。', 'Devices are auto-discovered from RouterOS neighbours and DHCP leases; hostname and comment come from the lease. Add or delete leases in DHCP & DNS.'))}</p></div></div>`;
     const body = introHtml + `<div class="topo-editor">
-      ${section('1', L('基本信息', 'Basic info'), L('名称、类型与地址', 'Name, type and address'), `
-        ${field(L('名称', 'Name') + ' *', `<input id="tnName" type="text" maxlength="48" value="${esc(node ? node.name : '')}" placeholder="${esc(L('设备名称', 'Device name'))}">`)}
+      ${section('1', L('基本信息', 'Basic info'), L('主机名、备注、类型与地址', 'Hostname, comment, type and address'), `
         <div class="te-grid-2">
-          ${field(L('类型', 'Type'), `<select id="tnType">${TYPES.map((tp) => `<option value="${tp}"${node && node.type === tp ? ' selected' : ''}>${esc(typeLabel(tp))}</option>`).join('')}</select>`)}
-          ${field(L('IP / 地址', 'IP / address'), `<input id="tnIp" type="text" maxlength="64" value="${esc(node ? node.ip : '')}" placeholder="192.168.1.1">`, L('IPv4 地址，与下方 MAC 一起用于联动 DHCP 租约；这里的名称是设备名，与 RouterOS 租约备注相互独立', 'IPv4 address; used with MAC below to sync the DHCP lease. This name is the device name, independent of the RouterOS lease comment'))}
+          ${field(L('主机名', 'Hostname'), `<input id="tnName" type="text" value="${esc(hostName)}" readonly>`, L('来自该设备 DHCP 租约的 host-name，与「DHCP 与 DNS」页一致，不可在此修改', 'Hostname from the DHCP lease of this device, consistent with DHCP & DNS and read-only here'))}
+          ${field(L('备注', 'Comment'), `<input id="tnComment" type="text" maxlength="120" value="${esc(leaseComment)}" placeholder="${esc(lease ? L('RouterOS 租约 comment', 'RouterOS lease comment') : L('未匹配 DHCP 租约', 'No matching DHCP lease'))}"${lease ? '' : ' disabled'}>`, lease ? L('自动读取租约 comment，保存后同步写回 RouterOS', 'Read from the lease; saved back to the RouterOS comment') : L('该设备未匹配 DHCP 租约，无法写入 RouterOS comment', 'No matching DHCP lease; RouterOS comment is unavailable'))}
         </div>
-        ${field(L('MAC 地址', 'MAC address'), `<input id="tnMac" type="text" maxlength="32" value="${esc(node ? node.mac || '' : '')}" placeholder="AA:BB:CC:DD:EE:FF">`, L('DHCP 租约以 MAC 为锚点：填写 MAC + IPv4 才会同步生成静态租约，租约修改后也会据此同步回本设备。同时用于表格图标复用；自动发现的设备会自动带出', 'DHCP leases are anchored by MAC: only with MAC + IPv4 is a static lease created, and lease edits sync back here. Also reuses table icons; auto-discovered devices fill this in'))}`)}
+        <div class="te-grid-2">
+          ${field(L('类型', 'Type'), `<select id="tnType">${TYPES.map((tp) => `<option value="${tp}"${node.type === tp ? ' selected' : ''}>${esc(typeLabel(tp))}</option>`).join('')}</select>`)}
+          ${field(L('IP / 地址', 'IP / address'), `<input id="tnIp" type="text" maxlength="64" value="${esc(node.ip || '')}" placeholder="192.168.1.1">`, L('自动来自 DHCP 租约 / 邻居发现，仅用于匹配与显示，不改写 RouterOS', 'Auto-filled from leases / neighbours; used for matching and display only'))}
+        </div>
+        ${field(L('MAC 地址', 'MAC address'), `<input id="tnMac" type="text" maxlength="32" value="${esc(node.mac || '')}" placeholder="AA:BB:CC:DD:EE:FF">`, L('自动来自 DHCP 租约 / 邻居发现；租约以 MAC 为锚点匹配本设备，同时用于图标复用与按 IP 测速', 'Auto-filled from leases / neighbours; leases match this device by MAC and it is used for icon reuse and per-IP monitoring'))}`)}
       ${section('2', L('层级与连接', 'Hierarchy & links'), L('决定设备在拓扑中的位置与连线', 'Where the device sits and how it connects'), `
         ${field(L('层级关系', 'Hierarchy'), `<select id="tnRelation">
           <option value="child"${relationDefault === 'child' ? ' selected' : ''}>${esc(L('作为目标设备的下级', 'Child of selected device'))}</option>
-          <option value="parent"${relationDefault === 'parent' ? ' selected' : ''}>${esc(L('作为目标设备的上级', 'Parent of selected device'))}</option>
+          <option value="parent">${esc(L('作为目标设备的上级', 'Parent of selected device'))}</option>
           <option value="top"${relationDefault === 'top' ? ' selected' : ''}>${esc(L('独立顶层', 'Standalone top level'))}</option>
         </select>`, L('选择「上级」可把现有设备挂到新设备下面，例如给主路由加光猫', 'Choose "Parent" to put a device under this one (e.g. ONT above router)'))}
         <div class="te-grid-2">
@@ -1635,14 +1626,14 @@
         </div>
         <div class="te-grid-2">
           ${field(L('目标设备', 'Target device'), `<select id="tnParent">${parentOpts}</select>`)}
-          ${field(L('上级端口', 'Parent port'), `<input id="tnParentPort" type="text" maxlength="32" list="tnKnownPorts" value="${esc(node ? node.parentPort || '' : '')}" placeholder="${esc(L('接在上级的哪个口', 'Upstream port'))}"><datalist id="tnKnownPorts">${((parentNode && parentNode.ports) || []).map((p) => `<option value="${esc(p)}"></option>`).join('')}</datalist>`)}
+          ${field(L('上级端口', 'Parent port'), `<input id="tnParentPort" type="text" maxlength="32" list="tnKnownPorts" value="${esc(node.parentPort || '')}" placeholder="${esc(L('接在上级的哪个口', 'Upstream port'))}"><datalist id="tnKnownPorts">${((parentNode && parentNode.ports) || []).map((p) => `<option value="${esc(p)}"></option>`).join('')}</datalist>`)}
         </div>
         <div class="te-grid-2">
           ${field(L('本机网口', 'Local ports'), `<input id="tnPorts" type="text" maxlength="400" value="${esc(portsText)}" placeholder="ether1, ether2, ...">`, L('逗号分隔，用于登记端口与下挂连接', 'Comma-separated port list'))}
-          ${field(L('本层排序', 'Order in level'), `<input id="tnOrder" type="number" min="1" max="999" value="${node && Number(node.order) > 0 ? Number(node.order) : ''}" placeholder="1">`, L('同层左右顺序，留空排最后', 'Left-to-right order; blank sorts last'))}
+          ${field(L('本层排序', 'Order in level'), `<input id="tnOrder" type="number" min="1" max="999" value="${Number(node.order) > 0 ? Number(node.order) : ''}" placeholder="1">`, L('同层左右顺序，留空排最后', 'Left-to-right order; blank sorts last'))}
         </div>`)}
       ${section('3', L('流量', 'Traffic'), L('无法直采时可用下级速率求和', 'Sum downstream rates when direct measurement is unavailable'), `
-        ${field(L('实时测速（双栈聚合）', 'Live rate (dual-stack)'), `<label class="te-switch-row"><span class="te-switch-text"><b>${esc(L('按 IP 测速', 'Monitor by IP'))}</b><small>${esc(L('开启后按此设备 IP/MAC 聚合上下行，自动含 IPv4 + IPv6', 'Aggregate up/down by this device IP/MAC, auto IPv4 + IPv6'))}</small></span><span class="upd-switch"><input type="checkbox" id="tnIpRate"${node && node.ipRate ? ' checked' : ''}><i></i></span></label>`, L('填 MAC 即可从 DHCP 租约与 IPv6 邻居表自动发现该设备所有地址（含会变的 SLAAC IPv6），IPv4/IPv6 速率相加；没填 MAC 则用上方 IP。仅每秒读取连接表，不改路由器配置', 'With a MAC, all device addresses are auto-discovered from DHCP leases and IPv6 neighbours (including changing SLAAC IPv6), and IPv4/IPv6 rates are summed; otherwise the IP above is used. Reads the connection table once per second without changing router config'))}
+        ${field(L('实时测速（双栈聚合）', 'Live rate (dual-stack)'), `<label class="te-switch-row"><span class="te-switch-text"><b>${esc(L('按 IP 测速', 'Monitor by IP'))}</b><small>${esc(L('开启后按此设备 IP/MAC 聚合上下行，自动含 IPv4 + IPv6', 'Aggregate up/down by this device IP/MAC, auto IPv4 + IPv6'))}</small></span><span class="upd-switch"><input type="checkbox" id="tnIpRate"${node.ipRate ? ' checked' : ''}><i></i></span></label>`, L('填 MAC 即可从 DHCP 租约与 IPv6 邻居表自动发现该设备所有地址（含会变的 SLAAC IPv6），IPv4/IPv6 速率相加；没填 MAC 则用上方 IP。仅每秒读取连接表，不改路由器配置', 'With a MAC, all device addresses are auto-discovered from DHCP leases and IPv6 neighbours (including changing SLAAC IPv6), and IPv4/IPv6 rates are summed; otherwise the IP above is used. Reads the connection table once per second without changing router config'))}
         ${field(L('流量计算模式', 'Traffic calculation'), `<div class="calc-list">${calcRows || `<div class="form-hint">${esc(L('该设备暂无下级设备', 'No downstream devices yet'))}</div>`}</div>`, L('多选下级设备按其速率之和显示；有包含关系的勾选会自动互斥', 'Select downstream devices to sum their rates; overlapping picks are mutually exclusive'))}
       `)}
       ${section('4', L('设备图标', 'Device icon'), L('可从图标库复用，或直接上传', 'Reuse from library or upload a new one'), `
@@ -1663,13 +1654,10 @@
             <span class="topo-hint">${esc(L('PNG/JPEG/WebP/GIF/SVG，<900KB；大图自动缩到 256px 内，内容相同的图片自动复用', 'PNG/JPEG/WebP/GIF/SVG, <900KB; large images shrink to 256px; identical images are reused'))}</span>
           </div>
         </div>`)}
-      ${section('5', L('备注', 'Note'), L('可选，方便自己识别', 'Optional, for your own reference'), `
-        <input id="tnNote" type="text" maxlength="120" value="${esc(node ? node.note : '')}" placeholder="${esc(L('例如：放在客厅电视柜', 'e.g. living room TV cabinet'))}">
-      `)}
     </div>`;
-    const foot = `<span class="ui-summary">${esc(L('共 ', ''))}5 ${esc(L('个分区', ' sections'))}</span>
+    const foot = `<span class="ui-summary">${esc(L('共 ', ''))}4 ${esc(L('个分区', ' sections'))}</span>
       <button class="btn" data-close type="button">${esc(L('取消', 'Cancel'))}</button><button class="btn primary" id="tnSave" type="button">${esc(L('保存', 'Save'))}</button>`;
-    openModal(isNew ? L('添加网络设备', 'Add network device') : L('编辑网络设备', 'Edit network device'), body, foot, () => {
+    openModal(L('编辑网络设备', 'Edit network device'), body, foot, () => {
       document.querySelectorAll('.calc-chk').forEach((ch) => {
         ch.onchange = () => {
           if (!ch.checked) return;
@@ -1695,28 +1683,42 @@
         $('tnKnownPorts').innerHTML = ((p && p.ports) || []).map((x) => `<option value="${esc(x)}"></option>`).join('');
       };
       $('tnSave').onclick = async () => {
-        const name = $('tnName').value.trim(); if (!name) { toast(L('请填写名称', 'Name is required'), 'err'); return; }
         const relation = $('tnRelation').value, targetId = $('tnParent').value;
-        const myId = node ? node.id : 'c_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+        const myId = node.id;
         /* 编辑时保持原有上级，除非用户明确改了层级关系或目标设备 */
-        let parent = node ? (node.parent || null) : null;
+        let parent = node.parent || null;
         if (relation === 'child') parent = targetId || null;
         else if (relation === 'top') parent = null;
-        if (parent === myId || (parent && node && isDescendantOf(parent, myId))) {
+        if (parent === myId || (parent && isDescendantOf(parent, myId))) {
           toast(L('该层级关系会形成循环', 'This hierarchy would create a cycle'), 'err'); return;
+        }
+        /* 备注写回 RouterOS 租约 comment；未匹配租约时输入框为禁用，不会写入 */
+        const commentEl = $('tnComment');
+        const commentVal = commentEl && !commentEl.disabled ? commentEl.value.trim() : null;
+        if (lease && commentVal != null && commentVal !== leaseComment) {
+          try {
+            await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ section: 'dhcpLeases', action: 'set', ids: [lease.id], values: { comment: commentVal }, device: currentDeviceId() }) });
+          } catch (e) {
+            toast(L('备注写入 RouterOS 失败：', 'Failed to update RouterOS comment: ') + ((e && e.message) || 'unknown'), 'err');
+            return;
+          }
+          lease.comment = commentVal;
+          const row = leaseRows.find((l) => l.id === lease.id);
+          if (row) row.comment = commentVal;
         }
         const item = {
           id: myId,
-          name, type: $('tnType').value, ip: $('tnIp').value.trim(), mac: ($('tnMac') && $('tnMac').value.trim()) || '',
+          name: hostName, type: $('tnType').value, ip: $('tnIp').value.trim(), mac: ($('tnMac') && $('tnMac').value.trim()) || '',
           parent, parentPort: $('tnParentPort').value.trim(),
           ports: $('tnPorts').value.split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 64),
-          iface: (node && node.iface) || '', icon: iconUrl, note: $('tnNote').value.trim(),
+          iface: node.iface || '', icon: iconUrl, note: node.note || '',
           ipRate: !!($('tnIpRate') && $('tnIpRate').checked),
           linkType: ($('tnLinkType') && $('tnLinkType').value) || linkTypeOf(node),
           category: ($('tnCategory') && $('tnCategory').value) || categoryOf(node),
           calcFrom: [...document.querySelectorAll('.calc-chk:checked')].map((x) => x.value),
           order: Math.max(0, Math.min(999, Math.round(Number($('tnOrder').value) || 0))),
-          x: (node && Number(node.x)) || 0, y: (node && Number(node.y)) || 0,
+          x: Number(node.x) || 0, y: Number(node.y) || 0,
           deleted: false,
         };
         const custom = ((data && data.custom) || []).slice();
@@ -1725,7 +1727,7 @@
         /* 「作为上级」：把目标设备挂到本设备下；目标为自动节点时生成同 id 覆盖版本 */
         if (relation === 'parent' && targetId && targetId !== item.id) {
           const target = map.get(targetId);
-          if (target && !(node && isDescendantOf(node.id, targetId))) {
+          if (target && !isDescendantOf(node.id, targetId)) {
             const override = { id: target.id, name: target.name, type: target.type, ip: target.ip || '',
               parent: item.id, parentPort: target.parentPort || '', ports: Array.isArray(target.ports) ? target.ports : [],
               iface: target.iface || '', icon: target.icon || '', note: target.note || '',
@@ -1736,41 +1738,12 @@
             if (ti >= 0) custom[ti] = { ...custom[ti], parent: item.id }; else custom.push(override);
           }
         }
-        if (await saveCustom(custom, true)) { closeModal(); selectedId = item.id; toast(L('已保存', 'Saved'), 'ok'); }
+        if (await saveCustom(custom)) { closeModal(); selectedId = item.id; toast(L('已保存', 'Saved'), 'ok'); }
       };
-      setTimeout(() => { const el = $('tnName'); if (el) el.focus(); }, 40);
+      setTimeout(() => { const el = $('tnComment'); if (el && !el.disabled) el.focus(); }, 40);
     });
   }
 
-  function deleteSelected() {
-    const node = selectedId && map.get(selectedId);
-    if (!node) { toast(L('请先点选要删除的设备', 'Select a device to delete first'), 'err'); return; }
-    const wasAuto = ((data && data.auto) || []).some((x) => x.id === node.id);
-    const body = `<div class="ui-intro danger"><div class="ui-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></div>
-      <div><b>${esc(L('删除网络设备', 'Delete network device'))}</b><div class="ui-intro-msg">${esc(L('确定删除设备', 'Delete this device?'))} <b>${esc(node.name)}</b>${wasAuto ? ' · ' + esc(L('自动发现的设备将从视图中隐藏，删除覆盖版本即可恢复。', 'Auto-discovered device will be hidden; remove its override to restore.')) : ''}</div></div></div>`;
-    const foot = `<button class="btn" data-close type="button">${esc(L('取消', 'Cancel'))}</button><button class="btn danger" id="tnDel" type="button">${esc(L('删除', 'Delete'))}</button>`;
-    openModal(L('删除网络设备', 'Delete network device'), body, foot, () => {
-      $('tnDel').onclick = async () => {
-        const list = ((data && data.custom) || []).slice();
-        /* 下级设备改为挂到被删设备的上级，避免整棵子树消失 */
-        for (const n of list) if (n.parent === node.id) n.parent = node.parent || null;
-        if (wasAuto) {
-          const tomb = { ...overrideOf(node), deleted: true, parent: node.parent || null };
-          const idx = list.findIndex((n) => n.id === node.id);
-          if (idx >= 0) list[idx] = { ...list[idx], ...tomb }; else list.push(tomb);
-        } else {
-          const idx = list.findIndex((n) => n.id === node.id);
-          if (idx >= 0) list.splice(idx, 1);
-        }
-        /* 其它设备的计算模式不再引用已删除节点 */
-        for (const n of list) if (Array.isArray(n.calcFrom)) n.calcFrom = n.calcFrom.filter((x) => x !== node.id);
-        if (await saveCustom(list)) {
-          closeModal(); selectedId = null;
-          toast(L('已删除', 'Deleted'), 'ok');
-        }
-      };
-    });
-  }
 /* 窗口宽度变化后按新画布宽度重排，避免手机/分屏时拓扑被整体压得过小 */
   window.addEventListener('resize', () => {
     if (state.section !== 'topology' || !data || !nodes.length) return;

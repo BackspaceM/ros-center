@@ -157,8 +157,12 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/auth/password" && r.Method == "POST":
 		b, _ := s.readBody(r, 1<<20)
 		user, pass := s.str(b["user"]), s.str(b["password"])
-		if !validUsername(user) || len(pass) < 6 {
-			s.err(w, 400, "用户名或密码不合法 / Invalid")
+		if !validUsername(user) {
+			s.err(w, 400, "用户名不合法 / Invalid username")
+			return
+		}
+		if !validPassword(pass) {
+			s.err(w, 400, "密码至少 8 位 / password too short (min 8)")
 			return
 		}
 		u, err := s.cfg.DB.GetUser(user)
@@ -197,6 +201,14 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		b, _ := s.readBody(r, 1<<20)
 		user, pass := s.str(b["user"]), s.str(b["password"])
 		groups := toStringSlice(b["groups"])
+		if !validUsername(user) {
+			s.err(w, 400, "用户名不合法 / Invalid username")
+			return
+		}
+		if !validPassword(pass) {
+			s.err(w, 400, "密码至少 8 位 / password too short (min 8)")
+			return
+		}
 		if len(groups) == 0 {
 			role := s.str(b["role"])
 			if role == "admin" {
@@ -245,8 +257,8 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 			s.renameAvatar(oldName, newName)
 		}
 		if pass := s.str(b["password"]); pass != "" {
-			if len(pass) < 6 {
-				s.err(w, 400, "密码至少 6 位 / password too short (min 6)")
+			if !validPassword(pass) {
+				s.err(w, 400, "密码至少 8 位 / password too short (min 8)")
 				return
 			}
 			params := authdb.DefaultPwdParams()
@@ -548,10 +560,33 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 			user = s.currentUser(r)
 		}
 		user = filepath.Base(user)
-		fp := filepath.Join(s.cfg.DataDir, "user", "avatar", user+".png")
-		if _, err := os.Stat(fp); err != nil {
+		dir := filepath.Join(s.cfg.DataDir, "user", "avatar")
+		var fp string
+		var mod time.Time
+		for _, ext := range avatarExts {
+			cand := filepath.Join(dir, user+ext)
+			st, err := os.Stat(cand)
+			if err != nil {
+				continue
+			}
+			/* 兼容备份恢复后同名的多格式文件：始终返回最新写入的一张 */
+			if fp == "" || st.ModTime().After(mod) {
+				fp, mod = cand, st.ModTime()
+			}
+		}
+		if fp == "" {
 			w.WriteHeader(404)
 			return
+		}
+		switch filepath.Ext(fp) {
+		case ".gif":
+			w.Header().Set("Content-Type", "image/gif")
+		case ".webp":
+			w.Header().Set("Content-Type", "image/webp")
+		case ".jpg", ".jpeg":
+			w.Header().Set("Content-Type", "image/jpeg")
+		default:
+			w.Header().Set("Content-Type", "image/png")
 		}
 		http.ServeFile(w, r, fp)
 
@@ -572,11 +607,25 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 			s.err(w, 400, "图片过大或格式错误 / Image too large")
 			return
 		}
+		ext := avatarExt(raw)
+		if ext == "" {
+			s.err(w, 400, "仅支持 PNG / JPG / GIF / WebP 图片 / Unsupported image type")
+			return
+		}
 		user := filepath.Base(s.currentUser(r))
 		dir := filepath.Join(s.cfg.DataDir, "user", "avatar")
 		os.MkdirAll(dir, 0700)
-		os.WriteFile(filepath.Join(dir, user+".png"), raw, 0600)
-		s.json(w, 200, map[string]any{"ok": true, "user": user, "url": "/api/user/avatar?user=" + user})
+		if err := os.WriteFile(filepath.Join(dir, user+ext), raw, 0600); err != nil {
+			s.err(w, 500, "保存头像失败 / Failed to save avatar")
+			return
+		}
+		/* 同一账户只保留最新一张；切换格式时清掉旧扩展名，避免残留 */
+		for _, e := range avatarExts {
+			if e != ext {
+				_ = os.Remove(filepath.Join(dir, user+e))
+			}
+		}
+		s.json(w, 200, map[string]any{"ok": true, "user": user, "ext": ext, "url": "/api/user/avatar?user=" + user})
 
 	default:
 		// 未实现的接口明确报错，避免前端把假成功当真实结果。
@@ -600,6 +649,23 @@ func (s *Server) usersPayload() []map[string]any {
 	return out
 }
 
+var avatarExts = []string{".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+/* 头像格式以文件头为准，忽略 data URL 声明，避免把 SVG 等可执行内容当头像存储 */
+func avatarExt(raw []byte) string {
+	switch {
+	case len(raw) >= 8 && raw[0] == 0x89 && raw[1] == 'P' && raw[2] == 'N' && raw[3] == 'G':
+		return ".png"
+	case len(raw) >= 3 && raw[0] == 0xFF && raw[1] == 0xD8 && raw[2] == 0xFF:
+		return ".jpg"
+	case len(raw) >= 6 && (string(raw[:6]) == "GIF87a" || string(raw[:6]) == "GIF89a"):
+		return ".gif"
+	case len(raw) >= 12 && string(raw[:4]) == "RIFF" && string(raw[8:12]) == "WEBP":
+		return ".webp"
+	}
+	return ""
+}
+
 func (s *Server) renameAvatar(oldName, newName string) {
 	safe := func(v string) string {
 		var b strings.Builder
@@ -610,12 +676,16 @@ func (s *Server) renameAvatar(oldName, newName string) {
 		}
 		return b.String()
 	}
-	from := filepath.Join(s.cfg.DataDir, "user", "avatar", safe(oldName)+".png")
-	to := filepath.Join(s.cfg.DataDir, "user", "avatar", safe(newName)+".png")
-	if from == to {
+	if safe(oldName) == safe(newName) {
 		return
 	}
-	if _, err := os.Stat(from); err == nil {
+	dir := filepath.Join(s.cfg.DataDir, "user", "avatar")
+	for _, ext := range avatarExts {
+		from := filepath.Join(dir, safe(oldName)+ext)
+		to := filepath.Join(dir, safe(newName)+ext)
+		if _, err := os.Stat(from); err != nil {
+			continue
+		}
 		if _, err := os.Stat(to); os.IsNotExist(err) {
 			_ = os.Rename(from, to)
 		}

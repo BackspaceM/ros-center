@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/backspacem/ros-center-go/internal/authdb"
 	"github.com/backspacem/ros-center-go/internal/metrics"
@@ -24,6 +25,7 @@ import (
 
 const sessionCookie = "ros_session"
 const sessionMaxAge = 7 * 24 * time.Hour
+const minPasswordLen = 8
 
 type Config struct {
 	DB        *authdb.DB
@@ -101,6 +103,15 @@ func NewServer(cfg Config) *Server {
 			s.sectionMap = doc.SectionMap
 		}
 	}
+	/* 会话与已撤销 API Token 定期清理，避免 SQLite 无限增长 */
+	cfg.DB.PurgeExpired()
+	go func() {
+		t := time.NewTicker(6 * time.Hour)
+		defer t.Stop()
+		for range t.C {
+			cfg.DB.PurgeExpired()
+		}
+	}()
 	// 单后台 poller：每设备一条持久连接，采集结果写入内存 + SQLite + WebSocket。
 	s.poll = newPoller(s)
 	s.mon.onWake = s.poll.wakeNow
@@ -352,14 +363,14 @@ func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
 		groups = a.Groups
 	}
 	s.json(w, 200, map[string]any{
-		"enabled":         s.authEnabled(),
-		"authenticated":   authed,
-		"setupRequired":   s.setupNeeded,
-		"user":            user,
-		"role":            role,
-		"caps":            caps,
-		"groups":          groups,
-		"devices":         devices,
+		"enabled":       s.authEnabled(),
+		"authenticated": authed,
+		"setupRequired": s.setupNeeded,
+		"user":          user,
+		"role":          role,
+		"caps":          caps,
+		"groups":        groups,
+		"devices":       devices,
 		"users": func() []map[string]any {
 			var out []map[string]any
 			if authed {
@@ -388,8 +399,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		s.err(w, 400, "用户名需为 1-32 位字母/数字/_/./-")
 		return
 	}
-	if len(pass) < 8 {
-		s.err(w, 400, "密码至少 8 位")
+	if !validPassword(pass) {
+		s.err(w, 400, "密码至少 8 位 / password must be at least 8 characters")
 		return
 	}
 	params := authdb.DefaultPwdParams()
@@ -471,6 +482,10 @@ func randomSalt() string {
 	b := make([]byte, 16)
 	rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+func validPassword(s string) bool {
+	return utf8.RuneCountInString(s) >= minPasswordLen
 }
 
 func validUsername(s string) bool {

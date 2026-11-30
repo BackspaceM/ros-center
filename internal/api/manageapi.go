@@ -517,7 +517,7 @@ func (s *Server) listTopoIcons() []map[string]any {
 		}
 		out = append(out, map[string]any{
 			"name": name, "url": "/api/topology/icon/" + name,
-			"label": iconLabel(meta.Label, strings.TrimSuffix(name, filepath.Ext(name))),
+			"label":  iconLabel(meta.Label, strings.TrimSuffix(name, filepath.Ext(name))),
 			"sha256": meta.Sha256, "size": st.Size(), "mtime": st.ModTime().UTC().Format(time.RFC3339),
 			"usedBy": ub, "managed": meta.Sha256 != "" || meta.Label != "",
 		})
@@ -859,7 +859,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		return n
 	}
 	icons := restoreDir("topology-icons", `^(index\.json|[a-zA-Z0-9_\-\p{Han} .]+\.(png|jpe?g|webp|gif|svg))$`, "icons")
-	avatars := restoreDir(filepath.Join("user", "avatar"), `^[a-zA-Z0-9_-]+\.png$`, "avatar")
+	avatars := restoreDir(filepath.Join("user", "avatar"), `^[a-zA-Z0-9_-]+\.(png|jpe?g|gif|webp)$`, "avatar")
 	s.mon.signal()
 	s.json(w, 200, map[string]any{
 		"ok": true, "written": written, "icons": icons, "avatars": avatars,

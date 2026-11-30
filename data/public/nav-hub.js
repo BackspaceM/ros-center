@@ -107,8 +107,6 @@
     const direct = DIRECT_BY_ID.get(id); if (direct) return direct.group;
     return '';
   };
-  const activeGroup = () => groupOfSection(state.section);
-
   function hubTarget(hub) {
     if (!hub) return '';
     const ids = hubSections(hub).map((s) => s.id);

@@ -356,9 +356,29 @@
     if (m < 60) return m + L(' 分钟前', 'm ago');
     return Math.floor(m / 60) + L(' 小时前', 'h ago');
   }
-  async function copyText(text) {
-    try { await navigator.clipboard.writeText(String(text || '')); toast(L('已复制', 'Copied'), 'ok'); }
-    catch (e) { toast(L('复制失败', 'Copy failed'), 'err'); }
+  /* 局域网 HTTP 下 navigator.clipboard 不可用，回退到 execCommand 复制 */
+  function legacyCopy(s) {
+    const ta = document.createElement('textarea');
+    ta.value = s;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;';
+    document.body.appendChild(ta);
+    const sel = document.getSelection();
+    const saved = sel && sel.rangeCount ? sel.getRangeAt(0) : null;
+    let ok = false;
+    try { ta.focus(); ta.select(); ta.setSelectionRange(0, s.length); ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    if (saved && sel) { sel.removeAllRanges(); sel.addRange(saved); }
+    return ok;
+  }
+  function copyText(text) {
+    const s = String(text == null ? '' : text);
+    const done = (ok) => toast(ok ? L('已复制', 'Copied') : L('复制失败', 'Copy failed'), ok ? 'ok' : 'err');
+    if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(s).then(() => done(true), () => done(legacyCopy(s)));
+      return;
+    }
+    done(legacyCopy(s));
   }
   function downloadCsv(name, header, rows) {
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
@@ -440,9 +460,26 @@
         <label class="av-up-drop" id="avDrop" for="avFile">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
           <b>${esc(L('点击选择，或拖拽图片到此处', 'Click to choose, or drop an image here'))}</b>
-          <small>${esc(L('PNG / JPG / WebP / GIF · 最大 2 MB · 建议正方形', 'PNG / JPG / WebP / GIF · up to 2 MB · square recommended'))}</small>
+          <small>${esc(L('PNG / JPG / WebP / GIF · 最大 2 MB · 可拖动与缩放裁剪', 'PNG / JPG / WebP / GIF · up to 2 MB · drag and zoom to crop'))}</small>
           <input id="avFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
         </label>
+        <div class="av-crop-wrap" id="avCropWrap" hidden>
+          <div class="av-mode" id="avMode" hidden>
+            <label><input type="radio" name="avMode" value="anim" checked><span>${esc(L('保留原图', 'Keep original'))}</span></label>
+            <label><input type="radio" name="avMode" value="still"><span>${esc(L('裁剪为静态图', 'Crop to still'))}</span></label>
+          </div>
+          <div class="av-anim" id="avAnim" hidden><img id="avAnimImg" alt=""></div>
+          <div class="av-crop" id="avCrop">
+            <img id="avCropImg" alt="" draggable="false">
+          </div>
+          <div class="av-crop-tools" id="avCropTools">
+            <button class="av-zoom-btn" type="button" data-zoom="-0.1" aria-label="${esc(L('缩小', 'Zoom out'))}">−</button>
+            <input id="avZoom" type="range" min="1" max="3" step="0.01" value="1" aria-label="${esc(L('缩放', 'Zoom'))}">
+            <button class="av-zoom-btn" type="button" data-zoom="0.1" aria-label="${esc(L('放大', 'Zoom in'))}">+</button>
+            <button class="ui-btn tiny" type="button" id="avCropReset">${esc(L('复位', 'Reset'))}</button>
+          </div>
+          <div class="av-crop-hint" id="avCropHint">${esc(L('拖动调整位置 · 滚轮或滑杆缩放', 'Drag to reposition · scroll or slider to zoom'))}</div>
+        </div>
         <div class="av-up-file" id="avFileInfo" hidden>
           <span class="av-up-file-name" id="avFileName"></span>
           <span class="av-up-file-size" id="avFileSize"></span>
@@ -455,12 +492,90 @@
         const drop = m.querySelector('#avDrop');
         const info = m.querySelector('#avFileInfo');
         const save = m.querySelector('[data-save]');
-        let pending = '';
+        const cropWrap = m.querySelector('#avCropWrap');
+        const crop = m.querySelector('#avCrop');
+        const cropImg = m.querySelector('#avCropImg');
+        const zoomEl = m.querySelector('#avZoom');
+        const avMode = m.querySelector('#avMode');
+        const avAnim = m.querySelector('#avAnim');
+        const avAnimImg = m.querySelector('#avAnimImg');
+        const cropTools = m.querySelector('#avCropTools');
+        const cropHint = m.querySelector('#avCropHint');
+        let natW = 0, natH = 0, baseScale = 1, zoom = 1, ox = 0, oy = 0, drag = null;
+        let rawData = '', animKind = '', animMode = 'still';
+        /* 动图识别：GIF 一律按原图保留；WebP 看 ANIM 块；PNG 看 APNG 的 acTL 块 */
+        const animKindOf = (type, dataUrl) => {
+          try {
+            const i = String(dataUrl).indexOf(',');
+            const bin = atob(i >= 0 ? String(dataUrl).slice(i + 1) : '');
+            if (/^image\/gif$/i.test(type)) return /^GIF8[79]a/.test(bin.slice(0, 6)) ? 'gif' : '';
+            if (/^image\/webp$/i.test(type)) return bin.slice(0, 4) === 'RIFF' && bin.slice(8, 12) === 'WEBP' && bin.indexOf('ANIM') >= 0 ? 'webp' : '';
+            if (/^image\/png$/i.test(type)) return bin.slice(1, 4) === 'PNG' && bin.indexOf('acTL') >= 0 ? 'apng' : '';
+          } catch (e) { /* ignore */ }
+          return '';
+        };
         const fmtSize = (n) => n > 1024 * 1024 ? (n / 1024 / 1024).toFixed(2) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+        const boxSize = () => crop.clientWidth || 0;
+        /* 图片按 cover 比例铺满圆形取景框，偏移量与缩放都在框内约束 */
+        const paint = () => {
+          const box = boxSize();
+          if (!box || !natW) return;
+          const s = baseScale * zoom, w = natW * s, h = natH * s;
+          const mx = Math.max(0, (w - box) / 2), my = Math.max(0, (h - box) / 2);
+          ox = Math.min(mx, Math.max(-mx, ox));
+          oy = Math.min(my, Math.max(-my, oy));
+          cropImg.style.width = w + 'px';
+          cropImg.style.height = h + 'px';
+          cropImg.style.left = ((box - w) / 2 + ox) + 'px';
+          cropImg.style.top = ((box - h) / 2 + oy) + 'px';
+        };
+        const fit = () => {
+          const box = boxSize();
+          if (!box || !natW) return;
+          baseScale = Math.max(box / natW, box / natH);
+          zoom = 1; ox = 0; oy = 0; zoomEl.value = '1';
+          paint();
+        };
+        const setMode = (mode) => {
+          animMode = mode === 'anim' && animKind ? 'anim' : 'still';
+          const keep = animMode === 'anim';
+          avAnim.hidden = !keep;
+          crop.hidden = keep;
+          cropTools.hidden = keep;
+          cropHint.textContent = keep
+            ? L('原图（含动图）会按居中方式填满圆形头像；需要调整构图时切换为“裁剪为静态图”', 'The original image (animation included) is center-filled; switch to “Crop to still” to adjust framing')
+            : L('拖动调整位置 · 滚轮或滑杆缩放', 'Drag to reposition · scroll or slider to zoom');
+          if (!keep) requestAnimationFrame(fit);
+        };
+        const setZoom = (v) => {
+          const z = Math.min(3, Math.max(1, Number(v) || 1));
+          if (Math.abs(z - zoom) < 0.001) return;
+          const k = z / zoom;
+          ox *= k; oy *= k; zoom = z; zoomEl.value = String(z);
+          paint();
+        };
+        const cropToData = () => {
+          const box = boxSize();
+          if (!box || !natW) return '';
+          const out = 320, s = baseScale * zoom, w = natW * s, h = natH * s;
+          const left = (box - w) / 2 + ox, top = (box - h) / 2 + oy;
+          const sx = Math.max(0, Math.min(natW - 1, -left / s));
+          const sy = Math.max(0, Math.min(natH - 1, -top / s));
+          const sw = Math.min(box / s, natW - sx), sh = Math.min(box / s, natH - sy);
+          const cv = document.createElement('canvas');
+          cv.width = out; cv.height = out;
+          const cx = cv.getContext('2d');
+          if (!cx) return '';
+          cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+          cx.drawImage(cropImg, sx, sy, sw, sh, 0, 0, out, out);
+          return cv.toDataURL('image/png');
+        };
         const reset = () => {
-          pending = ''; file.value = '';
+          natW = 0; natH = 0; rawData = ''; animKind = ''; animMode = 'still'; file.value = '';
           info.hidden = true; save.disabled = true;
-          drop.classList.remove('is-over', 'has-file');
+          drop.hidden = false; drop.classList.remove('is-over');
+          cropWrap.hidden = true; cropImg.removeAttribute('src');
+          avMode.hidden = true; avAnim.hidden = true; avAnimImg.removeAttribute('src');
           m.querySelector('#avPreview').innerHTML = webuiAvatarHtml(who, false);
         };
         const accept = (f) => {
@@ -469,15 +584,59 @@
           if (f.size > 2 * 1024 * 1024) { toast(L('图片不能超过 2 MB', 'Image must be under 2 MB'), 'err'); return; }
           const rd = new FileReader();
           rd.onload = () => {
-            pending = String(rd.result);
-            m.querySelector('#avPreview').innerHTML = `<span class="u-avatar has-photo"><img src="${pending}" alt=""><i></i></span>`;
-            m.querySelector('#avFileName').textContent = f.name;
-            m.querySelector('#avFileSize').textContent = fmtSize(f.size);
-            info.hidden = false; save.disabled = false;
-            drop.classList.add('has-file');
+            const src = String(rd.result || '');
+            const im = new Image();
+            im.onload = () => {
+              natW = im.naturalWidth || im.width; natH = im.naturalHeight || im.height;
+              if (!natW || !natH) { toast(L('无法读取这张图片', 'Cannot read this image'), 'err'); return; }
+              rawData = src;
+              animKind = animKindOf(f.type, src);
+              animMode = animKind ? 'anim' : 'still';
+              cropImg.src = src;
+              if (animKind) avAnimImg.src = src; else avAnimImg.removeAttribute('src');
+              avMode.hidden = !animKind;
+              avMode.querySelectorAll('input[name="avMode"]').forEach((r) => { r.checked = r.value === animMode; });
+              drop.hidden = true; cropWrap.hidden = false;
+              info.hidden = false; save.disabled = false;
+              m.querySelector('#avFileName').textContent = f.name;
+              m.querySelector('#avFileSize').textContent = fmtSize(f.size);
+              setMode(animMode);
+            };
+            im.onerror = () => toast(L('图片格式无法解析', 'Unsupported image'), 'err');
+            im.src = src;
           };
+          rd.onerror = () => toast(L('读取图片失败', 'Failed to read the image'), 'err');
           rd.readAsDataURL(f);
         };
+        crop.addEventListener('pointerdown', (e) => {
+          if (!natW) return;
+          e.preventDefault();
+          drag = { id: e.pointerId, x: e.clientX, y: e.clientY, ox, oy };
+          crop.classList.add('is-drag');
+          try { crop.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+        });
+        crop.addEventListener('pointermove', (e) => {
+          if (!drag || e.pointerId !== drag.id) return;
+          ox = drag.ox + e.clientX - drag.x;
+          oy = drag.oy + e.clientY - drag.y;
+          paint();
+        });
+        const endDrag = (e) => {
+          if (!drag || (e.pointerId != null && e.pointerId !== drag.id)) return;
+          drag = null; crop.classList.remove('is-drag');
+          try { crop.releasePointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+        };
+        crop.addEventListener('pointerup', endDrag);
+        crop.addEventListener('pointercancel', endDrag);
+        crop.addEventListener('wheel', (e) => {
+          if (!natW || cropWrap.hidden) return;
+          e.preventDefault();
+          setZoom(zoom + (e.deltaY < 0 ? 0.1 : -0.1));
+        }, { passive: false });
+        m.querySelectorAll('[data-zoom]').forEach((b) => { b.onclick = () => setZoom(zoom + Number(b.dataset.zoom)); });
+        m.querySelector('#avCropReset').onclick = fit;
+        zoomEl.oninput = () => setZoom(zoomEl.value);
+        avMode.querySelectorAll('input[name="avMode"]').forEach((r) => { r.onchange = () => { if (r.checked) setMode(r.value); }; });
         file.onchange = () => accept(file.files && file.files[0]);
         ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
         ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('is-over'); }));
@@ -485,14 +644,19 @@
         m.querySelector('#avFileClear').onclick = (e) => { e.preventDefault(); reset(); };
         m.querySelector('[data-cancel]').onclick = () => UI.closeModal();
         save.onclick = async () => {
-          if (!pending) { toast(L('请先选择图片', 'Choose an image first'), 'err'); return; }
+          if (!natW) { toast(L('请先选择图片', 'Choose an image first'), 'err'); return; }
+          const keepAnim = !!animKind && animMode === 'anim';
+          const data = keepAnim ? rawData : cropToData();
+          if (!data) { toast(L('图片数据无效，请重新选择', 'Invalid image data — choose it again'), 'err'); return; }
+          const preview = m.querySelector('#avPreview');
+          if (preview) preview.innerHTML = `<span class="u-avatar has-photo"><img src="${data}" alt=""><i></i></span>`;
           save.disabled = true;
           try {
-            await api('/api/user/avatar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: pending, user: who }) });
+            await api('/api/user/avatar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: data, user: who }) });
             UI.closeModal();
-            /* 立即把所选图片推给顶栏，避免等待 GET 回源期间仍显示旧头像；
+            /* 立即把上传结果推给顶栏，避免等待 GET 回源期间仍显示旧头像；
                带上用户名，只有当前登录账户才更新右上角 */
-            window.dispatchEvent(new CustomEvent('ros-avatar-updated', { detail: { user: who, data: pending } }));
+            window.dispatchEvent(new CustomEvent('ros-avatar-updated', { detail: { user: who, data: data } }));
             toast(L('头像已更新', 'Avatar updated'), 'ok');
             WEBUI.loadedAt = 0; loadWebuiData(true);
           } catch (e) { save.disabled = false; toast((e && e.message) || L('上传失败', 'Upload failed'), 'err'); }
@@ -1071,14 +1235,15 @@
           : { label: L('禁用设备', 'Disable device'), icon: 'i-pause', action: () => devAction(d.id, 'disable') });
       items.push({ sep: true }, { label: L('编辑连接', 'Edit connection'), icon: 'i-lock', action: () => openDeviceForm(d.id) });
     }
+    const backupItem = { label: L('备份 · .backup', 'Backup · .backup'), icon: 'i-layers', disabled: s.enabled === false, action: () => openBackupModal(d) };
     if (canBackup) {
       if (!canManage) items.push({ sep: true });
-      items.push(
-        { label: L('配置导出 · rsc', 'Export config · rsc'), icon: 'i-download', disabled: s.enabled === false, action: () => quickBackupDevice(d) },
-        { label: L('备份 · .backup', 'Backup · .backup'), icon: 'i-layers', disabled: s.enabled === false, action: () => openBackupModal(d) });
+      items.push({ label: L('配置导出 · rsc', 'Export config · rsc'), icon: 'i-download', disabled: s.enabled === false, action: () => quickBackupDevice(d) });
+      if (!canWrite()) items.push(backupItem);
     }
     if (canWrite()) {
       items.push({ label: L('配置导入 · rsc', 'Import config · rsc'), icon: 'i-upload', disabled: s.enabled === false, action: () => openImportBackupModal(d) });
+      if (canBackup) items.push(backupItem);
       items.push(
         { sep: true },
         { label: L('重启路由器', 'Reboot router'), icon: 'i-refresh', action: () => devPower(d.id, 'reboot') },
@@ -1178,7 +1343,7 @@
         ${f('host', L('地址', 'Host'), d ? d.host : '', '10.0.0.1')}
         ${f('port', L('API 端口', 'API port'), d ? d.port : 8728, '8728', 'number')}
         ${f('user', L('账号', 'User'), d ? d.user : '', 'admin')}
-        ${d ? `<label class="ui-field"><span>${esc(L('密码', 'Password'))}</span><input type="text" value="${esc(d.hasPassword ? '•'.repeat(Math.min(Math.max(Number(d.passwordLength) || 8, 1), 64)) : '')}" placeholder="${esc(d.hasPassword ? '' : L('未设置', 'Not set'))}" readonly autocomplete="off" style="color:var(--v2-muted,#7b7f8c);letter-spacing:3px;cursor:default"></label>`
+        ${d ? `<label class="ui-field"><span>${esc(L('密码', 'Password'))}<em>*</em></span><input data-f="password" type="password" autocomplete="new-password" placeholder="${esc(d.hasPassword ? '•'.repeat(Math.min(Math.max(Number(d.passwordLength) || 8, 1), 64)) : L('未设置', 'Not set'))}"><small>${esc(L('仅用于连接认证，不会修改路由器账户密码', 'Connection credential only; does not change the router account password'))}</small></label>`
           : f('password', L('密码', 'Password'), '', '', 'password')}
         <label class="ui-switch-row"><input type="checkbox" data-f="tls"${s.tls ? ' checked' : ''}><span class="sw-rail"></span><span class="sw-txt"><b>TLS / API-SSL</b><small>${esc(L('通常端口 8729', 'Usually port 8729'))}</small></span></label>
         <label class="ui-switch-row"><input type="checkbox" data-f="demo"${isDemoDev ? ' checked' : ''}><span class="sw-rail"></span><span class="sw-txt"><b>${esc(L('演示模式', 'Demo mode'))}</b><small>${esc(L('不连接真实路由器，使用模拟数据', 'Simulated data, no router connection'))}</small></span></label>
@@ -1190,10 +1355,39 @@
         m.querySelector('[data-cancel]').onclick = () => UI.closeModal();
         m.querySelector('[data-save]').onclick = async () => {
           const body = { name: val('name'), host: val('host'), port: Number(val('port')), user: val('user'), tls: val('tls'), demo: val('demo'), enabled: val('enabled') };
-          /* 编辑时密码只读展示，不提供修改；新增时才提交密码 */
-          if (!d) { const pwd = val('password'); if (pwd) body.password = pwd; }
+          const pwdEl = m.querySelector('[data-f="password"]');
+          const pwd = pwdEl ? pwdEl.value : '';
+          if (pwd) body.password = pwd;
           if (!body.name || !body.host || !body.user) { toast(L('名称、地址和账号不能为空', 'Name, host and user are required'), 'err'); return; }
           if (!(body.port >= 1 && body.port <= 65535)) { toast(L('端口不正确', 'Invalid port'), 'err'); return; }
+          if (d && !pwd) {
+            const el = m.querySelector('[data-f="password"]');
+            if (el) el.focus();
+            toast(L('请输入密码', 'Password is required'), 'err');
+            return;
+          }
+          /* 设备密码只用于连接认证：先验证再保存，避免错误密码覆盖已保存的凭据 */
+          if (pwd && !body.demo) {
+            const btn = m.querySelector('[data-save]');
+            if (btn) btn.disabled = true;
+            let probe = null;
+            try {
+              const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+              const timer = ctl ? setTimeout(() => ctl.abort(), 4000) : 0;
+              const resp = await fetch('/api/devices/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host: body.host, port: body.port, user: body.user, password: pwd, tls: body.tls }), signal: ctl ? ctl.signal : undefined });
+              if (timer) clearTimeout(timer);
+              probe = await resp.json().catch(() => null);
+            } catch (e) { probe = null; }
+            if (btn) btn.disabled = false;
+            if (probe && probe.ok === false) {
+              const msg = String(probe.error || '');
+              if (/login failed|invalid user/i.test(msg)) {
+                toast(L('密码错误，未保存修改', 'Incorrect password, changes not saved'), 'err');
+                return;
+              }
+              toast(L('设备暂时无法连接，设置已保存，将在后台重试', 'Device unreachable; settings saved and will retry in the background'), 'warn');
+            }
+          }
           try {
             const url = d ? '/api/devices/' + encodeURIComponent(d.id) + '/edit' : '/api/devices';
             const r = await api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -1700,7 +1894,8 @@
         <label class="ui-field"><span>${esc(L('用户组', 'Group'))}</span><select data-f="group">${groups || '<option value="read">read</option>'}</select></label>
         <label class="ui-field"><span>${esc(L('允许来源', 'Allowed address'))}</span><input data-f="address" value="${ex(u ? u.address : '')}" placeholder="10.0.0.0/24"></label>
         <label class="ui-field"><span>${esc(L('备注', 'Comment'))}</span><input data-f="comment" value="${ex(u ? u.comment : '')}"></label>
-        <label class="ui-field full"><span>${esc(u ? L('重置密码（留空不修改）', 'New password (blank = keep)') : L('密码', 'Password'))}</span><input data-f="password" type="password" autocomplete="new-password" placeholder="${esc(u ? L('留空保持不变', 'Leave blank to keep') : L('至少 8 位', 'At least 8 characters'))}"></label>
+        <label class="ui-field"><span>${esc(u ? L('新密码', 'New password') : L('密码', 'Password'))}</span><input data-f="password" type="password" autocomplete="new-password" placeholder="${esc(L('至少 8 位', 'At least 8 characters'))}"></label>
+        <label class="ui-field"><span>${esc(u ? L('确认新密码', 'Confirm new password') : L('确认密码', 'Confirm password'))}</span><input data-f="password2" type="password" autocomplete="new-password" placeholder="${esc(u ? L('再次输入新密码', 'Repeat the new password') : L('再次输入密码', 'Repeat the password'))}"></label>
         ${u ? `<label class="ui-switch-row"><input type="checkbox" data-f="disabled"${u.disabled === 'true' ? ' checked' : ''}><span class="sw-rail"></span><span class="sw-txt"><b>${esc(L('禁用账户', 'Disable account'))}</b><small>${esc(L('禁用后无法登录 RouterOS', 'Cannot sign in to RouterOS'))}</small></span></label>` : ''}
       </div>`,
       foot: `<button class="ui-btn" type="button" data-cancel>${esc(L('取消', 'Cancel'))}</button><button class="ui-btn primary" type="button" data-save>${esc(u ? L('保存', 'Save') : L('添加', 'Add'))}</button>`,
@@ -1708,10 +1903,11 @@
         const v = (k) => { const el = m.querySelector('[data-f="' + k + '"]'); return el ? (el.type === 'checkbox' ? el.checked : el.value.trim()) : ''; };
         m.querySelector('[data-cancel]').onclick = () => UI.closeModal();
         m.querySelector('[data-save]').onclick = async () => {
-          const name = v('name'), pwd = v('password');
+          const name = v('name'), pwd = v('password'), pwd2 = v('password2');
           if (!name) { toast(L('用户名不能为空', 'User name is required'), 'err'); return; }
           if (!u && pwd.length < 8) { toast(L('密码至少 8 位', 'Password must be at least 8 characters'), 'err'); return; }
           if (pwd && pwd.length < 8) { toast(L('密码至少 8 位', 'Password must be at least 8 characters'), 'err'); return; }
+          if (pwd !== pwd2) { toast(L('两次密码不一致', 'Passwords do not match'), 'err'); return; }
           const values = { name, group: v('group') || 'read', address: v('address'), comment: v('comment') };
           if (pwd) values.password = pwd;
           try {
@@ -1786,7 +1982,7 @@
       body: `<div class="ui-fields">
         <label class="ui-field"><span>${esc(L('当前账户', 'Account'))}</span><input value="${ex(auth.user || '')}" readonly></label>
         <label class="ui-field"><span>${esc(L('权限', 'Role'))}</span><input value="${esc(L('管理员', 'Administrator'))}" readonly></label>
-        <label class="ui-field"><span>${esc(L('新密码', 'New password'))}<em>*</em></span><input data-f="pass" type="password" autocomplete="new-password" placeholder="${esc(L('至少 6 位', 'At least 6 characters'))}"></label>
+        <label class="ui-field"><span>${esc(L('新密码', 'New password'))}<em>*</em></span><input data-f="pass" type="password" autocomplete="new-password" placeholder="${esc(L('至少 8 位', 'At least 8 characters'))}"></label>
         <label class="ui-field full"><span>${esc(L('确认密码', 'Confirm password'))}<em>*</em></span><input data-f="pass2" type="password" autocomplete="new-password"></label>
       </div>
       <div class="notice blue" style="margin-top:12px">${ic('shield')}<div>${L('启用后刷新页面需要登录。忘记密码可由其他管理员在「用户与权限」中重置；若已无可用管理员，停容器后备份并删除 /app/data/ros-center.db 再启动即可重新初始化（会清空全部账户）。', 'After enabling, a login is required. Another administrator can reset the password under Users & permissions; if none is available, stop the container, back up and delete /app/data/ros-center.db, then start again to re-run setup (all accounts are wiped).')}</div></div>`,
@@ -1798,7 +1994,7 @@
           const p1 = m.querySelector('[data-f="pass"]').value;
           const p2 = m.querySelector('[data-f="pass2"]').value;
           if (!user) { toast(L('当前账户为空', 'No signed-in account'), 'err'); return; }
-          if (p1.length < 6) { toast(L('密码至少 6 位', 'Password must be at least 6 characters'), 'err'); return; }
+          if (p1.length < 8) { toast(L('密码至少 8 位', 'Password must be at least 8 characters'), 'err'); return; }
           if (p1 !== p2) { toast(L('两次密码不一致', 'Passwords do not match'), 'err'); return; }
           try {
             await api('/api/auth/password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user, password: p1 }) });
@@ -2087,12 +2283,12 @@
       sub: L('仅作用于本机登录账户，与 RouterOS 用户无关', 'Local sign-in account only; unrelated to RouterOS users'),
       body: `<div class="ui-fields">
         <label class="ui-field full"><span>${esc(L('用户名', 'User name'))}<em>*</em></span><input data-f="user" value="${ex(u.user)}" autocomplete="off" maxlength="32"></label>
-        <label class="ui-field"><span>${esc(L('新密码', 'New password'))}</span><input data-f="pass" type="password" autocomplete="new-password" placeholder="${esc(L('留空则不修改', 'Leave blank to keep'))}"></label>
+        <label class="ui-field"><span>${esc(L('新密码', 'New password'))}</span><input data-f="pass" type="password" autocomplete="new-password" placeholder="${esc(L('至少 8 位', 'At least 8 characters'))}"></label>
         <label class="ui-field"><span>${esc(L('确认新密码', 'Confirm password'))}</span><input data-f="pass2" type="password" autocomplete="new-password" placeholder="${esc(L('再次输入新密码', 'Repeat the new password'))}"></label>
       </div>
       <div class="ui-subhead">${esc(L('用户组（决定可见页面与可执行操作）', 'Groups (gate pages and actions)'))}</div>
       ${groupSwitchRows(selected)}
-      <div class="notice blue" style="margin-top:12px">${ic('shield')}<div>${esc(isSelf ? L('修改的是当前登录账户：保存后立即按新权限刷新界面，会话自动延续。', 'This is the signed-in account: the UI refreshes to the new capabilities immediately, session continues.') : L('密码留空表示不修改；用户组变更会让该账户的其它会话立即失效。', 'A blank password keeps the current one; group changes revoke the account’s other sessions.'))}</div></div>`,
+      <div class="notice blue" style="margin-top:12px">${ic('shield')}<div>${esc(isSelf ? L('修改的是当前登录账户：保存后立即按新权限刷新界面，会话自动延续。', 'This is the signed-in account: the UI refreshes to the new capabilities immediately, session continues.') : L('用户组变更会让该账户的其它会话立即失效。', 'Group changes revoke the account’s other sessions.'))}</div></div>`,
       foot: `<button class="ui-btn" type="button" data-cancel>${esc(L('取消', 'Cancel'))}</button><button class="ui-btn primary" type="button" data-save>${esc(L('保存', 'Save'))}</button>`,
       onMount(m) {
         m.querySelector('[data-cancel]').onclick = () => UI.closeModal();
@@ -2757,8 +2953,7 @@
     const topic = logTopic(r);
     UI.openMenu(anchor, [
       { label: L('复制消息', 'Copy message'), icon: 'i-download', action: () => copyText(r.message || '') },
-      { label: L('按此话题筛选', 'Filter by topic'), icon: 'i-filter', action: () => { LG.topic = topic; LG.limit = LOG_PAGE; paintLogs(); } },
-      { label: L('复制原始行', 'Copy raw row'), icon: 'i-log', action: () => copyText(`${r.time || ''} ${r.topics || ''} ${r.message || ''}`) }
+      { label: L('按此话题筛选', 'Filter by topic'), icon: 'i-filter', action: () => { LG.topic = topic; LG.limit = LOG_PAGE; paintLogs(); } }
     ]);
   }
 

@@ -8,3 +8,7 @@ data/*.db
 data/*.db-*
 data/secret.key
 data/auth.json
+# Build artifacts / local drafts — not part of the release
+/ros-center
+/design/
+*.syso

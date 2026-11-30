@@ -138,7 +138,6 @@ func Open(cfg Config) (*DB, error) {
 
 func (d *DB) Close() error { return d.db.Close() }
 func (d *DB) Path() string { return d.path }
-func (d *DB) Raw() *sql.DB { return d.db }
 
 func resolveKey(dataDir string) ([]byte, error) {
 	if env := strings.TrimSpace(os.Getenv("ROS_CENTER_KEY")); env != "" {
@@ -452,11 +451,6 @@ func (d *DB) RenameUser(id int64, newName string) error {
 	return err
 }
 
-func (d *DB) DeleteUser(id int64) error {
-	_, err := d.db.Exec(`DELETE FROM users WHERE id=?`, id)
-	return err
-}
-
 func (d *DB) SetUserGroups(id int64, groups []string) error {
 	tx, err := d.db.Begin()
 	if err != nil {
@@ -585,16 +579,6 @@ func (d *DB) SetGroupCapabilities(name string, caps []string) error {
 	return tx.Commit()
 }
 
-func (d *DB) SetGroupScope(name, scope string, devices []string) error {
-	var gid int64
-	if err := d.db.QueryRow(`SELECT id FROM groups WHERE name=?`, name).Scan(&gid); err != nil {
-		return err
-	}
-	b, _ := json.Marshal(devices)
-	_, err := d.db.Exec(`INSERT OR REPLACE INTO group_device_scope(group_id,scope,devices) VALUES(?,?,?)`, gid, scope, string(b))
-	return err
-}
-
 func (d *DB) CreateGroup(name, desc string, caps []string, scope string, devices []string) (int64, error) {
 	now := time.Now().UnixMilli()
 	tx, err := d.db.Begin()
@@ -613,18 +597,6 @@ func (d *DB) CreateGroup(name, desc string, caps []string, scope string, devices
 		tx.Exec(`INSERT OR IGNORE INTO group_capabilities(group_id,cap_key) VALUES(?,?)`, id, c)
 	}
 	return id, tx.Commit()
-}
-
-func (d *DB) DeleteGroup(id int64) error {
-	var sys int
-	if err := d.db.QueryRow(`SELECT is_system FROM groups WHERE id=?`, id).Scan(&sys); err != nil {
-		return err
-	}
-	if sys != 0 {
-		return errors.New("内置组不可删除 / built-in group cannot be deleted")
-	}
-	_, err := d.db.Exec(`DELETE FROM groups WHERE id=?`, id)
-	return err
 }
 
 // DeleteGroupByName 按名称删除自定义组；内置组拒绝。
@@ -1020,12 +992,4 @@ func (d *DB) GetMeta(key string) string {
 		return ""
 	}
 	return v
-}
-
-func (d *DB) SetMeta(key, value string) {
-	d.db.Exec(`INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)`, key, value)
-}
-
-func (d *DB) DeleteMeta(key string) {
-	d.db.Exec(`DELETE FROM meta WHERE key=?`, key)
 }
