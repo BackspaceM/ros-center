@@ -22,10 +22,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -190,8 +190,17 @@ func probeDocker() dockerInfo {
 	}
 	info.SocketExists = true
 	info.SocketIsSock = st.Mode()&os.ModeSocket != 0
-	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
-		info.SocketGid = int(sys.Gid)
+	// 跨平台读取 socket 的 gid（syscall.Stat_t 在 Windows 交叉编译下不存在）
+	if v := reflect.ValueOf(st.Sys()); v.IsValid() && v.Kind() == reflect.Ptr && !v.IsNil() {
+		f := v.Elem().FieldByName("Gid")
+		if f.IsValid() && f.CanInterface() {
+			switch g := f.Interface().(type) {
+			case uint32:
+				info.SocketGid = int(g)
+			case int:
+				info.SocketGid = g
+			}
+		}
 	}
 	if !info.SocketIsSock {
 		info.Reason = dockerSockPath + " 存在但不是 Unix socket，请检查映射路径"
