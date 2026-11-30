@@ -26,48 +26,119 @@
   }
 
   /* ---------- 检查更新弹窗：复刻「设备与固件 · 检查更新」的扫描卡设计 ---------- */
+  const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
   async function checkUpdatesModal() {
     if (!window.UI || !UI.openModal) return;
     const cache = window.__updCache || {};
     const rt = cache.runtime || {}, cfg = cache.config || {};
-    const src = (cache.limits && cache.limits.source) || cfg.source || 'github';
+    const kind = rt.selfUpdate || (cache.limits && cache.limits.selfUpdateKind) || rt.runtime || 'source';
+    const kindDefault = kind === 'docker' ? 'dockerhub' : 'github';
+    const src = (cache.limits && cache.limits.source) || cfg.effectiveSource
+      || (cfg.source && cfg.source !== 'auto' ? cfg.source : kindDefault);
     const srcLabel = src === 'dockerhub' ? 'Docker Hub' : 'GitHub Releases';
     const curVer = rt.version || '—';
-    const kind = rt.selfUpdate || (cache.limits && cache.limits.selfUpdateKind) || rt.runtime || 'source';
+    const customEp = !!(cfg.endpoint || '');
+    const spin = `<span class="scan-spin">${ic('refresh')}</span>`;
+    const steps = [
+      ['mode', L('识别运行方式', 'Detect runtime')],
+      ['conn', L('连接更新源', 'Connect update source')],
+      ['fetch', L('获取最新发布', 'Fetch latest release')],
+      ['cmp', L('对比版本', 'Compare versions')]
+    ];
+    const labelOf = (id) => (steps.find((s) => s[0] === id) || ['', ''])[1];
+    const stepRow = (id, busy) => `<div class="ui-scan-row${busy ? ' is-busy' : ''}" data-upd-step="${id}"><span class="scan-name">${esc(labelOf(id))}</span><b>${spin}${esc(L('等待中…', 'Waiting…'))}</b></div>`;
     const modal = UI.openModal({
       title: L('检查更新', 'Check updates'), sub: L('ROS Center · 扫描控制台版本', 'ROS Center · scan console version'),
-      body: `<div class="ui-scan"><div class="ui-scan-head"><b>${esc(L('正在连接更新服务并扫描版本…', 'Connecting to update service and scanning…'))}</b><span>live</span></div>
-        <div class="ui-scan-bar"><i></i></div>
-        <div class="ui-scan-results">
-          ${scanRow(L('当前版本', 'Current version'), curVer)}
-          ${scanRow(L('检测源', 'Source'), srcLabel)}
-        </div></div>`,
+      body: `<div class="ui-scan">
+        <div class="ui-scan-head"><b id="updScanTitle">${esc(L('正在检查更新…', 'Checking for updates…'))}</b><span id="updScanPct">0 / ${steps.length}</span></div>
+        <div class="ui-scan-bar" id="updScanBar"><i></i></div>
+        <div class="ui-scan-results" id="updScanRows">${steps.map((s) => stepRow(s[0], false)).join('')}</div>
+      </div>`,
       actions: [{ label: L('关闭', 'Close') }]
     });
-    let r = null, err = '';
-    try { r = await api('/api/update/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); }
-    catch (e) { err = (e && e.message) || L('检查失败', 'Check failed'); }
-    if (!document.body.contains(modal.overlay)) return;
+    const bodyEl = modal.body || modal;
+    const rowsBox = bodyEl.querySelector('#updScanRows');
+    const titleEl = bodyEl.querySelector('#updScanTitle');
+    const pctEl = bodyEl.querySelector('#updScanPct');
+    const barEl = bodyEl.querySelector('#updScanBar');
+    let done = 0;
+    const stepDone = (id, html) => {
+      const row = rowsBox && rowsBox.querySelector('[data-upd-step="' + id + '"]');
+      if (row) {
+        row.classList.remove('is-busy');
+        row.innerHTML = `<span class="scan-name">${esc(labelOf(id))}</span>` + html;
+      }
+      done++; if (pctEl) pctEl.textContent = done + ' / ' + steps.length;
+    };
+    const stepBusy = (id, html) => {
+      const row = rowsBox && rowsBox.querySelector('[data-upd-step="' + id + '"]');
+      if (!row) return;
+      row.classList.add('is-busy');
+      row.innerHTML = `<span class="scan-name">${esc(labelOf(id))}</span>` + (html || `<b>${spin}${esc(L('检测中…', 'Checking…'))}</b>`);
+    };
+
+    stepDone('mode', `<b>${esc(kindLabel(kind) + (rt.platform ? ' · ' + rt.platform : ''))}</b>`);
+    const pending = api('/api/update/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then((r) => ({ r, err: '' }))
+      .catch((e) => ({ r: null, err: (e && e.message) || L('检查失败', 'Check failed') }));
+    await sleepMs(360);
+    stepBusy('conn', `<b>${spin}${esc(srcLabel + (customEp ? ' · ' + L('自定义端点', 'custom endpoint') : ''))}</b>`);
+    const { r, err } = await pending;
     const st = (r && r.status) || {};
     const latest = st.latest || {};
+    const latestV = latest.version || '';
     const hasUp = !!st.hasUpdate;
-    const latestV = latest.version || '—';
-    modal.body.innerHTML = `<div class="ui-statline">
-        <span><b>${esc(latestV)}</b>${esc(L('最新版本', 'Latest version'))}</span>
-        <span><b>${hasUp ? '1' : '0'}</b>${esc(L('控制台更新', 'Console update'))}</span>
-        <span><b>${esc(kindLabel(kind))}</b>${esc(L('运行方式', 'Runtime'))}</span>
-      </div>
-      <div class="ui-scan-results">
-        ${scanRow(L('当前版本', 'Current version'), curVer)}
-        ${scanRow(L('最新版本', 'Latest version'), latestV, hasUp ? L('可更新', 'Update') : L('已是最新', 'Up to date'))}
-        ${scanRow(L('检测源', 'Source'), srcLabel)}
-        ${st.checkedAt ? scanRow(L('检查时间', 'Checked'), fmtTime(st.checkedAt)) : ''}
-      </div>
-      ${err ? `<div class="ui-warning" style="margin-top:13px"><b>${esc(L('检查未完全成功', 'Check incomplete'))}</b>${esc(err)}</div>`
-        : `<div class="ui-warning" style="margin-top:13px"><b>${esc(L('说明', 'Note'))}</b>${esc(L('更新只替换程序文件，配置与数据完整保留，失败自动回滚。可在下方「更新设置」配置自动检查与检测源。', 'Updates only swap program files; config and data are kept, with rollback on failure. Configure auto-check and source below.'))}</div>`}`;
-    toast(L('版本检查完成', 'Version check complete'), 'ok');
+    const failMsg = err || st.error || '';
+    const cfgNow = (r && r.config) || cfg;
+    const effSrc = st.source || cfgNow.effectiveSource || (cfgNow.source !== 'auto' ? cfgNow.source : '') || kindDefault;
+    const srcShown = cfgNow.endpoint ? L('自定义端点', 'Custom endpoint')
+      : effSrc === 'dockerhub' ? 'Docker Hub' : 'GitHub Releases';
+    if (failMsg) {
+      stepDone('conn', `<span class="badge neutral">${esc(L('连接失败', 'Connect failed'))}</span>`);
+      stepDone('fetch', `<span class="scan-ver"><span>—</span></span>`);
+      stepDone('cmp', `<span class="badge neutral">${esc(L('未比较', 'Skipped'))}</span>`);
+    } else {
+      stepDone('conn', `<b>${esc(srcShown)}</b>`);
+      stepDone('fetch', `<span class="scan-ver">${esc(latestV || '—')}${latest.publishedAt ? '<span>·</span>' + esc(fmtTime(latest.publishedAt)) : ''}</span>`);
+      stepDone('cmp', hasUp
+        ? `<span class="badge reject">${esc(L('可更新', 'Update'))}</span>`
+        : st.comparable === false ? `<span class="badge neutral">${esc(L('无法直接比较', 'Not comparable'))}</span>`
+          : `<span class="badge allow">${esc(L('已是最新', 'Up to date'))}</span>`);
+    }
+    if (barEl) barEl.classList.add('is-done');
+    if (titleEl) titleEl.textContent = failMsg ? L('更新检查失败', 'Update check failed') : L('扫描完成', 'Scan complete');
+    await sleepMs(220);
+    if (!document.body.contains(modal.overlay)) return;
+    const fbNote = st.fallbackFrom
+      ? (st.fallbackFrom === 'dockerhub'
+        ? L('Docker Hub 不可达，已自动改用 GitHub Releases 检查；可在「更新设置 → 网络与高级选项」配置镜像源或代理后重试。', 'Docker Hub was unreachable; checked via GitHub Releases instead. Configure a mirror or proxy under "Update settings → Network & advanced" to retry Docker Hub.')
+        : L('GitHub 不可达，已自动改用 Docker Hub 检查；可在「更新设置 → 网络与高级选项」配置镜像源或代理后重试。', 'GitHub was unreachable; checked via Docker Hub instead. Configure a mirror or proxy under "Update settings → Network & advanced" to retry GitHub.'))
+      : '';
+    const note = failMsg
+      ? L('可在「更新设置 → 网络与高级选项」填写代理或镜像源后重试。', 'Set a proxy or mirror under "Update settings → Network & advanced" and retry.')
+      : fbNote || (hasUp
+        ? (st.edition === 'desktop' || kind === 'desktop'
+          ? L('桌面版：下载对应系统的最新安装包替换程序文件即可，数据目录保留。', 'Desktop edition: download the installer for your OS and replace the program files; the data folder is kept.')
+          : L('Docker 版：在宿主机拉取新镜像并重建容器即可，配置与数据保留。', 'Docker edition: pull the new image on the host and recreate the container; config and data are kept.'))
+        : st.comparable === false
+          ? L('当前构建与发布的版本号序列不同，无法直接比较，仅展示最新发布信息。', 'The current build and the release use different version sequences; only the latest release is shown.')
+          : L('当前运行的就是最新公开发布版本。', 'This is the newest public release.'));
+    if (rowsBox) {
+      const extra = [scanRow(L('当前版本', 'Current version'), curVer)];
+      if (!failMsg && latest.publishedAt) extra.push(scanRow(L('发布时间', 'Published'), fmtTime(latest.publishedAt)));
+      if (!failMsg && st.checkedAt) extra.push(scanRow(L('检查时间', 'Checked'), fmtTime(st.checkedAt)));
+      extra.push(`<div class="ui-warning" style="margin-top:6px"><b>${esc(failMsg ? L('检查失败', 'Check failed') : L('说明', 'Note'))}</b>${esc(failMsg || note)}</div>`);
+      rowsBox.insertAdjacentHTML('beforeend', extra.join(''));
+    }
+    toast(failMsg ? L('更新检查失败', 'Update check failed') : L('版本检查完成', 'Version check complete'), failMsg ? 'err' : 'ok');
     if (r) {
-      window.__updCache = { ...(window.__updCache || {}), config: r.config, status: st };
+      window.__updCache = {
+        ...(window.__updCache || {}),
+        config: r.config || (window.__updCache || {}).config,
+        status: st,
+        runtime: r.runtime || (window.__updCache || {}).runtime,
+        limits: r.limits || (window.__updCache || {}).limits
+      };
       paint(window.__updCache);
       await loadSelf();
     }
@@ -128,11 +199,19 @@
     if (applyLabel) applyLabel.textContent = kind === 'docker'
       ? L('自动更新', 'Auto-update')
       : L('发现新版本时自动应用（无需人工安装）', 'Auto-apply updates without manual install');
-    const src = (d.limits && d.limits.source) || cfg.source || s.source || 'github';
-    const srcLabel = src === 'dockerhub' ? 'Docker Hub' : 'GitHub Releases';
+    const kindDefault = kind === 'docker' ? 'dockerhub' : 'github';
+    const usedFallback = !!(s.fallbackFrom && s.source);
+    const src = usedFallback ? s.source
+      : (d.limits && d.limits.source) || cfg.effectiveSource
+      || (cfg.source && cfg.source !== 'auto' ? cfg.source : kindDefault);
+    const srcLabel = cfg.endpoint ? L('自定义端点', 'Custom endpoint')
+      : (src === 'dockerhub' ? 'Docker Hub' : 'GitHub Releases') + (usedFallback ? L('（回退）', ' (fallback)') : '');
     const latestV = (s.latest && s.latest.version) || '—';
+    const reason = s.reason || '';
     const setTxt = (id, v) => { const el = $(id); if (el) el.textContent = v; };
-    setTxt('updStatusSub', `${L('当前', 'Current')} ${rt.version || '—'} · ${L('最新', 'Latest')} ${latestV}`);
+    setTxt('updStatusSub', latestV !== '—'
+      ? `${L('当前', 'Current')} ${rt.version || '—'} · ${L('最新', 'Latest')} ${latestV}`
+      : `${L('当前', 'Current')} ${rt.version || '—'} · ${L('尚未检查', 'Not checked')}`);
 
     let st = 'idle', title = '', desc = '';
     if (!s.checkedAt) {
@@ -144,9 +223,15 @@
     } else if (s.hasUpdate) {
       st = 'new'; title = L('发现新版本', 'Update available');
       desc = L('发布于', 'Published') + ' ' + fmtTime(s.latest && s.latest.publishedAt);
+    } else if (reason === 'baseline') {
+      st = 'idle'; title = L('已记录基线', 'Baseline recorded');
+      desc = L('已记录当前镜像标签，下次检查可判断是否有新构建。', 'Image tag baseline saved; the next check detects new builds.');
+    } else if (reason === 'unparsable-version') {
+      st = 'idle'; title = L('无法比较版本', 'Not comparable');
+      desc = L('当前构建与发布的版本号格式不同，仅展示最新发布信息。', 'Version formats differ; the latest release is shown for reference.');
     } else {
       st = 'ok'; title = L('已是最新版本', 'You are up to date');
-      desc = L('当前运行的就是最新版本。', 'This is the newest available release.');
+      desc = L('当前运行的就是最新公开发布版本。', 'This is the newest public release.');
     }
     const badge = $('updStateBadge');
     if (badge) {
@@ -228,7 +313,7 @@
         <div class="kv"><span>${esc(L('运行方式', 'Runtime'))}</span><b>${esc(kindLabel(kind))}</b></div>
         <div class="kv"><span>${esc(L('一键更新', 'Auto-update'))}</span><b>${d.available ? esc(L('可用', 'Available')) : esc(L('不可用', 'Unavailable'))}</b></div>
         ${kind === 'docker' ? `<div class="kv"><span>Docker socket</span><b class="mono">${dk.socketExists ? esc(L('已映射', 'Mounted')) : esc(L('未映射', 'Missing'))}</b></div>` : ''}
-        <div class="kv"><span>${esc(L('数据目录', 'Data directory'))}</span><b class="mono">/data</b></div>
+        <div class="kv"><span>${esc(L('数据目录', 'Data directory'))}</span><b class="mono">${kind === 'docker' ? '/data' : './data'}</b></div>
         <div class="kv"><span>${esc(L('配置与数据', 'Config & data'))}</span><b>${esc(L('更新时保留', 'Kept on update'))}</b></div>`;
     }
 
@@ -333,7 +418,7 @@
     chk('updEnabled', cfg.enabled);
     chk('updAutoDownload', cfg.autoDownload);
     chk('updAutoApply', cfg.autoApply);
-    set('updSource', cfg.source || 'github');
+    set('updSource', cfg.source || 'auto');
     set('updInterval', String(cfg.intervalHours || 24));
     set('updChannel', cfg.channel || 'stable');
     set('updEndpoint', cfg.endpoint || '');
@@ -351,7 +436,13 @@
     toggleSource();
   }
   function toggleSource() {
-    const hub = !!($('updSource') && $('updSource').value === 'dockerhub');
+    let src = $('updSource') ? $('updSource').value : 'auto';
+    if (src === 'auto') {
+      const rt = (window.__updCache && window.__updCache.runtime) || {};
+      const kind = rt.runtime || rt.selfUpdate || 'desktop';
+      src = kind === 'docker' ? 'dockerhub' : 'github';
+    }
+    const hub = src === 'dockerhub';
     const row = $('updHubRow'); if (row) row.style.display = hub ? '' : 'none';
     const ch = $('updChannelRow'); if (ch) ch.style.display = hub ? 'none' : '';
   }
@@ -388,8 +479,8 @@
                 <b><label class="upd-switch"><input type="checkbox" id="updAutoDownload"><i></i></label></b></div>
               <div class="kv" id="updAutoApplyRow"><span><b id="updAutoApplyLabel" style="font-size:11px;color:var(--v2-ink-2)">${esc(L('自动更新', 'Auto-update'))}</b><small>${esc(L('发现新版本时自动应用', 'Apply new versions automatically'))}</small></span>
                 <b><label class="upd-switch"><input type="checkbox" id="updAutoApply"><i></i></label></b></div>
-              <div class="kv"><span>${esc(L('检测源', 'Source'))}<small>${esc(L('随运行方式固定', 'Fixed by runtime'))}</small></span>
-                <b><select id="updSource" class="upd-inline-sel" disabled><option value="github">GitHub Releases</option><option value="dockerhub">Docker Hub</option></select></b></div>
+              <div class="kv"><span>${esc(L('检测源', 'Source'))}<small>${esc(L('自动识别：Docker 版查 Docker Hub 镜像，桌面版查 GitHub Releases', 'Auto: Docker Hub images for Docker edition, GitHub releases for desktop'))}</small></span>
+                <b><select id="updSource" class="upd-inline-sel"><option value="auto">${esc(L('自动识别', 'Auto'))}</option><option value="github">GitHub Releases</option><option value="dockerhub">Docker Hub</option></select></b></div>
               <details class="upd-advanced">
                 <summary>${esc(L('网络与高级选项', 'Network & advanced'))}</summary>
                 <div class="form-row" id="updChannelRow"><label>${esc(L('发布通道', 'Channel'))}</label><div><select id="updChannel">
@@ -397,9 +488,9 @@
                 <div class="form-row" id="updHubRow"><label>${esc(L('镜像仓库 / 标签', 'Image / tag'))}</label><div class="upd-inline">
                   <input type="text" id="updImage" placeholder="backspacem/ros-center" style="flex:2;min-width:0">
                   <input type="text" id="updTag" placeholder="latest" style="flex:1;min-width:0"></div></div>
-                <div class="form-row"><label>${esc(L('镜像源 / API 端点', 'Mirror / endpoint'))}</label><div>
+                <div class="form-row"><label>${esc(L('镜像源 / 加速站', 'Mirror / accelerator'))}</label><div>
                   <input type="text" id="updEndpoint" placeholder="https://mirror.example.com/..." autocomplete="off">
-                  <div class="form-hint">${esc(L('留空用官方接口；被墙时可填同结构 JSON 的反代地址。', 'Blank = official API; use a mirror returning the same JSON if blocked.'))}</div></div></div>
+                  <div class="form-hint">${esc(L('可选。GitHub API 反代或 Docker Hub API 镜像的完整 URL，需返回与官方相同结构的 JSON；留空用官方接口。', 'Optional. Full URL of a GitHub API proxy or Docker Hub API mirror returning the same JSON shape; blank = official API.'))}</div></div></div>
                 <div class="upd-source-note" id="updSourceNote"></div>
                 <div class="form-row"><label>${esc(L('HTTP 代理', 'HTTP proxy'))}</label><div>
                   <input type="text" id="updProxy" placeholder="http://[user:pass@]host:port" autocomplete="off">

@@ -73,7 +73,7 @@ func startServer(onStarted func(string)) {
 	srv := api.NewServer(api.Config{
 		DB: db, Pool: pool, Metrics: store, DataDir: dataDir,
 		PublicDir: filepath.Join(dir, "public"),
-		Version:   "v2.0.0",
+		Version:   api.Version,
 	})
 	httpServer = &http.Server{
 		Addr:              "127.0.0.1:" + port,
