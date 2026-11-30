@@ -192,13 +192,7 @@
     if (page) page.dataset.kind = kind;
     const chip = $('updKindChip');
     if (chip) chip.textContent = kindLabel(kind);
-    /* 源码运行不支持应用内更新，直接隐藏该项；Docker 用短文案 */
-    const applyRow = $('updAutoApplyRow');
-    if (applyRow) applyRow.style.display = kind === 'source' ? 'none' : '';
-    const applyLabel = $('updAutoApplyLabel');
-    if (applyLabel) applyLabel.textContent = kind === 'docker'
-      ? L('自动更新', 'Auto-update')
-      : L('发现新版本时自动应用（无需人工安装）', 'Auto-apply updates without manual install');
+    /* 自动更新行的显示 / 禁用 / 文案由 paintSelf 统一控制（含 socket 探测结果） */
     const kindDefault = kind === 'docker' ? 'dockerhub' : 'github';
     const usedFallback = !!(s.fallbackFrom && s.source);
     const src = usedFallback ? s.source
@@ -263,8 +257,7 @@
 
     const cta = $('updCta');
     if (cta) {
-      cta.onclick = applySelf;   // 可用性由 paintSelf 统一控制
-      if (!can('update:apply')) cta.hidden = true;
+      cta.onclick = applySelf;   // 显示 / 禁用由 paintSelf 统一控制
     }
     const chk = $('updCheck');
     if (chk && runCheck) chk.onclick = () => runCheck(chk);
@@ -272,23 +265,44 @@
     if (cmd) cmd.textContent = (d.limits && d.limits.dockerCommand) || '';
   }
 
-  /* ---------- 更新能力：只控制焦点卡的「立即更新」按钮 + 一行自检说明 + 进度 ---------- */
+  /* ---------- 更新能力：主按钮 + 自动更新开关联动 + 自检说明 + 进度 ---------- */
   function paintSelf(d) {
     window.__updSelfCache = d;
     const dk = d.docker || {};
     const kind = d.kind || 'source';
     const r = d.result;
+    const cache = window.__updCache || {};
+    const status = cache.status || {};
+    const hasUpdate = !!status.hasUpdate;
+    const canUpdate = can('update:apply') && kind !== 'source' && !!d.available;
 
-    /* 唯一的更新入口：源码运行隐藏；桌面/Docker 可用即显示，忙时禁用 */
+    /* 主按钮：有更新且能力可用时显示；未映射 socket / 无权限时隐藏，忙时禁用 */
     const cta = $('updCta');
     if (cta) {
-      cta.hidden = !can('update:apply') || kind === 'source' || !d.available;
+      cta.hidden = !canUpdate || (!hasUpdate && !d.busy);
       cta.disabled = !d.available || !!d.busy;
       cta.textContent = kind === 'docker' ? L('拉取并重建', 'Pull & recreate') : L('立即更新', 'Update now');
       const why = !d.available
         ? ((d.reason || '').split('\n')[0] || L('当前环境不支持一键更新', 'Auto-update unavailable here'))
-        : (d.busy ? L('正在更新…', 'Updating…') : L('下载更新包并自动重启，配置与数据保留', 'Download the bundle and restart; config and data are kept'));
+        : (d.busy ? L('正在更新…', 'Updating…')
+          : kind === 'docker' ? L('经 docker.sock 拉取新镜像并重建容器，数据卷保留', 'Pull a new image via docker.sock and recreate; data volume kept')
+          : L('下载更新并替换程序文件，配置与数据保留', 'Download and replace program files; config and data kept'));
       cta.title = why;
+    }
+
+    /* 自动更新开关：Docker 未映射 socket / 无权限时禁用，源码隐藏 */
+    const autoRow = $('updAutoApplyRow');
+    const autoChk = $('updAutoApply');
+    const autoHint = $('updAutoApplyHint');
+    if (autoRow) autoRow.style.display = kind === 'source' ? 'none' : '';
+    if (autoChk) {
+      autoChk.disabled = !canUpdate;
+      autoChk.title = canUpdate ? '' : (d.reason || L('当前环境不支持自动更新', 'Auto-update unavailable here')).split('\n')[0];
+    }
+    if (autoHint) {
+      autoHint.textContent = !canUpdate && kind === 'docker'
+        ? L('未映射 docker.sock，无法自动更新', 'docker.sock not mounted — auto-update disabled')
+        : L('服务端定时检查，发现新版本自动更新（无需人工操作）', 'Server-side check; apply new versions automatically');
     }
 
     /* 自检说明：不可用时给原因，有结果时给上次结果 */
@@ -297,10 +311,10 @@
       let html = '';
       if (!d.available) {
         const reason = (d.reason || '').split('\n')[0] || L('当前环境不支持一键更新', 'Auto-update unavailable here');
-        html = `<div class="notice">${ic('alert')}<div><b>${esc(L('一键更新不可用', 'Auto-update unavailable'))}</b>：${esc(reason)}${kind === 'docker' && dk.socketExists ? `<br><span class="mono" style="font-size:10px">socket ${esc(dk.socket)} · gid=${dk.socketGid} · uid/gid ${dk.processUid}/${dk.processGid}${dk.accessible === false ? ' · ' + esc(L('无权访问', 'no access')) : ''}</span>` : ''}</div></div>`;
+        html = `<div class="notice">${ic('alert')}<div><b>${esc(L('一键更新不可用', 'Auto-update unavailable'))}</b>：${esc(reason)}${kind === 'docker' && dk.socketExists ? `<br><span class="mono" style="font-size:10px">socket ${esc(dk.socket)} · gid=${dk.socketGid} · uid/gid ${dk.processUid}/${dk.processGid}${dk.available === false && dk.socketExists ? ' · ' + esc(L('无权访问', 'no access')) : ''}</span>` : ''}</div></div>`;
       } else if (r) {
-        html = r.ok && !r.rolledBack
-          ? `<div class="notice green">${ic('check')}<div><b>${esc(L('上次更新成功', 'Last update succeeded'))}</b> · ${esc(r.version || '')} · ${esc(fmtTime(r.finishedAt || r.verifiedAt || r.at))}</div></div>`
+        html = r.ok
+          ? `<div class="notice green">${ic('check')}<div><b>${esc(L('上次更新成功', 'Last update succeeded'))}</b> · ${esc(r.mode || '')} ${esc(r.version || '')} · ${esc(fmtTime(r.finishedAt || r.verifiedAt || r.at))}${r.message ? ' · ' + esc(r.message) : ''}</div></div>`
           : `<div class="notice">${ic('alert')}<div><b>${esc(L('上次更新失败', 'Last update failed'))}</b> · ${esc(r.error || (r.rolledBack ? 'rolled back' : ''))}</div></div>`;
       }
       note.innerHTML = html;
@@ -312,8 +326,9 @@
       env.innerHTML = `
         <div class="kv"><span>${esc(L('运行方式', 'Runtime'))}</span><b>${esc(kindLabel(kind))}</b></div>
         <div class="kv"><span>${esc(L('一键更新', 'Auto-update'))}</span><b>${d.available ? esc(L('可用', 'Available')) : esc(L('不可用', 'Unavailable'))}</b></div>
-        ${kind === 'docker' ? `<div class="kv"><span>Docker socket</span><b class="mono">${dk.socketExists ? esc(L('已映射', 'Mounted')) : esc(L('未映射', 'Missing'))}</b></div>` : ''}
-        <div class="kv"><span>${esc(L('数据目录', 'Data directory'))}</span><b class="mono">${kind === 'docker' ? '/data' : './data'}</b></div>
+        ${kind === 'docker' ? `<div class="kv"><span>Docker socket</span><b class="mono">${dk.socketExists ? esc(L('已映射', 'Mounted')) : esc(L('未映射', 'Missing'))}</b></div>
+        <div class="kv"><span>${esc(L('数据卷', 'Data volume'))}</span><b>${dk.dataMounted ? esc(L('已挂载', 'Mounted')) : esc(L('未挂载', 'Missing'))}</b></div>` : ''}
+        <div class="kv"><span>${esc(L('数据目录', 'Data directory'))}</span><b class="mono">${kind === 'docker' ? '/app/data' : './data'}</b></div>
         <div class="kv"><span>${esc(L('配置与数据', 'Config & data'))}</span><b>${esc(L('更新时保留', 'Kept on update'))}</b></div>`;
     }
 
@@ -400,6 +415,13 @@
       setSelfProgress('', '', { stage: 'download', message: L('正在准备更新…', 'Preparing…'), percent: -1 });
       startProgressPolling();
       const r = await api('/api/update/self/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force }) });
+      /* 桌面前端资源增量：无需重启，直接刷新页面即可生效 */
+      if (r && r.mode === 'desktop-assets') {
+        stopProgressPolling();
+        toast(r.message || L('前端资源已更新，正在刷新…', 'Assets updated — refreshing…'), 'ok');
+        setTimeout(() => location.reload(), 500);
+        return;
+      }
       try { localStorage.setItem(MARK_KEY, JSON.stringify({ mode: r.mode, version: r.version, at: Date.now() })); } catch (e) { /* ignore */ }
       stopProgressPolling();
       await waitReconnect();
@@ -414,10 +436,9 @@
 
   function fill(cfg) {
     const set = (id, v) => { const el = $(id); if (el) el.value = v; };
-    const chk = (id, v) => { const el = $(id); if (el) el.checked = !!v; };
-    chk('updEnabled', cfg.enabled);
-    chk('updAutoDownload', cfg.autoDownload);
-    chk('updAutoApply', cfg.autoApply);
+  const chk = (id, v) => { const el = $(id); if (el) el.checked = !!v; };
+  chk('updEnabled', cfg.enabled);
+  chk('updAutoApply', cfg.autoApply);
     set('updSource', cfg.source || 'auto');
     set('updInterval', String(cfg.intervalHours || 24));
     set('updChannel', cfg.channel || 'stable');
@@ -475,9 +496,7 @@
                     <option value="12">12 ${esc(L('小时', 'h'))}</option><option value="24">24 ${esc(L('小时', 'h'))}</option>
                     <option value="168">7 ${esc(L('天', 'd'))}</option><option value="720">30 ${esc(L('天', 'd'))}</option></select>
                 </b></div>
-              <div class="kv upd-only-desktop"><span>${esc(L('自动下载安装包', 'Auto-download'))}<small>${esc(L('发现新版本时提前下载', 'Download the installer when a new version appears'))}</small></span>
-                <b><label class="upd-switch"><input type="checkbox" id="updAutoDownload"><i></i></label></b></div>
-              <div class="kv" id="updAutoApplyRow"><span><b id="updAutoApplyLabel" style="font-size:11px;color:var(--v2-ink-2)">${esc(L('自动更新', 'Auto-update'))}</b><small>${esc(L('发现新版本时自动应用', 'Apply new versions automatically'))}</small></span>
+              <div class="kv" id="updAutoApplyRow"><span><b id="updAutoApplyLabel" style="font-size:11px;color:var(--v2-ink-2)">${esc(L('发现新版本时自动更新', 'Auto-update on new version'))}</b><small id="updAutoApplyHint">${esc(L('服务端定时检查，发现新版本自动更新（无需人工操作）', 'Server-side check; apply new versions automatically'))}</small></span>
                 <b><label class="upd-switch"><input type="checkbox" id="updAutoApply"><i></i></label></b></div>
               <div class="kv"><span>${esc(L('检测源', 'Source'))}<small>${esc(L('自动识别：Docker 版查 Docker Hub 镜像，桌面版查 GitHub Releases', 'Auto: Docker Hub images for Docker edition, GitHub releases for desktop'))}</small></span>
                 <b><select id="updSource" class="upd-inline-sel"><option value="auto">${esc(L('自动识别', 'Auto'))}</option><option value="github">GitHub Releases</option><option value="dockerhub">Docker Hub</option></select></b></div>
@@ -516,7 +535,6 @@
     if (srcSel) srcSel.onchange = toggleSource;
     const collect = () => ({
       enabled: $('updEnabled').checked,
-      autoDownload: $('updAutoDownload').checked,
       autoApply: $('updAutoApply').checked,
       source: $('updSource').value,
       intervalHours: Number($('updInterval').value),

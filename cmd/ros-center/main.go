@@ -13,6 +13,10 @@ import (
 )
 
 func main() {
+	// helper 容器模式：挂载 docker.sock 后由它执行停旧建新
+	if api.HandleCLI(os.Args[1:]) {
+		return
+	}
 	dataDir := os.Getenv("DATA_DIR")
 	if dataDir == "" {
 		dataDir = "/app/data"
