@@ -2,6 +2,7 @@ name: Build and publish Docker image
 
 on:
   push:
+    tags: ["v*"]
     branches: [main]
   workflow_dispatch:
 
@@ -23,9 +24,9 @@ jobs:
             exit 1
           fi
 
-      - name: Read version from package.json
+      - name: Read version
         id: version
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -46,14 +47,20 @@ jobs:
         env:
           HUB_USER: ${{ vars.DOCKERHUB_USERNAME }}
           HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          HUB_REPO: ${{ github.event.repository.name }}
+          HUB_OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
           python3 - <<'PY' > /tmp/hub-meta.json
-          import json, sys
-          # Docker Hub overview uses the concise Chinese README only (no English overview).
+          import json, os
+          owner = os.environ["HUB_OWNER"]
+          repo = os.environ["HUB_REPO"]
+          base = f"https://raw.githubusercontent.com/{owner}/{repo}/main/"
+          # Docker Hub Markdown cannot resolve relative image paths -> make them absolute.
           raw = open("README.md", encoding="utf-8").read()
+          raw = raw.replace("](docs/", "](" + base + "docs/")
           print(json.dumps({
-            "description": "RouterOS 多设备管理中心：实时流量、拓扑、配置、备份，双语多主题",
+            "description": "Go-based RouterOS control center: live traffic, topology, config and quick setup",
             "full_description": raw
           }))
           PY

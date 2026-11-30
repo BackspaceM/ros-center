@@ -1,8 +1,10 @@
 .env
 node_modules/
 *.log
-data/
 dist/
-src-tauri/target/
-src-tauri/gen/
 .DS_Store
+# Runtime state only — never commit real credentials or databases
+data/*.db
+data/*.db-*
+data/secret.key
+data/auth.json

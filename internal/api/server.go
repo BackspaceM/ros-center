@@ -1,0 +1,526 @@
+// Package api 提供 ros-center 的 HTTP API 与静态托管。
+package api
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/backspacem/ros-center-go/internal/authdb"
+	"github.com/backspacem/ros-center-go/internal/metrics"
+	"github.com/backspacem/ros-center-go/internal/routeros"
+)
+
+const sessionCookie = "ros_session"
+const sessionMaxAge = 7 * 24 * time.Hour
+
+type Config struct {
+	DB        *authdb.DB
+	Pool      *routeros.Pool
+	Metrics   *metrics.Store
+	DataDir   string
+	PublicDir string
+	Version   string
+}
+
+type catalogSection struct {
+	Path      string `json:"path"`
+	Writable  bool   `json:"writable"`
+	AdminOnly bool   `json:"adminOnly"`
+	RunPath   string `json:"runPath"`
+	Singleton bool   `json:"singleton"`
+}
+
+type catalogDoc struct {
+	SectionMap map[string]catalogSection `json:"sectionMap"`
+}
+
+type Server struct {
+	cfg         Config
+	secret      []byte
+	setupNeeded bool
+	catalog     []byte
+	sectionMap  map[string]catalogSection
+	mon         *monitor
+	hub         *wsHub
+	poll        *poller
+	metrics     *metrics.Store
+	rtMu        sync.Mutex
+	runtimes    map[string]*devRuntime
+	topoMu      sync.Mutex
+	topoNodes   map[string][]map[string]any
+	demoMu      sync.Mutex
+	demoSeed    map[string][]map[string]any
+	demoRows    map[string]map[string][]map[string]any
+	demoSeq     map[string]int
+}
+
+func NewServer(cfg Config) *Server {
+	if cfg.PublicDir == "" {
+		cfg.PublicDir = "/app/public"
+	}
+	s := &Server{
+		cfg: cfg, secret: loadSecret(cfg.DataDir), mon: newMonitor(), hub: newWSHub(),
+		sectionMap: map[string]catalogSection{}, runtimes: map[string]*devRuntime{},
+		metrics: cfg.Metrics, topoNodes: map[string][]map[string]any{},
+		demoSeed: loadDemoSeed(cfg.PublicDir), demoRows: map[string]map[string][]map[string]any{},
+		demoSeq: map[string]int{},
+	}
+	users, _ := cfg.DB.ListUsers()
+	s.setupNeeded = len(users) == 0
+	/* catalog.json 放在程序目录（不被数据卷覆盖），依次尝试多位置兼容不同发行形态 */
+	candidates := []string{
+		filepath.Join(os.Getenv("CATALOG_DIR"), "catalog.json"),
+		"/app/catalog.json",
+		filepath.Join(filepath.Dir(cfg.PublicDir), "catalog.json"),
+		filepath.Join(cfg.DataDir, "catalog.json"),
+	}
+	for _, fp := range candidates {
+		if os.Getenv("CATALOG_DIR") == "" && strings.HasPrefix(fp, "catalog.json") {
+			continue
+		}
+		if b, err := os.ReadFile(fp); err == nil {
+			s.catalog = b
+			break
+		}
+	}
+	if s.catalog != nil {
+		var doc catalogDoc
+		if err := json.Unmarshal(s.catalog, &doc); err == nil && doc.SectionMap != nil {
+			s.sectionMap = doc.SectionMap
+		}
+	}
+	// 单后台 poller：每设备一条持久连接，采集结果写入内存 + SQLite + WebSocket。
+	s.poll = newPoller(s)
+	s.mon.onWake = s.poll.wakeNow
+	s.poll.start()
+	return s
+}
+
+func (s *Server) getRuntime(id string) *devRuntime {
+	s.rtMu.Lock()
+	defer s.rtMu.Unlock()
+	rt := s.runtimes[id]
+	if rt == nil {
+		rt = newDevRuntime()
+		s.runtimes[id] = rt
+	}
+	return rt
+}
+
+func loadSecret(dataDir string) []byte {
+	fp := filepath.Join(dataDir, "session.secret")
+	if b, err := os.ReadFile(fp); err == nil {
+		if s := strings.TrimSpace(string(b)); s != "" {
+			if decoded, err := hex.DecodeString(s); err == nil {
+				return decoded
+			}
+		}
+	}
+	b := make([]byte, 32)
+	rand.Read(b)
+	os.WriteFile(fp, []byte(hex.EncodeToString(b)+"\n"), 0600)
+	return b
+}
+
+// publicAssets 是登录前唯一可访问的静态资源白名单。
+var publicAssets = map[string]bool{
+	"/login": true, "/login.html": true,
+	"/favicon.svg": true, "/favicon.png": true, "/apple-touch-icon.png": true, "/logo.svg": true,
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	path := r.URL.Path
+
+	// 实时推送：WebSocket 升级在 "/" 上完成（与 Node 版一致）。
+	if isWebSocket(r) && (path == "/" || path == "/ws") {
+		s.handleWS(w, r)
+		return
+	}
+
+	// 无需鉴权的端点
+	switch path {
+	case "/api/health":
+		s.json(w, 200, map[string]any{"ok": true, "app": "ros-center-go", "version": s.cfg.Version, "ts": time.Now().UnixMilli()})
+		return
+	case "/api/auth":
+		s.handleAuth(w, r)
+		return
+	case "/api/setup/register":
+		s.handleRegister(w, r)
+		return
+	case "/api/login":
+		s.handleLogin(w, r)
+		return
+	case "/api/login/2fa":
+		s.handleLogin2FA(w, r)
+		return
+	}
+
+	if strings.HasPrefix(path, "/api/") {
+		if s.authEnabled() && !s.authenticated(r) {
+			s.json(w, 401, map[string]any{"error": "Unauthorized", "loginRequired": true})
+			return
+		}
+		s.handleAPI(w, r)
+		return
+	}
+
+	if publicAssets[path] {
+		s.serveStatic(w, r, path)
+		return
+	}
+	if s.authEnabled() && !s.authenticated(r) {
+		s.serveStatic(w, r, "/login.html")
+		return
+	}
+	s.serveStatic(w, r, path)
+}
+
+func (s *Server) authEnabled() bool {
+	if s.cfg.DB.GetMeta("auth_disabled") == "1" {
+		return false
+	}
+	return true
+}
+
+func (s *Server) json(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) err(w http.ResponseWriter, code int, msg string) {
+	s.json(w, code, map[string]any{"error": msg})
+}
+
+func (s *Server) readBody(r *http.Request, max int64) (map[string]any, error) {
+	if r.Body == nil {
+		return map[string]any{}, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(r.Body, max))
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if len(b) == 0 {
+		return map[string]any{}, nil
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Server) str(v any) string {
+	if v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
+// ---- 会话 token ----
+
+type sessionClaims struct {
+	User string `json:"u"`
+	Exp  int64  `json:"exp,omitempty"`
+}
+
+func (s *Server) signSessionTTL(user string, ttl time.Duration) string {
+	raw, _ := json.Marshal(sessionClaims{User: user, Exp: time.Now().Add(ttl).Unix()})
+	body := base64.RawURLEncoding.EncodeToString(raw)
+	mac := hmac.New(sha256.New, s.secret)
+	mac.Write([]byte(body))
+	return body + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Server) signSession(user string) string {
+	return s.signSessionTTL(user, sessionMaxAge)
+}
+
+func (s *Server) verifyPending(token string) (string, bool) {
+	parts := strings.SplitN(token, ".", 2)
+	if len(parts) != 2 {
+		return "", false
+	}
+	mac := hmac.New(sha256.New, s.secret)
+	mac.Write([]byte(parts[0]))
+	expect := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(parts[1]), []byte(expect)) {
+		return "", false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return "", false
+	}
+	var c sessionClaims
+	if json.Unmarshal(raw, &c) == nil && c.User != "" {
+		if c.Exp > 0 && time.Now().Unix() > c.Exp {
+			return "", false
+		}
+		return c.User, true
+	}
+	// 兼容旧格式（纯用户名 base64）
+	return string(raw), true
+}
+
+func (s *Server) setCookie(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: token, Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteLaxMode, MaxAge: int(sessionMaxAge.Seconds()),
+	})
+}
+
+func (s *Server) sessionToken(r *http.Request) string {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+// authIdentity 解析请求身份：会话 Cookie、HTTP Basic、API Bearer Token。
+func (s *Server) authIdentity(r *http.Request) (string, bool) {
+	if !s.authEnabled() {
+		return "", true
+	}
+	if token := s.sessionToken(r); token != "" {
+		if _, ok := s.verifyPending(token); ok {
+			if sess, err := s.cfg.DB.GetSession(token); err == nil && sess != nil {
+				return sess.Username, true
+			}
+		}
+	}
+	if user, pass, ok := r.BasicAuth(); ok {
+		if ok2, err := s.cfg.DB.CheckPassword(user, pass); err == nil && ok2 {
+			return user, true
+		}
+	}
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+		if t, err := s.cfg.DB.GetApiToken(tok); err == nil && t != nil {
+			return t.Username, true
+		}
+	}
+	return "", false
+}
+
+func (s *Server) authenticated(r *http.Request) bool {
+	_, ok := s.authIdentity(r)
+	return ok
+}
+
+func (s *Server) currentUser(r *http.Request) string {
+	user, _ := s.authIdentity(r)
+	if user == "" && !s.authEnabled() {
+		return "admin"
+	}
+	return user
+}
+
+func (s *Server) access(r *http.Request) authdb.Access {
+	return s.cfg.DB.EffectiveAccess(s.currentUser(r))
+}
+
+// ---- 认证端点 ----
+
+func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
+	users, _ := s.cfg.DB.ListUsers()
+	authed := !s.authEnabled() || s.authenticated(r)
+	user := s.currentUser(r)
+	role := "admin"
+	var caps []string
+	var devices []string = nil
+	var groups []string
+	if authed && user != "" {
+		a := s.cfg.DB.EffectiveAccess(user)
+		role = a.Role
+		caps = a.Caps
+		devices = a.Devices
+		groups = a.Groups
+	}
+	s.json(w, 200, map[string]any{
+		"enabled":         s.authEnabled(),
+		"authenticated":   authed,
+		"setupRequired":   s.setupNeeded,
+		"user":            user,
+		"role":            role,
+		"caps":            caps,
+		"groups":          groups,
+		"devices":         devices,
+		"users": func() []map[string]any {
+			var out []map[string]any
+			if authed {
+				for _, u := range users {
+					a := s.cfg.DB.EffectiveAccess(u.Username)
+					out = append(out, map[string]any{"user": u.Username, "role": a.Role, "groups": a.Groups, "createdAt": u.CreatedAt})
+				}
+			}
+			return out
+		}(),
+	})
+}
+
+func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	if !s.setupNeeded {
+		s.err(w, 409, "注册已完成 / Setup already completed")
+		return
+	}
+	b, err := s.readBody(r, 1<<20)
+	if err != nil {
+		s.err(w, 400, err.Error())
+		return
+	}
+	user, pass := s.str(b["user"]), s.str(b["password"])
+	if !validUsername(user) {
+		s.err(w, 400, "用户名需为 1-32 位字母/数字/_/./-")
+		return
+	}
+	if len(pass) < 8 {
+		s.err(w, 400, "密码至少 8 位")
+		return
+	}
+	params := authdb.DefaultPwdParams()
+	salt := randomSalt()
+	hash := authdb.HashPasswordWithSalt(pass, salt, params)
+	if _, err := s.cfg.DB.CreateUser(user, hash, salt, params, []string{"admin"}, ""); err != nil {
+		s.err(w, 400, err.Error())
+		return
+	}
+	s.cfg.DB.RecordEvent("setup.register", user, r.RemoteAddr, nil)
+	s.setupNeeded = false
+	token := s.signSession(user)
+	s.cfg.DB.CreateSession(user, token, sessionMaxAge, r.RemoteAddr, r.UserAgent())
+	s.setCookie(w, token)
+	s.json(w, 200, map[string]any{"ok": true, "user": user})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.authEnabled() {
+		s.json(w, 200, map[string]any{"ok": true, "enabled": false})
+		return
+	}
+	b, err := s.readBody(r, 1<<20)
+	if err != nil {
+		s.err(w, 400, err.Error())
+		return
+	}
+	user, pass := s.str(b["user"]), s.str(b["password"])
+	if s.cfg.DB.IsLocked(user) {
+		s.err(w, 429, "登录失败次数过多，请稍后再试 / Too many attempts")
+		return
+	}
+	ok, err := s.cfg.DB.CheckPassword(user, pass)
+	if err != nil || !ok {
+		s.cfg.DB.RecordFailure(user)
+		s.cfg.DB.RecordEvent("login.fail", user, r.RemoteAddr, nil)
+		s.err(w, 401, "用户名或密码不正确 / Invalid username or password")
+		return
+	}
+	s.cfg.DB.ResetFailures(user)
+	if u, _ := s.cfg.DB.GetUser(user); u != nil && u.TotpEnabled {
+		pending := s.signSessionTTL("2fa:"+user, 10*time.Minute)
+		s.json(w, 200, map[string]any{"ok": false, "need2fa": true, "pending": pending})
+		return
+	}
+	token := s.signSession(user)
+	s.cfg.DB.CreateSession(user, token, sessionMaxAge, r.RemoteAddr, r.UserAgent())
+	s.cfg.DB.RecordEvent("login.ok", user, r.RemoteAddr, nil)
+	s.setCookie(w, token)
+	s.json(w, 200, map[string]any{"ok": true, "user": user})
+}
+
+func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
+	b, err := s.readBody(r, 1<<20)
+	if err != nil {
+		s.err(w, 400, err.Error())
+		return
+	}
+	user, ok := s.verifyPending(s.str(b["pending"]))
+	if !ok || !strings.HasPrefix(user, "2fa:") {
+		s.err(w, 401, "验证已过期，请重新登录 / Session expired")
+		return
+	}
+	user = strings.TrimPrefix(user, "2fa:")
+	secret := s.cfg.DB.GetTotpSecret(user)
+	if secret == "" || !verifyTOTP(secret, s.str(b["code"])) {
+		s.cfg.DB.RecordEvent("login.2fa.fail", user, r.RemoteAddr, nil)
+		s.err(w, 401, "验证码不正确 / Invalid code")
+		return
+	}
+	token := s.signSession(user)
+	s.cfg.DB.CreateSession(user, token, sessionMaxAge, r.RemoteAddr, r.UserAgent())
+	s.cfg.DB.RecordEvent("login.2fa.ok", user, r.RemoteAddr, nil)
+	s.setCookie(w, token)
+	s.json(w, 200, map[string]any{"ok": true, "user": user})
+}
+
+func randomSalt() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func validUsername(s string) bool {
+	if len(s) < 1 || len(s) > 32 {
+		return false
+	}
+	for _, c := range s {
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request, p string) {
+	/* 前端资源名没有 hash，重建镜像后必须让浏览器重新校验，否则会一直用旧 JS/CSS。 */
+	w.Header().Set("Cache-Control", "no-cache")
+	if p == "/" {
+		p = "/index.html"
+	}
+	clean := filepath.Clean(strings.TrimPrefix(p, "/"))
+	if strings.HasPrefix(clean, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	fp := filepath.Join(s.cfg.PublicDir, clean)
+	if info, err := os.Stat(fp); err != nil || info.IsDir() {
+		// SPA 路由（无扩展名）回落到 index.html；缺失的静态资源返回 404。
+		if filepath.Ext(clean) != "" {
+			http.NotFound(w, r)
+			return
+		}
+		fp = filepath.Join(s.cfg.PublicDir, "index.html")
+	}
+	/* 入口 HTML（index/login）是鉴权开关页：同一路径可能先后返回不同文件，
+	   若走 Last-Modified 协商会把登录页缓存在 "/" 上，登录成功后被 304 复用。 */
+	if strings.HasSuffix(clean, ".html") {
+		data, err := os.ReadFile(fp)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(data)
+		return
+	}
+	http.ServeFile(w, r, fp)
+}
+
+// TOTP 实现在 totp.go
+func verifyTOTP(secret, code string) bool { return verifyTOTPInner(secret, code) }

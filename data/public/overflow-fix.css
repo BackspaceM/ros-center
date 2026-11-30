@@ -1,0 +1,55 @@
+/* ============================================================
+   overflow-fix.css — 长文本完整显示
+   目标：超出显示范围的内容不被硬截断，而是换行 / 可滚动查看全文。
+   加载顺序：必须在所有主题 CSS 之后（index.html 最后一个 <link>）。
+   ============================================================ */
+
+/* 1. 右上角铃铛通知：错误详情（含 host:port）完整折行显示，
+      不再因固定宽度被裁成 "872" 这类半截内容。 */
+.ui-notif-item { align-items: flex-start; }
+.ui-notif-item > div { min-width: 0; flex: 1 1 auto; }
+.ui-notif-item b,
+.ui-notif-item small {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.ui-notif-item small {
+  max-height: 5.8em;          /* 约 4 行，超出则纵向滚动，鼠标可查看完整错误 */
+  overflow-y: auto !important;
+  scrollbar-width: thin;
+}
+
+/* 2. 通知菜单本体：允许横向不溢出，纵向可滚动 */
+.ui-menu-wide { max-width: min(420px, calc(100vw - 20px)); }
+
+/* 3. 表格与详情里的等宽文本（IP:端口、命令、路径、ID）允许换行，
+      避免 "10.0.0.222:8728" 被截成半截。 */
+.mono,
+code,
+.addr,
+.pg-verline,
+.pg-webui-vals .kv b,
+.bk-dl-item .mono,
+.av-up-file-name {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* 4. 设备表格第一列的 host:port：换行显示完整，不省略 */
+.ui-v2 .content.dash.pg-devices .if-name small,
+.ui-v2 .content.dash.pg-devices .if-name small.mono {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  overflow-wrap: anywhere;
+}
+
+/* 5. 表格容器统一支持横向滚动（窄屏下完整查看所有列） */
+.table-scroll { overflow-x: auto; scrollbar-width: thin; }
+
+/* 6. 不再对所有 title 元素强制 cursor:help。
+      侧栏菜单项本身带 title，全局规则会让鼠标在整个左侧菜单上显示“问号”指针。 */

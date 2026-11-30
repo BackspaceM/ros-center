@@ -1,0 +1,96 @@
+package main
+
+import (
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/backspacem/ros-center-go/internal/api"
+	"github.com/backspacem/ros-center-go/internal/authdb"
+	"github.com/backspacem/ros-center-go/internal/metrics"
+	"github.com/backspacem/ros-center-go/internal/routeros"
+)
+
+func main() {
+	dataDir := os.Getenv("DATA_DIR")
+	if dataDir == "" {
+		dataDir = "/app/data"
+	}
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "10086"
+	}
+
+	db, err := authdb.Open(authdb.Config{DataDir: dataDir})
+	if err != nil {
+		log.Fatalf("[authdb] open failed: %v", err)
+	}
+	defer db.Close()
+
+	// 旧 auth.json 迁移（仅在 DB 空且文件存在时）
+	authFile := dataDir + "/auth.json"
+	if len(listUsers(db)) == 0 {
+		if _, err := os.Stat(authFile); err == nil {
+			if n, err := db.MigrateFromAuthJSON(authFile); err == nil && n > 0 {
+				log.Printf("[authdb] migrated %d user(s) from auth.json", n)
+				if _, err := os.Stat(authFile + ".migrated"); os.IsNotExist(err) {
+					os.Rename(authFile, authFile+".migrated")
+				}
+			}
+		}
+	}
+
+	pool := routeros.NewPool()
+	defer pool.CloseAll()
+
+	var store *metrics.Store
+	if st, err := metrics.Open(dataDir); err == nil {
+		store = st
+		defer store.Close()
+		// 一次性导入旧 usage.json 的小时累计与接口选择，升级后用量页不归零。
+		if legacy := metrics.LegacyUsageHours(dataDir); legacy != nil {
+			for dev, hours := range legacy {
+				if n := store.ImportUsage(dev, hours); n > 0 {
+					log.Printf("[metrics] imported %d hour bucket(s) for device %s", n, dev)
+				}
+			}
+		}
+		if n := store.ImportLegacyUsageSelections(dataDir); n > 0 {
+			log.Printf("[metrics] migrated interface selection for %d device(s)", n)
+		}
+		// 旧文件已完成导入，改名归档，之后用量只写 metrics.db。
+		usageFile := dataDir + "/usage.json"
+		if _, err := os.Stat(usageFile); err == nil {
+			if os.Rename(usageFile, usageFile+".migrated") == nil {
+				log.Printf("[metrics] legacy usage.json archived as usage.json.migrated")
+			}
+		}
+	} else {
+		log.Printf("[metrics] history disabled: %v", err)
+	}
+
+	srv := api.NewServer(api.Config{
+		DB:        db,
+		Pool:      pool,
+		Metrics:   store,
+		DataDir:   dataDir,
+		PublicDir: os.Getenv("PUBLIC_DIR"),
+		Version:   "go-v3.19",
+	})
+
+	httpServer := &http.Server{
+		Addr:              "0.0.0.0:" + port,
+		Handler:           srv,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	log.Printf("[ros-center-go] listening on %s (data=%s)", httpServer.Addr, dataDir)
+	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatalf("[server] %v", err)
+	}
+}
+
+func listUsers(db *authdb.DB) []authdb.User {
+	users, _ := db.ListUsers()
+	return users
+}
