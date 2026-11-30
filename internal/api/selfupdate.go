@@ -709,7 +709,7 @@ func (s *Server) applyDockerInplaceUpdate(cfg map[string]any, version string) (m
 	// 校验新二进制可执行（ELF 头），避免误替换损坏文件
 	if f, e := os.Open(newBin); e == nil {
 		head := make([]byte, 4)
-		_, _, _ = f.ReadAt(head, 0)
+		_, _ = f.ReadAt(head, 0)
 		f.Close()
 		if head[0] != 0x7f || head[1] != 'E' || head[2] != 'L' || head[3] != 'F' {
 			return nil, errors.New("更新包二进制格式不正确（非 ELF）")
