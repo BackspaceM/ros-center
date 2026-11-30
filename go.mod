@@ -3,6 +3,7 @@ module github.com/backspacem/ros-center-go
 go 1.24
 
 require (
+	github.com/getlantern/systray v1.2.2
 	golang.org/x/crypto v0.36.0
 	modernc.org/sqlite v1.38.0
 )
