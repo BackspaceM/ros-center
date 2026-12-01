@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/backspacem/ros-center-go/internal/metrics"
 )
 
 // ---- /api/settings ----
@@ -112,35 +114,51 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 
 // ---- /api/data-policy ----
 
+// dataPolicyDoc 保存全局唯一的「天/周/月/年」自然周期档位，对所有设备生效。
+// 采集数据统一存于 SQLite metrics.db，不存在按文件分片，故无 chunkMB/maxFiles。
 type dataPolicyDoc struct {
-	ChunkMB  int                       `json:"chunkMB"`
-	MaxFiles int                       `json:"maxFiles"`
-	KeepDays int                       `json:"keepDays"`
-	Devices  map[string]map[string]int `json:"devices,omitempty"`
+	Policy string `json:"policy"`
 }
 
 func (s *Server) policyFile() string { return filepath.Join(s.cfg.DataDir, "data-policy.json") }
 
+// loadPolicy 兼容旧版 keepDays（整数）配置，自动换算为档位。
+// 旧版 devices 设备级策略已废弃，加载时直接忽略。
 func (s *Server) loadPolicy() dataPolicyDoc {
-	p := dataPolicyDoc{ChunkMB: 5, MaxFiles: 30, KeepDays: 30, Devices: map[string]map[string]int{}}
+	p := dataPolicyDoc{Policy: "month"}
 	b, err := os.ReadFile(s.policyFile())
 	if err != nil {
 		return p
 	}
-	_ = json.Unmarshal(b, &p)
-	if p.ChunkMB <= 0 {
-		p.ChunkMB = 5
+	var raw struct {
+		Policy   string `json:"policy"`
+		KeepDays int    `json:"keepDays"`
 	}
-	if p.MaxFiles <= 0 {
-		p.MaxFiles = 30
+	if json.Unmarshal(b, &raw) != nil {
+		return p
 	}
-	if p.KeepDays <= 0 {
-		p.KeepDays = 30
-	}
-	if p.Devices == nil {
-		p.Devices = map[string]map[string]int{}
+	if raw.Policy != "" {
+		p.Policy = metrics.NormalizePolicy(raw.Policy)
+	} else if raw.KeepDays > 0 {
+		p.Policy = metrics.PolicyFromDays(raw.KeepDays)
 	}
 	return p
+}
+
+// applyRetentionPolicy 把全局唯一档位下发到采样库，对所有设备生效。
+func (s *Server) applyRetentionPolicy() {
+	if s.metrics == nil {
+		return
+	}
+	s.metrics.SetPolicy(s.loadPolicy().Policy)
+}
+
+func policyCoveredDays(policy string) int {
+	if metrics.NormalizePolicy(policy) == "forever" {
+		return 0 // 0 表示不限天数
+	}
+	cut := metrics.PolicyCutoff(policy, time.Now())
+	return int(time.Since(cut).Hours()/24) + 1
 }
 
 func (s *Server) handleDataPolicy(w http.ResponseWriter, r *http.Request) {
@@ -148,28 +166,7 @@ func (s *Server) handleDataPolicy(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" {
 		stats := []any{}
 		for _, d := range s.loadDevices().list() {
-			files, bytes := 0, int64(0)
-			dir := filepath.Join(s.cfg.DataDir, "trend", d.ID)
-			if entries, err := os.ReadDir(dir); err == nil {
-				for _, e := range entries {
-					if strings.HasSuffix(e.Name(), ".json") {
-						files++
-						if info, err := e.Info(); err == nil {
-							bytes += info.Size()
-						}
-					}
-				}
-			}
-			effective := map[string]int{"chunkMB": p.ChunkMB, "maxFiles": p.MaxFiles, "keepDays": p.KeepDays}
-			if custom, ok := p.Devices[d.ID]; ok {
-				for k, v := range custom {
-					effective[k] = v
-				}
-			}
-			stat := map[string]any{
-				"id": d.ID, "name": d.Name, "files": files, "bytes": bytes,
-				"custom": p.Devices[d.ID] != nil, "policy": effective,
-			}
+			stat := map[string]any{"id": d.ID, "name": d.Name}
 			if s.metrics != nil {
 				rows, bytes := s.metrics.Stats(d.ID)
 				stat["metricsRows"] = rows
@@ -178,14 +175,8 @@ func (s *Server) handleDataPolicy(w http.ResponseWriter, r *http.Request) {
 			stats = append(stats, stat)
 		}
 		s.json(w, 200, map[string]any{
-			"chunkMB": p.ChunkMB, "maxFiles": p.MaxFiles, "keepDays": p.KeepDays,
-			"devices": p.Devices,
-			"advice": map[string]any{
-				"chunkMB": 5, "maxFiles": 30, "keepDays": 30,
-				"note": "按天分片：一天约 1–2 MB，建议单份 5 MB、最多 30 份，可覆盖约 1 个月。",
-			},
-			"limits": map[string]any{"chunkMB": map[string]int{"min": 1, "max": 100}, "maxFiles": map[string]int{"min": 1, "max": 365}, "keepDays": map[string]int{"min": 1, "max": 3650}},
-			"stats":  stats, "go": true,
+			"policy": p.Policy, "keepDays": policyCoveredDays(p.Policy),
+			"stats": stats, "go": true,
 		})
 		return
 	}
@@ -194,60 +185,44 @@ func (s *Server) handleDataPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, _ := s.readBody(r, 1<<20)
-	deviceID := strings.TrimSpace(s.str(b["deviceId"]))
-	if deviceID != "" && !regexp.MustCompile(`^[a-zA-Z0-9_-]+$`).MatchString(deviceID) {
-		s.err(w, 400, "设备 ID 不合法")
+	// 按设备删除全部采集数据：body.action=clear-data + deviceId。
+	if s.str(b["action"]) == "clear-data" {
+		deviceID := strings.TrimSpace(s.str(b["deviceId"]))
+		if deviceID == "" || !regexp.MustCompile(`^[a-zA-Z0-9_-]+$`).MatchString(deviceID) {
+			s.err(w, 400, "设备 ID 不合法")
+			return
+		}
+		if s.metrics == nil {
+			s.err(w, 400, "采样库未初始化")
+			return
+		}
+		n, err := s.metrics.DeleteDeviceData(deviceID)
+		if err != nil {
+			s.err(w, 400, "删除失败: "+err.Error())
+			return
+		}
+		s.json(w, 200, map[string]any{"ok": true, "deleted": n, "go": true})
 		return
 	}
-	clamp := func(v any, lo, hi int) int {
-		n := int(toInt(v))
-		if n < lo {
-			n = lo
-		}
-		if n > hi {
-			n = hi
-		}
-		return n
+	// 全局档位：policy=day/week/month/year；keepDays 为旧版兼容。
+	policy := ""
+	if v, ok := b["policy"]; ok && strings.TrimSpace(s.str(v)) != "" {
+		policy = metrics.NormalizePolicy(s.str(v))
+	} else if v, ok := b["keepDays"]; ok {
+		policy = metrics.PolicyFromDays(int(toInt(v)))
 	}
-	if deviceID != "" {
-		if toBool(b["inherit"]) {
-			delete(p.Devices, deviceID)
-		} else {
-			cur := map[string]int{"chunkMB": p.ChunkMB, "maxFiles": p.MaxFiles, "keepDays": p.KeepDays}
-			for k, v := range p.Devices[deviceID] {
-				cur[k] = v
-			}
-			if v, ok := b["chunkMB"]; ok {
-				cur["chunkMB"] = clamp(v, 1, 100)
-			}
-			if v, ok := b["maxFiles"]; ok {
-				cur["maxFiles"] = clamp(v, 1, 365)
-			}
-			if v, ok := b["keepDays"]; ok {
-				cur["keepDays"] = clamp(v, 1, 3650)
-			}
-			p.Devices[deviceID] = cur
-		}
-	} else {
-		if v, ok := b["chunkMB"]; ok {
-			p.ChunkMB = clamp(v, 1, 100)
-		}
-		if v, ok := b["maxFiles"]; ok {
-			p.MaxFiles = clamp(v, 1, 365)
-		}
-		if v, ok := b["keepDays"]; ok {
-			p.KeepDays = clamp(v, 1, 3650)
-		}
+	if policy != "" {
+		p.Policy = policy
 	}
 	out, _ := json.MarshalIndent(p, "", "  ")
 	if err := os.WriteFile(s.policyFile(), out, 0600); err != nil {
 		s.err(w, 400, "策略已应用，但写入失败: "+err.Error())
 		return
 	}
-	if s.metrics != nil && deviceID == "" {
-		s.metrics.SetRetentionDays(p.KeepDays)
-	}
-	s.json(w, 200, map[string]any{"ok": true, "chunkMB": p.ChunkMB, "maxFiles": p.MaxFiles, "keepDays": p.KeepDays})
+	s.applyRetentionPolicy()
+	s.json(w, 200, map[string]any{
+		"ok": true, "policy": p.Policy, "keepDays": policyCoveredDays(p.Policy),
+	})
 }
 
 // ---- /api/topology ----

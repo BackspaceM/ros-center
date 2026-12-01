@@ -72,10 +72,14 @@
     return n.type === 'client' ? 'client' : n.type === 'ap' ? 'ap' : 'node';
   }
   const categoryLabel = (c) => L(CAT_ZH[c] || CAT_ZH.node, CAT_EN[c] || CAT_EN.node);
-  /* 拓扑链路质量：独立配置最多 3 个目标（host + RouterOS comment 备注）。
-     阈值与仪表盘共用同一 localStorage 键；目标存拓扑专用键，写 Netwatch 时与仪表盘目标合并去重。 */
+  /* 拓扑链路质量：全站唯一配置入口。仪表盘探测目标（1 个）单独存仪表盘键，拓扑检测目标（2 个）存拓扑键；
+     两类目标合并后全量写入 RouterOS /tool/netwatch（按地址去重）。阈值存共用键。 */
   const TOPO_Q_KEY = () => 'rosCenter.topologyQuality.' + currentDeviceId();
   const QUALITY_TH_KEY = () => 'rosCenter.qualityThresholds.' + currentDeviceId();
+  /* 仪表盘探测目标：与 views.js 的 QUALITY_KEY 同键，仪表盘系统状态卡据此取数 */
+  const DASH_Q_KEY = () => 'rosCenter.qualityTargets.' + currentDeviceId();
+  /* 旧路由页入口的目标：仅用于一次性迁移到拓扑键，之后只读不再写 */
+  const LEGACY_NH_KEY = () => 'rosCenter.routeNextHop.' + currentDeviceId();
   const QUALITY_HOST_RE = /^[a-zA-Z0-9_.:-]+$/;
   const QUALITY_IV_OPTS = [
     { value: '10s', label: L('10 秒', '10 s') },
@@ -83,8 +87,43 @@
     { value: '1m', label: L('60 秒', '60 s') },
     { value: '5m', label: L('5 分钟', '5 min') },
   ];
+  /* 一次性迁移：拓扑键还没有目标时，把旧路由页入口保存的目标迁移过来写回拓扑键。
+     仪表盘探测目标保持独立（读仪表盘旧键），不并入拓扑目标；旧路由页键之后只读不再写。 */
+  function legacyNhTargets() {
+    let p = null;
+    try { p = JSON.parse(localStorage.getItem(LEGACY_NH_KEY())); } catch (e) {}
+    const list = Array.isArray(p) ? p : (p && Array.isArray(p.targets) ? p.targets : []);
+    const out = [], seen = new Set();
+    list.forEach((t) => {
+      const host = String((t && t.host) || '').trim();
+      if (!host || seen.has(host)) return;
+      seen.add(host);
+      out.push({ host, label: String((t && t.label) || '').trim() });
+    });
+    return out.slice(0, 2);
+  }
+  function migrateLegacyQuality() {
+    let p = null;
+    try { p = JSON.parse(localStorage.getItem(TOPO_Q_KEY())); } catch (e) {}
+    const saved = (Array.isArray(p) ? p : (p && p.targets) || [])
+      .map((t) => String((t && t.host) || '').trim()).filter(Boolean);
+    if (saved.length) return; // 已有拓扑配置，不覆盖
+    const legacy = legacyNhTargets();
+    if (!legacy.length) return;
+    let iv = '1m';
+    [p, (() => { try { return JSON.parse(localStorage.getItem(LEGACY_NH_KEY())); } catch (e) { return null; } })()]
+      .forEach((o) => { if (o && !Array.isArray(o) && o.interval) iv = o.interval; });
+    try { localStorage.setItem(TOPO_Q_KEY(), JSON.stringify({ interval: iv, targets: legacy })); } catch (e) {}
+  }
+  function dashQualityHost() {
+    let p = null;
+    try { p = JSON.parse(localStorage.getItem(DASH_Q_KEY())); } catch (e) {}
+    const list = Array.isArray(p) ? p : (p && Array.isArray(p.targets) ? p.targets : []);
+    return String((list[0] && list[0].host) || '').trim();
+  }
   function topoQualityPrefs() {
-    let warn = 180, critical = 260, interval = '1m', targets = [];
+    migrateLegacyQuality();
+    let warn = 180, critical = 260, interval = '1m', targets = [], dash = '';
     try {
       const th = JSON.parse(localStorage.getItem(QUALITY_TH_KEY()));
       if (th) {
@@ -98,32 +137,28 @@
         if (p.interval) interval = p.interval;
         targets = (Array.isArray(p) ? p : (p.targets || []))
           .map((t) => ({ host: String((t && t.host) || '').trim(), label: String((t && t.label) || '').trim() }))
-          .filter((t) => t.host).slice(0, 3);
+          .filter((t) => t.host).slice(0, 2);
       }
     } catch (e) {}
-    return { warn, critical, interval, targets };
+    dash = dashQualityHost();
+    return { warn, critical, interval, targets, dash };
   }
-  function dashboardQualityTargets() {
-    try {
-      const p = typeof qualityPrefs === 'function' ? qualityPrefs() : null;
-      return (p && Array.isArray(p.targets) ? p.targets : [])
-        .map((t) => ({ host: String((t && t.host) || '').trim(), label: String((t && t.label) || '').trim() }))
-        .filter((t) => t.host);
-    } catch (e) { return []; }
-  }
-  /* 与仪表盘相同 IP 只保留一条（拓扑在前，备注以拓扑为准），避免 RouterOS 里出现重复 Netwatch */
-  function mergedQualityTargets(topoTargets) {
+  /* 三类目标合并写入 Netwatch：仪表盘目标无备注、拓扑目标带备注；按 host 去重，仪表盘优先 */
+  function allQualityTargets(prefs) {
     const out = [], seen = new Set();
-    [...(topoTargets || []), ...dashboardQualityTargets()].forEach((t) => {
-      if (!t.host || seen.has(t.host)) return;
-      seen.add(t.host);
-      out.push({ host: t.host, label: t.label || '' });
-    });
-    return out.slice(0, 5);
+    const add = (host, label) => {
+      const h = String(host || '').trim();
+      if (!h || seen.has(h)) return;
+      seen.add(h);
+      out.push({ host: h, label: String(label || '').trim() });
+    };
+    add(prefs.dash, '');
+    (prefs.targets || []).forEach((t) => add(t.host, t.label));
+    return out;
   }
-  /* 与仪表盘查询同一批 Netwatch 结果：合并后的目标列表直接作为查询参数 */
+  /* 拓扑页是唯一配置源：查询参数带上仪表盘目标 + 本页 2 个检测目标，与 Netwatch 写入口径一致 */
   function qualityTargetQuery() {
-    return mergedQualityTargets(topoQualityPrefs().targets)
+    return allQualityTargets(topoQualityPrefs())
       .map((r) => encodeURIComponent(r.host + '|' + (r.label || r.host))).join(',');
   }
   const INTERVAL_ZH = { '5s': '5 秒', '10s': '10 秒', '30s': '30 秒', '1m': '60 秒', '5m': '5 分钟' };
@@ -134,13 +169,12 @@
     }
     if (state.authRole === 'read') { toast(L('只读账户无法修改链路质量配置', 'Read-only account'), 'err'); return; }
     const qs = topoQualityPrefs();
-    const rows = [0, 1, 2].map((i) => qs.targets[i] || { host: '', label: '' });
-    const dashHost = (dashboardQualityTargets()[0] || {}).host || '';
+    const rows = [0, 1].map((i) => qs.targets[i] || { host: '', label: '' });
     const fields = [
       { key: 'warn', label: L('延迟告警（ms）', 'Latency warning (ms)'), type: 'number', value: String(qs.warn), required: true },
       { key: 'critical', label: L('严重阈值（ms）', 'Critical threshold (ms)'), type: 'number', value: String(qs.critical), required: true },
       { key: 'interval', label: L('检测间隔', 'Probe interval'), type: 'select', value: qs.interval, options: QUALITY_IV_OPTS },
-      { key: 'dash', label: L('仪表盘检测目标', 'Dashboard target'), type: 'static', value: dashHost || L('未配置', 'Not set'), hint: L('相同 IP 自动复用，不重复写入 Netwatch', 'Same IP is reused without a duplicate Netwatch entry') },
+      { key: 'dash', label: L('仪表盘探测目标', 'Dashboard probe target'), type: 'text', value: qs.dash, placeholder: L('IP 地址或域名', 'IP address or hostname') },
     ];
     rows.forEach((r, i) => {
       fields.push({ key: 't' + (i + 1), label: L(`检测目标 ${i + 1}`, `Target ${i + 1}`), type: 'text', value: r.host, placeholder: L('IP 地址或域名', 'IP address or hostname') });
@@ -148,37 +182,48 @@
     });
     UI.openForm({
       title: L('链路质量配置', 'Link quality settings'),
-      sub: L('网络拓扑 · 最多 3 个探测目标', 'Topology · up to 3 probe targets'),
+      sub: L('网络拓扑 · 仪表盘 1 个 + 检测目标 2 个（全站统一配置）', 'Topology · 1 dashboard + 2 probe targets (site-wide)'),
       submitLabel: L('保存配置', 'Save'),
-      note: L('备注写入 RouterOS /tool/netwatch 的 comment 字段；卡片显示备注名、延迟条与毫秒值，丢包率与抖动取三个目标的平均值。',
-        'Notes are stored in the RouterOS /tool/netwatch comment field. Cards show the note, latency bar and ms value; loss and jitter average all targets.'),
+      note: L('全站探测目标统一在此配置；仪表盘目标单独显示，两个检测目标的备注写入 RouterOS /tool/netwatch 的 comment 字段。相同地址只同步一条。',
+        'All probe targets are configured here. The dashboard target is shown separately. Notes of the two probe targets are stored in the RouterOS /tool/netwatch comment field; duplicate addresses are synced once.'),
       fields,
       onSubmit: async (values, m) => {
         const warn = Number(values.warn), critical = Number(values.critical);
         if (!Number.isFinite(warn) || warn <= 0 || !Number.isFinite(critical) || critical <= 0) {
           UI.toast(L('阈值需为正数', 'Thresholds must be positive'), 'warn'); return;
         }
+        const dash = String(values.dash || '').trim();
+        if (dash && !QUALITY_HOST_RE.test(dash)) {
+          UI.toast(L('仪表盘探测目标格式不正确：', 'Invalid dashboard target: ') + dash, 'warn'); return;
+        }
         const targets = [], seen = new Set(), bad = [];
-        for (let i = 1; i <= 3; i++) {
+        if (dash) seen.add(dash);
+        for (let i = 1; i <= 2; i++) {
           const host = String(values['t' + i] || '').trim();
           if (!host) continue;
           if (!QUALITY_HOST_RE.test(host)) { bad.push(host); continue; }
-          if (seen.has(host)) { UI.toast(L('检测目标不能重复：', 'Duplicate target: ') + host, 'warn'); return; }
+          if (seen.has(host)) { UI.toast(L('探测目标不能重复：', 'Duplicate target: ') + host, 'warn'); return; }
           seen.add(host);
           targets.push({ host, label: String(values['n' + i] || '').trim().slice(0, 100) });
         }
         if (bad.length) { UI.toast(L('检测目标格式不正确：', 'Invalid target: ') + bad[0], 'warn'); return; }
-        if (!targets.length) { UI.toast(L('请至少填写一个检测目标', 'Enter at least one target'), 'warn'); return; }
+        if (!dash && !targets.length) { UI.toast(L('请至少填写一个探测目标', 'Enter at least one target'), 'warn'); return; }
         const interval = values.interval || qs.interval || '1m';
+        const allTargets = allQualityTargets({ dash, targets });
         const btn = m.querySelector('.ui-btn.primary');
         if (btn) { btn.disabled = true; btn.textContent = L('保存中…', 'Saving…'); }
         try {
           await api('/api/link-quality/netwatch', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ targets: mergedQualityTargets(targets), interval }),
+            body: JSON.stringify({ targets: allTargets, interval }),
           });
           localStorage.setItem(QUALITY_TH_KEY(), JSON.stringify({ warn, critical }));
           localStorage.setItem(TOPO_Q_KEY(), JSON.stringify({ interval, targets }));
+          /* 仪表盘探测目标写回仪表盘读取的键，保持 mode=netwatch；3 个目标共用一份 Netwatch */
+          localStorage.setItem(DASH_Q_KEY(), JSON.stringify({
+            mode: 'netwatch', interval, enabled: true,
+            targets: dash ? [{ host: dash, label: '' }] : [],
+          }));
           quality = null; qualityAt = 0;
           UI.closeModal();
           renderQualityRail();
@@ -191,13 +236,13 @@
       },
     });
   }
-  /* 右栏只展示拓扑配置的目标（未配置时回退仪表盘目标），平均值与条形图口径一致 */
+  /* 右栏只展示拓扑配置的 2 个目标，平均值与条形图口径一致 */
   function railQualityRows() {
     const all = qualityTargets();
     const topoHosts = topoQualityPrefs().targets.map((t) => t.host);
-    if (!topoHosts.length) return all.slice(0, 3);
+    if (!topoHosts.length) return all.slice(0, 2);
     const byHost = new Map(all.map((r) => [r.host, r]));
-    return topoHosts.map((h) => byHost.get(h)).filter(Boolean).slice(0, 3);
+    return topoHosts.map((h) => byHost.get(h)).filter(Boolean).slice(0, 2);
   }
   /* 节点名可用宽度约 88px（11px 字号），按中英文字宽裁剪并加省略号 */
   const fitNodeName = (v) => {
@@ -604,7 +649,7 @@
     qualityBusy = true;
     try {
       const qs = qualityTargetQuery();
-      const r = await api('/api/link-quality?mode=netwatch&device=' + encodeURIComponent(currentDeviceId()) + (qs ? '&targets=' + qs : ''));
+      const r = await loadQualityData({ mode: 'netwatch', device: currentDeviceId(), targets: qs }, force);
       quality = r || null;
       qualityAt = Date.now();
       if (quality && !quality.rows) quality.rows = [];
@@ -1241,26 +1286,37 @@
         svg.style.setProperty('--flow-phase', (-flowPhase).toFixed(1) + 'px');
       }, 80);
     }
-    const tick = async () => {
+    /* 速率数据由全局共享源驱动：WS 实时帧写入 state.latest.ifaces 与 state.ipRatesRows，
+       本页不再各自请求 /api/snapshot 与 /api/ip-rates（与 IP 监控/统计侧栏/租约共用同一份）。
+       rate-data 事件负责即时重绘；定时器只做 WS 断开时的低频兜底，TTL 会跳过重复请求。 */
+    const tick = () => {
       /* 预览面板 / 后台标签里 document.hidden 可能为 true，不能用它做守卫，否则速率永远不刷新 */
       if (!data || !$('topoStage')) return;
-      try {
-        const [snap, ipd] = await Promise.all([
-          api('/api/snapshot'),
-          api('/api/ip-rates').catch(() => ({ rows: [] })),
-        ]);
-        rates = new Map((snap.ifaces || []).map((i) => [i.name, { rxBps: i.rxBps || 0, txBps: i.txBps || 0 }]));
-        ipRates = new Map();
-        for (const r of (ipd.rows || [])) {
-          const rate = { rxBps: r.rxBps || 0, txBps: r.txBps || 0 };
-          if (r.id) ipRates.set('id:' + r.id, rate);
-          if (r.ip) ipRates.set(String(r.ip), rate);
-        }
-        paintRates();
-      } catch (e) { /* ignore */ }
+      syncRateMaps();
+      paintRates();
     };
-    /* 后端 600ms 采样，前端同频拉取，最快捕捉速率变化、降低显示延迟 */
-    tick(); rateTimer = setInterval(tick, 600);
+    if (typeof window.loadRateData === 'function') window.loadRateData();
+    tick();
+    rateTimer = setInterval(() => { if (typeof window.loadRateData === 'function') window.loadRateData(); }, 3000);
+  }
+  /* 从共享源重建两张速率表：本机网口 + 按 IP 测速设备 */
+  function syncRateMaps() {
+    const ifaces = (state.latest && state.latest.ifaces) || [];
+    rates = new Map(ifaces.map((i) => [i.name, { rxBps: i.rxBps || 0, txBps: i.txBps || 0 }]));
+    ipRates = new Map();
+    for (const r of (state.ipRatesRows || [])) {
+      const rate = { rxBps: r.rxBps || 0, txBps: r.txBps || 0 };
+      if (r.id) ipRates.set('id:' + r.id, rate);
+      if (r.ip) ipRates.set(String(r.ip), rate);
+    }
+  }
+  if (!window.__topoRateBound) {
+    window.__topoRateBound = true;
+    window.addEventListener('rate-data', () => {
+      if (!data || !$('topoStage')) return;
+      syncRateMaps();
+      paintRates();
+    });
   }
   function paintRates() {
     const stage = $('topoStage'); if (!stage) return;

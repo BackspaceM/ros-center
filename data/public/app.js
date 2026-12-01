@@ -108,9 +108,9 @@ const I18N = {
     stats_iface_no_list: '暂未读取到网口', stats_iface_saved: '统计网口已保存，历史按网口即时重算',
     stats_iface_need_one: '请至少选择一个网口', stats_custom_btn: '自定义',
     stats_iface_matched: '已选', stats_iface_unit: '个网口', stats_iface_none: '当前没有匹配到任何网口，请检查名称',
-    stats_range_today: '今日', stats_range_week: '本周', stats_range_month: '本月', stats_range_total: '累计',
+    stats_range_today: '天', stats_range_week: '周', stats_range_month: '月', stats_range_year: '年', stats_range_total: '累计',
     stats_card_rx: '下载', stats_card_tx: '上传', stats_card_sum: '合计', stats_card_rate: '当前速率',
-    stats_series_today: '今日 · 按小时', stats_series_week: '本周 · 按天', stats_series_month: '本月 · 按天', stats_series_total: '累计 · 按月',
+    stats_series_today: '天 · 按小时', stats_series_week: '周 · 按天', stats_series_month: '月 · 按天', stats_series_year: '年 · 按月', stats_series_total: '累计 · 按月',
     stats_source_real: '真实数据 · rx-byte / tx-byte 按网口差分，每秒采样',
     stats_source_fake: '演示 / 离线：统计不累计，数字不是真实流量',
     stats_updated: '更新于', stats_sample: '最近采样', stats_no_sample: '尚无真实采样',
@@ -229,9 +229,9 @@ const I18N = {
     stats_iface_no_list: 'No interfaces available yet', stats_iface_saved: 'Interfaces saved. History is recomputed per interface immediately',
     stats_iface_need_one: 'Select at least one interface', stats_custom_btn: 'Custom',
     stats_iface_matched: 'Selected', stats_iface_unit: 'interfaces', stats_iface_none: 'No interface matches the current selection - check the names',
-    stats_range_today: 'Today', stats_range_week: 'This week', stats_range_month: 'This month', stats_range_total: 'All time',
+    stats_range_today: 'Day', stats_range_week: 'Week', stats_range_month: 'Month', stats_range_year: 'Year', stats_range_total: 'All time',
     stats_card_rx: 'Download', stats_card_tx: 'Upload', stats_card_sum: 'Total', stats_card_rate: 'Current rate',
-    stats_series_today: 'Today · hourly', stats_series_week: 'This week · daily', stats_series_month: 'This month · daily', stats_series_total: 'All time · monthly',
+    stats_series_today: 'Day · hourly', stats_series_week: 'Week · daily', stats_series_month: 'Month · daily', stats_series_year: 'Year · monthly', stats_series_total: 'All time · monthly',
     stats_source_real: 'Real data · per-interface rx-byte / tx-byte deltas, 1s sampling',
     stats_source_fake: 'Demo / offline: not accumulating, numbers are not real traffic',
     stats_updated: 'Updated', stats_sample: 'Last sample', stats_no_sample: 'No real sample yet',
@@ -260,6 +260,9 @@ const state = {
   hoverIndex: -1, selectedIface: '__all__', mode: 'connecting', configDemo: false, configOffline: false,
   usageRange: 'today', usageData: null, usageTimer: null, usageLoading: false, usageSeq: 0,
   usageDetailPage: 1, usageIfaceSig: '',
+  connRows6: [],
+  /* 速率数据统一源：IP 测速行 + 接口实时速率，拓扑/IP监控/统计侧栏/租约/接口页共用 */
+  ipRatesRows: [], rateMeta: null,
   security: null, securityAt: 0, securityLoading: false,
   quality: null, qualityAt: 0, qualityLoading: false,
   autoRefresh: autoRefreshPref, autoTimer: null,
@@ -269,6 +272,189 @@ const state = {
 try { JSON.parse(localStorage.getItem('ros-traffic-groups') || '[]').forEach((id) => state.collapsedGroups.add(id)); } catch (e) { /* ignore */ }
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ================= 连接数据统一入口 =================
+   连接配置页 / IP 监控 / 仪表盘 TOP 表格共用同一份 conntrack 行数据。
+   之前四处各自请求 /api/config?section=connections，同一份数据重复拉取多次且互不同步。
+   这里做 1.2s TTL + 并发去重：短时间内的多次调用只发一次请求，结果写入共享 state，
+   并通过 window 事件通知各页面重绘（事件由各页面自行监听，避免模块间耦合）。 */
+const CONN_TTL = 1200;
+const connShared = { at: 0, seq: 0, pending: null, err: '' };
+async function loadConnData(force) {
+  const now = Date.now();
+  if (!force && state.connRows && state.connRows.length && connShared.at && now - connShared.at < CONN_TTL) return;
+  if (connShared.pending) { await connShared.pending; return; }
+  const seq = ++connShared.seq;
+  const task = (async () => {
+    try {
+      const [v4, v6] = await Promise.all([
+        api('/api/config?section=connections').catch(() => null),
+        api('/api/config?section=connections6').catch(() => null),
+      ]);
+      if (seq !== connShared.seq) return;
+      state.connRows = (v4 && Array.isArray(v4.rows)) ? v4.rows : [];
+      state.connRows6 = (v6 && Array.isArray(v6.rows)) ? v6.rows : [];
+      state.configDemo = !!(v4 && v4.demo);
+      state.configOffline = !!(v4 && v4.offline);
+      connShared.err = (v4 && v4.error) || (v6 && v6.error) || '';
+      connShared.at = Date.now();
+      window.dispatchEvent(new CustomEvent('conn-data', { detail: { source: 'http' } }));
+    } catch (e) { connShared.err = (e && e.message) || '连接数据加载失败'; }
+  })();
+  connShared.pending = task;
+  try { await task; } finally { if (connShared.pending === task) connShared.pending = null; }
+}
+window.loadConnData = loadConnData;
+
+/* WS / 快照帧带来的连接行直接写入共享源，避免各页面再用 HTTP 拉同一份数据。 */
+function applyWsConnRows(d) {
+  if (!d || !d.connRows) return false;
+  let changed = false;
+  if (Array.isArray(d.connRows.connections)) { state.connRows = d.connRows.connections; changed = true; }
+  if (Array.isArray(d.connRows.connections6)) { state.connRows6 = d.connRows.connections6; changed = true; }
+  if (!changed) return false;
+  connShared.at = Date.now();
+  window.dispatchEvent(new CustomEvent('conn-data', { detail: { source: 'ws' } }));
+  return true;
+}
+
+/* ================= 速率数据统一入口 =================
+   拓扑卡片上下行 / IP 流量监控实时流量 / 流量统计侧栏 / DHCP 租约 / 接口页
+   读同一份「按 IP 测速行」。后端实时帧本来就带 ipRates + ifaces，
+   此前前端仍各自请求 /api/ip-rates（4 处）与 /api/snapshot（3 处）重复拉取同一份数据。
+   现在 WS 帧直接写入共享源；WS 不可用时才走 HTTP 兜底（750ms TTL + 并发去重）。 */
+const RATE_TTL = 750;
+const rateShared = { at: 0, seq: 0, pending: null, err: '' };
+
+function setSharedRateRows(rows) {
+  state.ipRatesRows = Array.isArray(rows) ? rows : [];
+  window.__v2IpRates = state.ipRatesRows; // 兼容统计页侧栏旧变量
+}
+
+async function loadRateData(force) {
+  const now = Date.now();
+  if (!force && rateShared.at && now - rateShared.at < RATE_TTL) return;
+  if (rateShared.pending) { await rateShared.pending; return; }
+  const seq = ++rateShared.seq;
+  const task = (async () => {
+    try {
+      const d = await api('/api/ip-rates');
+      if (seq !== rateShared.seq) return;
+      state.rateMeta = d || null;
+      setSharedRateRows((d && d.rows) || []);
+      rateShared.err = (d && d.error) || '';
+      rateShared.at = Date.now();
+      window.dispatchEvent(new CustomEvent('rate-data', { detail: { source: 'http' } }));
+    } catch (e) { rateShared.err = (e && e.message) || '速率数据加载失败'; }
+  })();
+  rateShared.pending = task;
+  try { await task; } finally { if (rateShared.pending === task) rateShared.pending = null; }
+}
+window.loadRateData = loadRateData;
+
+/* 实时帧的 ipRates 是按 IP 的 map（后端 ipRatesSnapshot），转换为与 /api/ip-rates
+   相同的 rows 结构；已有 HTTP 骨架时只更新数值，避免丢失「开启测速但暂无流量」的主机行。 */
+function applyWsRateData(d) {
+  if (!d || !('ipRates' in d)) return false;
+  const num = (v) => Number(v) || 0;
+  const map = d.ipRates && typeof d.ipRates === 'object' ? d.ipRates : {};
+  const makeRow = (ip, v) => ({
+    id: v.id || '', name: v.name || ip, ip, ips: [ip], mac: '',
+    rxBps: num(v.rxBps), txBps: num(v.txBps), rxBytes: num(v.rxBytes), txBytes: num(v.txBytes),
+    connections: num(v.connections), ts: num(v.ts),
+  });
+  if (!Object.keys(map).length) {
+    /* 帧明确报告无测速数据：清掉上一帧残留行（例如刚关闭全部测速目标） */
+    setSharedRateRows([]);
+  } else if (!state.ipRatesRows.length) {
+    setSharedRateRows(Object.keys(map).map((ip) => makeRow(ip, map[ip] || {})));
+  } else {
+    const rows = state.ipRatesRows;
+    for (const r of rows) {
+      const v = map[r.ip];
+      if (!v) continue;
+      r.rxBps = num(v.rxBps); r.txBps = num(v.txBps);
+      r.rxBytes = num(v.rxBytes); r.txBytes = num(v.txBytes);
+      r.connections = num(v.connections); r.ts = num(v.ts);
+    }
+    const known = new Set(rows.map((r) => r.ip));
+    for (const ip of Object.keys(map)) if (!known.has(ip)) rows.push(makeRow(ip, map[ip] || {}));
+    setSharedRateRows(rows);
+  }
+  if (state.rateMeta) state.rateMeta.error = d.error || '';
+  else state.rateMeta = d;
+  rateShared.at = Date.now();
+  rateShared.err = d.error || '';
+  window.dispatchEvent(new CustomEvent('rate-data', { detail: { source: 'ws' } }));
+  return true;
+}
+
+/* ================= 通用共享数据入口 =================
+   审计发现的「同一份数据、不同页面不同频率各自拉取」统一收敛到这里。
+   按 URL 分桶：TTL 内多次调用只发一次 HTTP；并发调用共享同一个 Promise；
+   每次真实拉取后广播 <name> 事件，所有订阅页同步更新，消除时间不一致。
+   force=true 用于用户主动刷新 / 写操作后刷新，绕过 TTL。 */
+function createSharedLoader(name, urlOf, ttl) {
+  const buckets = new Map();
+  const bucket = (arg) => {
+    const url = urlOf(arg);
+    let b = buckets.get(url);
+    if (!b) { b = { at: 0, data: null, pending: null, err: '' }; buckets.set(url, b); }
+    return { url, b };
+  };
+  return {
+    async load(force, arg) {
+      const { url, b } = bucket(arg);
+      if (!force && b.data && Date.now() - b.at < ttl) return b.data;
+      if (b.pending) { await b.pending; return b.data; }
+      const task = (async () => {
+        try {
+          const d = await api(url);
+          b.data = d; b.at = Date.now(); b.err = (d && d.error) || '';
+          window.dispatchEvent(new CustomEvent(name, { detail: { source: 'http', url } }));
+          return d;
+        } catch (e) { b.err = (e && e.message) || '加载失败'; return b.data; }
+      })();
+      b.pending = task;
+      try { return await task; } finally { if (b.pending === task) b.pending = null; }
+    },
+    peek(arg) { return bucket(arg).b.data; },
+    at(arg) { return bucket(arg).b.at; },
+    set(d, arg) { const { b } = bucket(arg); b.data = d; b.at = Date.now(); },
+    clear() { buckets.clear(); },
+  };
+}
+/* TTL 统一：日志 4.5s（原 5s/4.5s/8s 三套）、设备 2.5s（原 2.5s/15s/8s）、
+   更新状态 15s（状态变化极慢）、接口配置 8s、链路质量 6s（原 30s/30s/45s/6s 四套）。 */
+const logsShared = createSharedLoader('logs-data', () => '/api/config?section=logs', 4500);
+const devicesShared = createSharedLoader('devices-data', () => '/api/devices', 2500);
+const updateShared = createSharedLoader('update-data', () => '/api/update/status', 15000);
+const interfacesShared = createSharedLoader('interfaces-data', () => '/api/config?section=interfaces', 8000);
+/* 路由页额外读取的地址表 / Netwatch 原始行也纳入共享源：
+   刷新时 TTL 内直接复用，避免每次点击路由页都重新打 RouterOS。 */
+const ipAddressesShared = createSharedLoader('ip-addresses-data', () => '/api/config?section=ipAddresses', 8000);
+const ipv6AddressesShared = createSharedLoader('ipv6-addresses-data', () => '/api/config?section=ipv6Addresses', 8000);
+const netwatchShared = createSharedLoader('netwatch-data', () => '/api/config?section=netwatch', 8000);
+/* webUI 审计日志也纳入共享源：铃铛通知与设置页共用同一份，避免各自轮询 /api/audit */
+const auditShared = createSharedLoader('audit-data', () => '/api/audit', 15000);
+const qualityShared = createSharedLoader('quality-data', (q) => {
+  const p = q || {};
+  return '/api/link-quality?mode=' + encodeURIComponent(p.mode || 'netwatch')
+    + (p.device ? '&device=' + encodeURIComponent(p.device) : '')
+    + (p.targets ? '&targets=' + p.targets : '');
+}, 6000);
+window.sharedData = { logs: logsShared, devices: devicesShared, update: updateShared, interfaces: interfacesShared, quality: qualityShared, ipAddresses: ipAddressesShared, ipv6Addresses: ipv6AddressesShared, netwatch: netwatchShared, audit: auditShared };
+/* 切换设备时清空按设备隔离的缓存，避免 TTL 内显示上一台设备的数据 */
+window.clearSharedData = () => Object.values(window.sharedData).forEach((x) => x.clear());
+window.loadLogsData = (force) => logsShared.load(force);
+window.loadDevicesShared = (force) => devicesShared.load(force);
+window.loadUpdateStatus = (force) => updateShared.load(force);
+window.loadInterfacesData = (force) => interfacesShared.load(force);
+window.loadIpAddressesData = (force) => ipAddressesShared.load(force);
+window.loadIpv6AddressesData = (force) => ipv6AddressesShared.load(force);
+window.loadNetwatchData = (force) => netwatchShared.load(force);
+window.loadAuditData = (force) => auditShared.load(force);
+window.loadQualityData = (q, force) => qualityShared.load(force, q);
 
 /* ================= 主题：配色风格 × 深浅模式 两套独立维度 =================
    theme = 配色风格；mode = light / dark / system，可任意组合，例如「深色 + 樱粉」。 */
@@ -669,9 +855,10 @@ function renderDevicePicker() {
   const cur = state.devices.find((d) => d.id === state.deviceId);
   $('deviceDot').classList.toggle('live', !!(cur && (cur.status.mode === 'live' || cur.status.connected)));
 }
-async function loadDevices(keepLocal) {
+async function loadDevices(keepLocal, force) {
   try {
-    const d = await api('/api/devices');
+    const d = await loadDevicesShared(force);
+    if (!d) return null;
     state.devices = d.devices || [];
     state.devicePrimary = d.activeId || '';
     state.webPort = d.webPort || 10086; state.hostPort = d.hostPort || 0;
@@ -693,13 +880,16 @@ async function switchDevice(id, silent) {
   try { localStorage.setItem('ros-traffic-device', id); } catch (e) { /* ignore */ }
   state.points = []; state.resourceHistory = []; state.connHistory = []; state.ifHistory.clear(); restoreDashIface();
   state.latest = null; state.connRows = []; state.usageData = null; state.usageDetailPage = 1; state.usageIfaceSig = '';
+  clearSharedData();
+  state.ipRatesRows = []; state.rateMeta = null; rateShared.at = 0;
   renderDevicePicker();
   if (socket) { const old = socket; socket = null; old.onclose = null; old.close(); }
   connect();
   await loadSnapshot();
+  await loadRateData(true);
   const sec = state.schema && state.schema.sections.find((s) => s.id === state.section);
   if (sec && sec.path && $('tbody')) { try { await loadRows(sec); } catch (e) { /* ignore */ } }
-  try { state.connRows = (await api('/api/config?section=connections')).rows || []; } catch (e) { /* ignore */ }
+  try { await loadConnData(true); } catch (e) { /* ignore */ }
   renderPage();
   if (!silent) { const d = state.devices.find((x) => x.id === id); toast(t('device_switch') + ' ' + (d ? d.name : ''), 'ok'); }
 }
@@ -947,6 +1137,8 @@ function startSnapshotPoll() {
     if (document.hidden) return;
     if (socket && socket.readyState === 1) return;
     try { const d = await api('/api/snapshot'); applyData(d); } catch (e) { /* 保留上次数据 */ }
+    /* WS 断开时 snapshot 不含 ipRates，补一次共享 HTTP 拉取（TTL 去重，各页面不重复请求） */
+    if (typeof loadRateData === 'function') loadRateData();
   }, 2500);
 }
 function pushIfHist(name, ts, v) {
@@ -990,18 +1182,31 @@ function applyData(d) {
   if (state.resourceHistory.length === 0 && d.resource) {
     state.resourceHistory.push({ ts: d.ts, cpu: num(d.resource['cpu-load']), free: num(d.resource['free-memory']), total: num(d.resource['total-memory']) });
   }
-  /* 实时帧携带的连接行（DEMO 动态生成）：直接更新数据源，让表格与仪表盘 TOP10 每秒变化 */
-  if (d.connRows) {
-    if (d.connRows.connections) state.connRows = d.connRows.connections;
+  /* 实时帧携带的连接行（DEMO 动态生成）：写入共享源并广播，让连接表/IP监控共用同一份 */
+  /* 实时帧的速率数据写入共享源：拓扑卡片 / IP 监控 / 统计侧栏 / 租约 / 接口页共用，
+     各页面不再各自请求 /api/ip-rates 与 /api/snapshot */
+  applyWsRateData(d);
+  const wsConnApplied = applyWsConnRows(d);
+  if (wsConnApplied) {
     if (state.section === 'connections' && d.connRows.connections) { state.rows = d.connRows.connections; renderRowsById('connections'); }
     if (state.section === 'connections6' && d.connRows.connections6) { state.rows = d.connRows.connections6; renderRowsById('connections6'); }
   }
   updateTopbar(d);
-  if (state.section === 'dashboard') renderDashboard();
+  /* 仪表盘：WS 每秒帧优先走局部刷新（只更新数字/SVG，不整页重建 DOM），避免图表卡顿；
+     局部刷新不可用时（首次渲染/结构未就绪）回退到整页 renderDashboard。 */
+  if (state.section === 'dashboard') {
+    let patched = false;
+    if (typeof v2LivePatch === 'function') { try { patched = v2LivePatch(); } catch (e) { patched = false; } }
+    if (!patched) renderDashboard();
+  }
   else if (state.section === 'connections' || state.section === 'connections6') {
     /* 真实设备：实时帧不带行数据，仍走 HTTP 拉取；但 demo 刚已更新，跳过重复请求 */
     if (!d.connRows) refreshRowsIfLoaded();
   }
+  /* IP监控页需要实时连接行：借 WS 每秒帧节奏触发共享拉取。
+     真实设备的帧不带 connRows，这里补一次；loadConnData 的 TTL+并发去重保证
+     同一时刻所有页面只发一次请求，demo 帧已写入共享源则跳过。 */
+  if (!d.connRows && state.section === 'ipMonitor') loadConnData();
   /* 统计页不随每秒实时帧整页重绘，但 DEMO 徽标必须即时更新 */
   if (state.section === 'trafficStats') updateStatsBadge(d);
 }
@@ -1316,14 +1521,14 @@ async function boot() {
   }).catch(() => {});
   await loadSnapshot();   // 首屏先拿到真实运行模式，避免一上来误标 DEMO
   connect();
-  // 预加载连接数据供仪表盘 TOP 表格使用
-  api('/api/config?section=connections').then((d) => { state.connRows = d.rows || []; if (state.section === 'dashboard') renderDashboard(); }).catch(() => {});
+  // 预加载连接数据供仪表盘 TOP 表格使用（走共享入口，只请求一次）
+  loadConnData().then(() => { if (state.section === 'dashboard') renderDashboard(); }).catch(() => {});
   /* 侧栏更新徽标：仅在服务端检查到新版本时出现 */
   const badge = $('updateBadge');
   if (badge) {
     badge.onclick = () => navigate('updates');
-    api('/api/update/status').then((d) => {
-      const on = !!(d.status && d.status.ok && d.status.hasUpdate);
+    loadUpdateStatus().then((d) => {
+      const on = !!(d && d.status && d.status.ok && d.status.hasUpdate);
       badge.hidden = !can('users:manage') || !on;
       if (on) badge.title = L('发现新版本 ', 'Update available ') + (d.status.latest || {}).version;
     }).catch(() => {});

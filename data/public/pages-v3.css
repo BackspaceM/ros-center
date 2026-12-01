@@ -61,6 +61,8 @@
 .ui-v2 .content.dash.pg-logs .chip-level.chip-warning:not(.on) { color: var(--v2-amber); border-color: color-mix(in srgb, var(--v2-amber) 24%, transparent); }
 .ui-v2 .content.dash.pg-logs .chip-level.chip-danger.on { background: var(--v2-red-soft); border-color: color-mix(in srgb, var(--v2-red) 32%, transparent); color: var(--v2-red); }
 .ui-v2 .content.dash.pg-logs .chip-level.chip-warning.on { background: var(--v2-amber-soft); border-color: color-mix(in srgb, var(--v2-amber) 32%, transparent); color: var(--v2-amber); }
+.ui-v2 .content.dash.pg-logs .chip-level.chip-recovered:not(.on) { color: var(--v2-green); border-color: color-mix(in srgb, var(--v2-green) 24%, transparent); }
+.ui-v2 .content.dash.pg-logs .chip-level.chip-recovered.on { background: var(--v2-green-soft); border-color: color-mix(in srgb, var(--v2-green) 32%, transparent); color: var(--v2-green); }
 /* 日志事件流：设计稿之外的 RouterOS topic 也有对应配色 */
 .ui-v2 .content.dash.pg-logs .t-ip { background: var(--v2-accent-soft); color: var(--v2-accent); }
 .ui-v2 .content.dash.pg-logs .t-user { background: var(--v2-green-soft); color: var(--v2-green); }
@@ -87,10 +89,7 @@
 .ui-v2 .content.dash.pg-logs .pg-notif-card .ui-notif-item b { display: block; font-size: 10.5px; font-weight: 600; color: var(--v2-ink-2); }
 .ui-v2 .content.dash.pg-logs .pg-notif-card .ui-notif-item small { display: block; margin-top: 2px; font-size: 9.5px; color: var(--v2-faint); line-height: 1.45; }
 
-.ui-v2 .content.dash .pg-inline-actions { display: flex; align-items: center; gap: 6px; }
-.ui-v2 .content.dash .pg-inline-actions .btn { height: 28px; font-size: 11px; padding: 0 9px; }
 
-.ui-v2 .content.dash .pg-update-actions { display: flex; align-items: center; gap: 8px; }
 .ui-v2 .content.dash .col-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .ui-v2 .content.dash .col-stack > .card { min-width: 0; }
 
@@ -162,16 +161,6 @@
 .ui-v2 .content.pg-devices .active-mark,
 .ui-v2 .content.pg-webui .active-mark { color: var(--v2-accent); font-size: 8px; vertical-align: middle; margin-left: 3px; }
 
-/* 备份配置弹窗（设计稿风格）：操作卡片 + 可下载清单 */
-.ui-v2 .bk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 14px; }
-.ui-v2 .bk-action { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--v2-line); border-radius: 10px; background: var(--v2-surface); }
-.ui-v2 .bk-action > div { flex: 1; min-width: 0; }
-.ui-v2 .bk-action b { display: block; font-size: 12px; color: var(--v2-ink); }
-.ui-v2 .bk-action small { display: block; font-size: 10px; color: var(--v2-faint); margin-top: 3px; line-height: 1.4; }
-.ui-v2 .bk-ico { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; flex: none; background: var(--v2-accent-soft); color: var(--v2-accent); }
-.ui-v2 .bk-ico .i { width: 16px; height: 16px; }
-.ui-v2 .bk-section { margin-top: 12px; }
-.ui-v2 .bk-section > b { display: block; font-size: 11px; color: var(--v2-ink-2); margin-bottom: 6px; }
 .ui-v2 .bk-download-list { display: flex; flex-direction: column; gap: 4px; }
 .ui-v2 .bk-dl-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: 1px solid var(--v2-line); border-radius: 7px; background: var(--v2-surface); color: var(--v2-ink-2); cursor: pointer; font-size: 10.5px; text-align: left; }
 .ui-v2 .bk-dl-item:hover { background: var(--v2-surface-3); color: var(--v2-accent); }
@@ -180,17 +169,8 @@
 .ui-v2 .bk-dl-item small { color: var(--v2-faint); }
 .ui-v2 .bk-dl-empty { padding: 10px 12px; border: 1px dashed var(--v2-line); border-radius: 7px; color: var(--v2-faint); font-size: 10.5px; text-align: center; }
 .ui-v2 .bk-kind { margin-left: 6px; opacity: .75; }
-@media (max-width: 720px) { .ui-v2 .bk-grid { grid-template-columns: 1fr; } }
 
-/* 设备与固件：备份配置按钮（醒目紫，与蓝色「添加设备」区分） */
-.ui-v2 .content.pg-devices .btn-violet { background: var(--v2-violet); border-color: var(--v2-violet); color: #fff; }
-.ui-v2 .content.pg-devices .btn-violet .i { color: #fff; }
-.ui-v2 .content.pg-devices .btn-violet:hover { filter: brightness(1.07); }
-/* 备份弹窗下载项删除按钮 */
 .ui-v2 .bk-dl-item { position: relative; padding-right: 30px; }
-.ui-v2 .bk-dl-del { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; border: 0; border-radius: 5px; background: transparent; color: var(--v2-faint); display: grid; place-items: center; cursor: pointer; }
-.ui-v2 .bk-dl-del:hover { background: var(--v2-red-soft); color: var(--v2-red); }
-.ui-v2 .bk-dl-del .i { width: 12px; height: 12px; }
 
 /* 流量统计图表 hover 提示（与仪表盘实时流量一致） */
 .ui-v2 .content.dash .area-tip { position: absolute; top: 4px; transform: translateX(-50%); z-index: 5; display: none; min-width: 116px; padding: 7px 9px; border: 1px solid var(--v2-line); border-radius: 8px; background: var(--v2-surface); box-shadow: var(--v2-shadow-pop); pointer-events: none; font-size: 10.5px; }
@@ -204,15 +184,6 @@
 /* 流量统计 · 五类应用配色：BT 用紫色，其他保持中性灰 */
 .ui-v2 .content.dash .mix-bar .b5 { background: var(--v2-faint); }
 .ui-v2 .content.dash .mix-legend .b5 { background: var(--v2-faint); }
-
-/* 连接统计页 */
-.ui-v2 .content.pg-connstats .kpi-main { flex-direction: column; align-items: flex-start; gap: 6px; }
-.ui-v2 .content.pg-connstats .cs-seg { align-self: flex-start; }
-.ui-v2 .content.pg-connstats .table-foot { flex-wrap: wrap; row-gap: 8px; }
-.ui-v2 .content.pg-connstats .cs-pager { display: inline-flex; align-items: center; gap: 4px; }
-.ui-v2 .content.pg-connstats .cs-pager .btn { height: 24px; padding: 0 9px; font-size: 10.5px; }
-.ui-v2 .content.pg-connstats .cs-pager .btn:disabled { opacity: .45; cursor: default; }
-.ui-v2 .content.pg-connstats .cs-pager-info { font: 10.5px/1 var(--v2-mono); color: var(--v2-muted); padding: 0 4px; white-space: nowrap; }
 
 /* 用户与权限：头像 / 2FA / 权限矩阵 */
 .ui-v2 .u-avatar i { font-style: normal; }
@@ -300,6 +271,39 @@
 @media (max-width: 720px) { .ui-v2 .perm-grid { grid-template-columns: 1fr; } }
 .ui-v2 .content.pg-webui .btn.tiny { padding: 5px 9px; font-size: 10.5px; }
 .ui-v2 .content.pg-webui .table-foot { gap: 8px; }
+/* 审计日志事件流：主列 span8 宽度，表尾翻页沿用 DHCP/DNS 小按钮 */
+.ui-v2 .content.dash.pg-webui .pg-audit-card .pg-log-table td { height: 38px; }
+.ui-v2 .content.dash.pg-webui .pg-audit-card .table-foot .dh-pager { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.ui-v2 .content.dash.pg-webui .pg-audit-card .table-foot .dh-pager .btn.icon-only { width: 24px; height: 24px; padding: 0; }
+.ui-v2 .content.dash.pg-webui .pg-audit-card .table-foot .dh-pager .btn.dh-prev .i { transform: rotate(180deg); }
+.ui-v2 .content.dash.pg-webui .pg-audit-card .table-foot .dh-pager .btn[disabled] { opacity: .4; cursor: default; }
+.ui-v2 .content.dash.pg-webui .pg-audit-card .table-foot .dh-pager .mono { font-size: 10.5px; color: var(--v2-muted); font-variant-numeric: tabular-nums; }
+/* 级别 / 事件筛选条与日志中心一致 */
+.ui-v2 .content.dash.pg-webui .pg-audit-card .log-level-bar,
+.ui-v2 .content.dash.pg-webui .pg-audit-card .log-topic-bar { padding-top: 0; padding-bottom: 8px; gap: 8px; }
+.ui-v2 .content.dash.pg-webui .pg-audit-card .log-level-bar .toolbar-note,
+.ui-v2 .content.dash.pg-webui .pg-audit-card .log-topic-bar .toolbar-note { flex: 0 0 auto; font-size: 10.5px; color: var(--v2-faint); }
+.ui-v2 .content.dash.pg-webui .pg-audit-card .chip-level.chip-danger:not(.on) { color: var(--v2-red); border-color: color-mix(in srgb, var(--v2-red) 24%, transparent); }
+.ui-v2 .content.dash.pg-webui .pg-audit-card .chip-level.chip-warning:not(.on) { color: var(--v2-amber); border-color: color-mix(in srgb, var(--v2-amber) 24%, transparent); }
+.ui-v2 .content.dash.pg-webui .pg-audit-card .chip-level.chip-danger.on { background: var(--v2-red-soft); border-color: color-mix(in srgb, var(--v2-red) 32%, transparent); color: var(--v2-red); }
+.ui-v2 .content.dash.pg-webui .pg-audit-card .chip-level.chip-warning.on { background: var(--v2-amber-soft); border-color: color-mix(in srgb, var(--v2-amber) 32%, transparent); color: var(--v2-amber); }
+@media (max-width: 720px) {
+  .ui-v2 .content.dash.pg-webui .pg-audit-card .table-scroll { overflow-x: auto; }
+  .ui-v2 .content.dash.pg-webui .pg-audit-card .table-scroll table.dt { display: table; width: 620px; min-width: 620px; }
+  .ui-v2 .content.dash.pg-webui .pg-audit-card .table-scroll thead { display: table-header-group; }
+  .ui-v2 .content.dash.pg-webui .pg-audit-card .table-scroll tbody { display: table-row-group; }
+  .ui-v2 .content.dash.pg-webui .pg-audit-card .table-scroll tr {
+    display: table-row; position: static; padding: 0; margin: 0;
+    border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  }
+  .ui-v2 .content.dash.pg-webui .pg-audit-card .table-scroll td {
+    display: table-cell; width: auto; padding: 0 8px; height: 38px;
+    border: 0; border-bottom: 1px solid var(--v2-line-soft); white-space: nowrap;
+  }
+  .ui-v2 .content.dash.pg-webui .pg-audit-card .table-scroll td::before { display: none; }
+  .ui-v2 .content.dash.pg-webui .pg-audit-card .table-foot { flex-wrap: wrap; }
+  .ui-v2 .content.dash.pg-webui .pg-audit-card .table-foot .dh-pager { margin-left: 0; }
+}
 
 /* ============================================================
    接口与地址 v3：仅 .pg-interfaces 作用域
@@ -351,7 +355,7 @@
 .card-head-actions .btn { height: 28px; padding: 0 11px; font-size: 11.5px; }
 .row-actions-inline { display: inline-flex; align-items: center; gap: 2px; }
 @keyframes pg-spin { to { transform: rotate(360deg); } }
-.is-spinning .i, .spin-badge .i, .scan-spin .i { animation: pg-spin 1s linear infinite; }
+.spin-badge .i, .scan-spin .i { animation: pg-spin 1s linear infinite; }
 .scan-spin { display: inline-flex; margin-right: 6px; vertical-align: -2px; color: var(--v2-accent); }
 .scan-spin .i { width: 12px; height: 12px; }
 .ui-scan-row { flex-wrap: wrap; }
@@ -404,6 +408,32 @@
   .ui-v2 .content.dash .upd-card .upd-head { padding: 13px 14px 0; }
   .ui-v2 .content.dash .upd-card .upd-cfg-block { padding: 12px 14px 14px; }
 }
+/* webUI 设置右栏版本状态卡：缩窄适配 span4，保留状态 / 立即检查 / 最新徽标，代理默认收起 */
+.ui-v2 .content.pg-webui .upd-card-compact .upd-head { flex-wrap: wrap; gap: 8px; align-items: flex-start; padding: 13px 14px 0; }
+.ui-v2 .content.pg-webui .upd-card-compact .card-title { font-size: 12.5px; }
+.ui-v2 .content.pg-webui .upd-card-compact .card-sub { font-size: 10px; }
+.ui-v2 .content.pg-webui .upd-card-compact .card-head-actions { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.ui-v2 .content.pg-webui .upd-card-compact .card-head-actions .btn { height: 25px; padding: 0 8px; font-size: 10.5px; }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-body { margin-top: 10px; }
+.ui-v2 .content.pg-webui .upd-card-compact .rail-body { padding: 10px 14px; }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-hero { padding: 9px 10px; gap: 8px; }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-hero-ico { width: 30px; height: 30px; }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-hero-copy b { font-size: 11.5px; }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-hero-copy small { font-size: 9.5px; line-height: 1.45; }
+.ui-v2 .content.pg-webui .upd-card-compact .kv { padding: 6px 14px; }
+.ui-v2 .content.pg-webui .upd-card-compact .pg-upd-note { padding: 0 14px; }
+/* 展开/收起按钮与安全摘要「详细设置」同款；输入框参考搜索框但按窄栏缩小 */
+.ui-v2 .content.pg-webui .upd-card-compact .upd-proxy-fold { margin: 10px 14px 12px; }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-proxy-fold > summary { max-width: none; padding: 6px 9px; font-size: 10.5px; }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-proxy-fold > summary .i { width: 11px; height: 11px; }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-proxy-body { padding-top: 9px; margin-top: 9px; }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-proxy-body .field { width: 100%; min-width: 0; height: 28px; padding: 0 8px; gap: 6px; }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-proxy-body .field .i { width: 12px; height: 12px; flex: none; }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-proxy-body .field input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font-size: 10.5px; color: var(--v2-ink); }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-proxy-body .field input::placeholder { color: var(--v2-faint); }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-proxy-body .form-hint { margin-top: 6px; font-size: 10px; line-height: 1.55; color: var(--v2-faint); }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-proxy-body .pg-btn-row { margin-top: 9px; }
+.ui-v2 .content.pg-webui .upd-card-compact .upd-proxy-body .pg-btn-row .btn { height: 27px; font-size: 10.5px; }
 
 /* ============================================================
    一键配置：独立页，沿用设计稿 v2 卡片 / 页头 / 表单语言
@@ -447,9 +477,9 @@
 .ui-v2 .content.dash.pg-quickset .qs-adv-risk div div { margin-top: 4px; font-size: 11px; line-height: 1.6; color: var(--v2-ink-2); font-weight: 600; }
 .ui-v2 .content.dash.pg-quickset .qs-adv-risk div div:last-child { color: var(--v2-red); }
 .ui-v2 .content.dash.pg-quickset .qs-adv-body { padding: 14px 16px 16px; }
-/* 模板网格：两列卡片，展开项占满整行 */
+/* 模板网格：两列卡片；展开项占满整行（右列展开时由 JS 挪到本行行首，保持原行号不换行） */
 .ui-v2 .content.dash.pg-quickset .qs-adv-stack {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start;
 }
 .ui-v2 .content.dash.pg-quickset .qs-adv-item {
   --tone: var(--v2-accent); --tone-soft: var(--v2-accent-soft);
@@ -532,18 +562,6 @@
   border: 1px solid var(--v2-line-soft); border-radius: 8px; background: var(--v2-surface-2);
 }
 .ui-v2 .content.dash.pg-quickset .qs-adv-rows { display: grid; gap: 8px; margin-top: 12px; }
-.ui-v2 .content.dash.pg-quickset .qs-chain-row {
-  padding: 10px 12px; border: 1px solid var(--v2-line-soft); border-radius: 10px; background: var(--v2-surface-2);
-}
-.ui-v2 .content.dash.pg-quickset .qs-chain-top {
-  display: grid; align-items: end; gap: 8px;
-  grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1.2fr) 64px 26px;
-  grid-template-areas: "idx src host port del";
-}
-.ui-v2 .content.dash.pg-quickset .qs-chain-auth {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: 8px;
-  margin-top: 8px; padding-left: 30px;
-}
 .ui-v2 .content.dash.pg-quickset .qs-chain-idx {
   grid-area: idx; align-self: end; display: grid; place-items: center;
   width: 22px; height: 22px; margin-bottom: 4px; border-radius: 50%;
@@ -558,16 +576,6 @@
 .ui-v2 .content.dash.pg-quickset .qs-cell input:focus {
   border-color: var(--v2-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--v2-accent) 12%, transparent);
 }
-.ui-v2 .content.dash.pg-quickset .qs-chain-top .c-src { grid-area: src; }
-.ui-v2 .content.dash.pg-quickset .qs-chain-top .c-host { grid-area: host; }
-.ui-v2 .content.dash.pg-quickset .qs-chain-top .qs-cell-port { grid-area: port; }
-.ui-v2 .content.dash.pg-quickset .qs-chain-top .c-port { text-align: center; padding: 0 4px; }
-.ui-v2 .content.dash.pg-quickset .qs-chain-del {
-  grid-area: del; align-self: end; width: 26px; height: 30px; padding: 0;
-  border: 1px solid var(--v2-line-soft); border-radius: 7px;
-  background: var(--v2-surface); color: var(--v2-muted); font-size: 14px; line-height: 1; cursor: pointer;
-}
-.ui-v2 .content.dash.pg-quickset .qs-chain-del:hover { color: var(--v2-red); border-color: color-mix(in srgb, var(--v2-red) 40%, var(--v2-line)); }
 /* 进阶模板通用规则行 */
 .ui-v2 .content.dash.pg-quickset .qs-rule-row {
   padding: 10px 12px; border: 1px solid var(--v2-line-soft); border-radius: 10px; background: var(--v2-surface-2);
@@ -675,25 +683,6 @@
 .ui-v2 .content.dash.pg-quickset .qs-adv-note { margin-top: 10px; font-size: 10px; line-height: 1.6; color: var(--v2-faint); }
 .ui-v2 .content.dash.pg-quickset .qs-adv-map-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 12px 0 6px; }
 .ui-v2 .content.dash.pg-quickset .qs-adv-map-head > span:first-child { font-size: 11px; font-weight: 600; color: var(--v2-ink-2); }
-.ui-v2 .content.dash.pg-quickset .qs-adv-map { display: grid; gap: 6px; }
-.ui-v2 .content.dash.pg-quickset .qs-adv-map-empty {
-  padding: 12px; border: 1px dashed var(--v2-line); border-radius: 9px;
-  font-size: 10.5px; color: var(--v2-faint); text-align: center;
-}
-.ui-v2 .content.dash.pg-quickset .qs-adv-map-row {
-  display: grid; grid-template-columns: 22px minmax(0, 1fr) 16px minmax(0, 1fr); align-items: center; gap: 8px;
-  padding: 6px 10px; border: 1px solid var(--v2-line-soft); border-radius: 8px;
-  background: var(--v2-surface-2); font: 10.5px/1.4 var(--v2-mono); color: var(--v2-ink-2);
-}
-.ui-v2 .content.dash.pg-quickset .qs-adv-map-idx {
-  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
-  background: var(--v2-surface); border: 1px solid var(--v2-line-soft); color: var(--v2-faint);
-  font: 600 9.5px/1 var(--v2-mono);
-}
-.ui-v2 .content.dash.pg-quickset .qs-adv-map-row code { overflow: hidden; text-overflow: ellipsis; }
-.ui-v2 .content.dash.pg-quickset .qs-adv-map-arrow { text-align: center; color: var(--v2-faint); }
-.ui-v2 .content.dash.pg-quickset .qs-adv-map-row.bad { border-color: color-mix(in srgb, var(--v2-red) 40%, var(--v2-line)); }
-.ui-v2 .content.dash.pg-quickset .qs-adv-map-warn { margin-top: 4px; font-size: 10px; color: var(--v2-amber); }
 
 .ui-v2 .content.dash.pg-quickset .qs-wizard {
   border: 1px solid var(--v2-line); border-radius: var(--v2-r-card);
@@ -867,6 +856,29 @@
   border: 1px solid var(--v2-line-soft); border-radius: 8px; background: var(--v2-surface-2);
 }
 .ui-v2 .content.dash.pg-quickset .ex-common label.qs-check { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; background: transparent; }
+/* 展开项保持半宽：内部网格改为可收缩列，避免固定最小宽度撑破卡片 */
+.ui-v2 .content.dash.pg-quickset .qs-adv-item.open .qs-adv-inline.qs-adv-inline-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ui-v2 .content.dash.pg-quickset .qs-adv-item.open .qs-rule-top { grid-template-columns: 22px repeat(4, minmax(0, 1fr)) 26px; }
+.ui-v2 .content.dash.pg-quickset .qs-adv-item.open .qs-rule-sub { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ui-v2 .content.dash.pg-quickset .qs-adv-item.open .sg-top { grid-template-columns: 22px minmax(0, 1.3fr) minmax(0, 1fr) 64px minmax(0, 1.4fr) 26px; }
+
+/* webUI 设置：审计日志 / API Token 入口卡片（可点击） */
+.ui-v2 .content.dash .kpi.kpi-clickable { cursor: pointer; transition: border-color .16s, box-shadow .16s, transform .16s; }
+.ui-v2 .content.dash .kpi.kpi-clickable:hover {
+  border-color: color-mix(in srgb, var(--v2-accent) 40%, var(--v2-line));
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--v2-accent) 10%, transparent); transform: translateY(-1px);
+}
+.ui-v2 .content.dash .kpi.kpi-clickable:focus-visible { outline: 2px solid var(--v2-accent); outline-offset: 2px; }
+.ui-v2 .content.dash .kpi-foot .kpi-link {
+  border: 0; background: transparent; color: var(--v2-accent); cursor: pointer;
+  font: 600 10.5px/1 var(--v2-sans, inherit); padding: 2px 0; white-space: nowrap;
+}
+.ui-v2 .content.dash .kpi-foot .kpi-link:hover { text-decoration: underline; }
+.ui-modal .token-show {
+  margin-top: 12px; padding: 11px 12px; border: 1px dashed var(--v2-accent); border-radius: 8px;
+  background: var(--v2-surface-2); font-size: 12px; word-break: break-all; line-height: 1.55; color: var(--v2-ink);
+}
+.ui-modal .btn.danger.sm { padding: 4px 9px; font-size: 10.5px; }
 
 @media (max-width: 1100px) {
   .ui-v2 .content.dash.pg-quickset .qs-adv-stack { grid-template-columns: 1fr; }
@@ -884,13 +896,7 @@
   .ui-v2 .content.dash.pg-quickset .qs-fold-head { padding: 13px 14px; }
   .ui-v2 .content.dash.pg-quickset .qs-adv-card-head { padding: 13px 14px 0; }
   .ui-v2 .content.dash.pg-quickset .qs-adv-body { padding: 10px 12px 12px; }
-  .ui-v2 .content.dash.pg-quickset .qs-chain-top {
-    grid-template-columns: 22px minmax(0, 1fr) 58px 26px;
-    grid-template-areas: "idx src port del" "idx host host host";
-  }
   .ui-v2 .content.dash.pg-quickset .qs-chain-idx { align-self: start; margin-top: 16px; }
-  .ui-v2 .content.dash.pg-quickset .qs-chain-auth { padding-left: 0; }
 }
 @media (max-width: 480px) {
-  .ui-v2 .content.dash.pg-quickset .qs-chain-auth { grid-template-columns: 1fr; }
 }

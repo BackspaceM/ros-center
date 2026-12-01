@@ -276,7 +276,7 @@
     W.loading = false;
     /* interface 类型字段的下拉选项；失败不影响主页面 */
     try {
-      const d = await api('/api/config?section=interfaces');
+      const d = await loadInterfacesData();
       W.interfaces = uniq(((d && d.rows) || []).map((r) => r.name));
     } catch (e) { /* ignore */ }
     /* 无线客户端名称：注册表只有 MAC，用 DHCP 租约里的 host-name 补全（真实数据） */

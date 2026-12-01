@@ -132,21 +132,31 @@ func Dial(cfg Config) (*Client, error) {
 
 // Exec 执行一条命令并返回结果。
 func (c *Client) Exec(words ...string) (Reply, error) {
-	return c.execLocked(words, nil)
+	return c.execLocked(words, nil, 0)
+}
+
+// ExecWithTimeout 用指定超时执行一条命令，覆盖连接的默认命令超时。
+// 用于 /system/package/update/check-for-updates 这类会阻塞等待外部
+// 更新服务器的命令（慢速网络下可能超过默认 15 秒）。超时为 0 时用默认值。
+func (c *Client) ExecWithTimeout(timeout time.Duration, words ...string) (Reply, error) {
+	return c.execLocked(words, nil, timeout)
 }
 
 // ExecStream 与 Exec 相同，但每条 !re 记录到达时立即回调（用于 ping 逐条推送）。
 func (c *Client) ExecStream(onItem func(map[string]string), words ...string) (Reply, error) {
-	return c.execLocked(words, onItem)
+	return c.execLocked(words, onItem, 0)
 }
 
-func (c *Client) execLocked(words []string, onItem func(map[string]string)) (Reply, error) {
+func (c *Client) execLocked(words []string, onItem func(map[string]string), override time.Duration) (Reply, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
 		return Reply{}, fmt.Errorf("connection closed")
 	}
 	cmdTO := c.cmdTimeout
+	if override > 0 {
+		cmdTO = override
+	}
 	if cmdTO == 0 {
 		cmdTO = 15 * time.Second
 	}

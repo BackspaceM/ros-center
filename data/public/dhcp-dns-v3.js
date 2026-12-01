@@ -212,7 +212,7 @@
     R.loading = false;
     /* 接口名仅用于 interface 字段下拉，失败不影响页面 */
     try {
-      const d = await api('/api/config?section=interfaces');
+      const d = await loadInterfacesData();
       R.interfaces = uniq(((d && d.rows) || []).map((r) => r.name));
     } catch (e) { /* ignore */ }
     if (SECTIONS.indexOf(state.section) >= 0) safePaint();
@@ -542,25 +542,27 @@
       const srv = rows('dhcpServers')[0];
       return L('租期', 'Lease') + ' ' + (srv && srv['lease-time'] ? srv['lease-time'] : '—');
     }
-    if (sec === 'dnsStatic') {
-      const d = dnsRow();
-      return L('上游 DNS', 'Upstream') + ' ' + (d.servers || '—');
-    }
+    /* 静态 DNS 不显示上游 DNS 提示语，沿用其他分页的「共 N 条」纯文字口径 */
     if (sec === 'dns') return L('单例配置 · 真实数据', 'Singleton · live');
     return L('共', 'Total') + ' ' + rows(sec).length + ' ' + L('条', 'entries');
   }
 
   /* ---------- 面板渲染 ---------- */
+  function addButtonHtml(sec) {
+    if (!canWrite(sec) || (sectionDef(sec) && sectionDef(sec).singleton)) return '';
+    return `<button class="btn" type="button" data-act="dh-add">${ic('plus')}${esc(L('新增', 'Add'))}</button>`;
+  }
   function toolbarHtml(sec) {
     const chips = chipsFor(sec).map(([v, label, count]) => `<button class="chip ${v === R.chip ? 'on' : ''}" type="button" data-act="dh-chip" data-chip="${ex(v)}">${esc(label)} <b>${count}</b></button>`).join('');
-    const add = canWrite(sec) && !(sectionDef(sec) && sectionDef(sec).singleton)
-      ? `<button class="btn" type="button" data-act="dh-add">${ic('plus')}${esc(L('新增', 'Add'))}</button>` : '';
+    /* 静态 DNS 的新增按钮与租约一致，放在工具条右侧；左侧沿用其他分页的纯文字计数 */
+    const add = addButtonHtml(sec);
+    const noteText = noteFor(sec);
+    const note = noteText ? `<span class="toolbar-note">${esc(noteText)}</span>` : '';
     return `<div class="toolbar">
       <label class="field">${ic('search')}<input id="dhSearch" placeholder="${esc(L('搜索主机名、IP 或地址…', 'Search host, IP or address…'))}" aria-label="${esc(L('搜索', 'Search'))}"></label>
       <div class="chips">${chips}</div>
       <span class="spacer"></span>
-      <span class="toolbar-note">${esc(noteFor(sec))}</span>
-      ${add}
+      ${note}${add}
     </div>`;
   }
   function tableHtml(sec) {

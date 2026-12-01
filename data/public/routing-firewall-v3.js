@@ -9,8 +9,7 @@
    - 表单字段由 state.schema.sections[*].fields 动态生成
    - 路由表每页 12 行、按设计稿展示 类型(WAN/LAN/WG/LO) 与 路由类型(直连/静态/动态)；
      策略页由真实 routing-table / comment 派生，所有分类均来自真实数据，不编造
-   - 下一跳探测：优先 /api/config?section=routeNextHop，缺失时基于 routes
-     gateway 状态 + netwatch + /api/link-quality
+   - 下一跳探测：基于 routes gateway 状态 + netwatch + /api/link-quality
    ============================================================ */
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -47,14 +46,12 @@
     firewall6Mangle: ['IPv6 Mangle 规则', 'IPv6 mangle rules'],
     servicePorts6: ['IPv6 服务端口', 'IPv6 service ports'],
   };
-  const NH_KEY = () => 'rosCenter.routeNextHop.' + (state.deviceId || '');
-
   const R = {
     group: '', section: '', q: '', chip: 'all', data: {}, err: {}, loadedAt: 0,
     loadedGroup: '', loading: false, interfaces: [], interfaceRows: [],
     ipAddresses: [], ipv6Addresses: [],
     page: 1, fwTab: 'v4', lastNavSection: '',
-    cache: null, nextHop: null, netwatch: [], qualityRows: [], logs: [],
+    nextHop: null, netwatch: [], qualityRows: [], gwQuality: [], logs: [],
   };
 
   /* ---------- 基础工具 ---------- */
@@ -279,36 +276,62 @@
   }
 
   /* ---------- 真实数据读取 ---------- */
-  async function loadRouteExtras() {
-    /* 优先读取专用节；不存在时忽略，下面按 routes gateway + netwatch 派生 */
+  function icmpTargetsQuery(exits) {
+    return { mode: 'icmp', targets: exits.map((x) => encodeURIComponent(x.host + '|' + x.label)).join(',') };
+  }
+  /* 首屏先用共享缓存填色，不再等待 ICMP 探测完成才绘制页面 */
+  function seedRouteExtrasFromCache() {
+    const sd = window.sharedData || {};
+    if (sd.ipAddresses && !R.ipAddresses.length) R.ipAddresses = (sd.ipAddresses.peek() || {}).rows || [];
+    if (sd.ipv6Addresses && !R.ipv6Addresses.length) R.ipv6Addresses = (sd.ipv6Addresses.peek() || {}).rows || [];
+    if (sd.netwatch && !R.netwatch.length) R.netwatch = (sd.netwatch.peek() || {}).rows || [];
+    if (!sd.quality) return;
+    const nw = sd.quality.peek({ mode: 'netwatch' });
+    if (nw && nw.rows && nw.rows.length) {
+      R.qualityRows = nw.rows;
+      if (!R.netwatch.length) R.netwatch = nw.rows.map((x) => ({ host: x.host, comment: x.label, status: x.nwStatus }));
+    }
+    const qs = icmpTargetsQuery(nextHopExits()).targets;
+    if (qs) {
+      const ic = sd.quality.peek({ mode: 'icmp', targets: qs });
+      if (ic && ic.rows) R.gwQuality = ic.rows;
+    }
+  }
+  async function loadRouteExtras(force) {
+    /* 四个轻量读取并发；ICMP 批量 ping 放在最后，结果异步回填并重绘 */
+    const fallback = (fn, url) => (typeof window[fn] === 'function' ? window[fn](force) : api(url));
+    const [nw, qn, ip4, ip6] = await Promise.all([
+      fallback('loadNetwatchData', '/api/config?section=netwatch').catch(() => null),
+      (typeof window.loadQualityData === 'function' ? window.loadQualityData({ mode: 'netwatch' }, force) : api('/api/link-quality?mode=netwatch')).catch(() => null),
+      fallback('loadIpAddressesData', '/api/config?section=ipAddresses').catch(() => null),
+      fallback('loadIpv6AddressesData', '/api/config?section=ipv6Addresses').catch(() => null),
+    ]);
+    R.netwatch = (nw && nw.rows) || [];
+    R.qualityRows = (qn && qn.rows) || [];
+    R.ipAddresses = (ip4 && ip4.rows) || [];
+    R.ipv6Addresses = (ip6 && ip6.rows) || [];
+    const q = icmpTargetsQuery(nextHopExits());
+    if (q.targets && typeof window.loadQualityData === 'function') {
+      try {
+        const d = await window.loadQualityData(q, force);
+        R.gwQuality = (d && d.rows) || [];
+      } catch (e) { R.gwQuality = []; }
+    } else {
+      R.gwQuality = [];
+    }
+  }
+  async function loadFirewallLogs(force) {
     try {
-      const d = await api('/api/config?section=routeNextHop');
-      const list = (d && d.rows) || [];
-      if (list.length) {
-        const r0 = list[0] || {};
-        const raw = r0.hit != null ? r0.hit : (r0['cache-hit'] != null ? r0['cache-hit'] : r0['hit-rate']);
-        R.cache = raw == null ? null : { hit: parseFloat(String(raw)) };
-        R.nextHop = { rows: list };
-      }
-    } catch (e) { /* 该 section 未部署：使用回退数据 */ }
+      const d = await (typeof window.loadLogsData === 'function' ? window.loadLogsData(force) : api('/api/config?section=logs'));
+      R.logs = (d && d.rows) || [];
+    } catch (e) { R.logs = []; }
+  }
+  async function loadInterfacesExtras(force) {
     try {
-      const d = await api('/api/config?section=netwatch');
-      R.netwatch = (d && d.rows) || [];
-    } catch (e) { R.netwatch = []; }
-    try {
-      const d = await api('/api/link-quality?mode=netwatch');
-      R.qualityRows = (d && d.rows) || [];
-      if (!R.nextHop && R.qualityRows.length) R.nextHop = { rows: R.qualityRows };
-    } catch (e) { R.qualityRows = []; }
-    /* 连接路由反查接口 + 接口备注识别 WAN/LAN/WG：全部读取真实配置 */
-    try {
-      const d4 = await api('/api/config?section=ipAddresses');
-      R.ipAddresses = (d4 && d4.rows) || [];
-    } catch (e) { R.ipAddresses = []; }
-    try {
-      const d6 = await api('/api/config?section=ipv6Addresses');
-      R.ipv6Addresses = (d6 && d6.rows) || [];
-    } catch (e) { R.ipv6Addresses = []; }
+      const d = await (typeof window.loadInterfacesData === 'function' ? window.loadInterfacesData(force) : api('/api/config?section=interfaces'));
+      R.interfaceRows = (d && d.rows) || [];
+      R.interfaces = uniq(R.interfaceRows.map((r) => r.name));
+    } catch (e) { /* ignore */ }
   }
   async function loadAll(force) {
     const g = groupOf(state.section);
@@ -329,19 +352,23 @@
     });
     R.loadedAt = Date.now();
     R.loadedGroup = g;
-    R.loading = false;
-    if (g === 'routes') await loadRouteExtras();
-    if (g === 'firewall') {
-      try {
-        const d = await api('/api/config?section=logs');
-        R.logs = (d && d.rows) || [];
-      } catch (e) { R.logs = []; }
+    /* 主表数据一到就先绘制，额外探测/日志并行后台更新，避免点击或刷新卡 1~2 秒 */
+    const sd = window.sharedData || {};
+    if (g === 'routes') seedRouteExtrasFromCache();
+    if (sd.interfaces && !R.interfaceRows.length) {
+      const cached = sd.interfaces.peek();
+      if (cached) {
+        R.interfaceRows = (cached.rows) || [];
+        R.interfaces = uniq(R.interfaceRows.map((r) => r.name));
+      }
     }
-    try {
-      const d = await api('/api/config?section=interfaces');
-      R.interfaceRows = (d && d.rows) || [];
-      R.interfaces = uniq(R.interfaceRows.map((r) => r.name));
-    } catch (e) { /* ignore */ }
+    if (groupOf(state.section) === g) safePaint();
+    const extras = [];
+    if (g === 'routes') extras.push(loadRouteExtras(force));
+    if (g === 'firewall') extras.push(loadFirewallLogs(force));
+    extras.push(loadInterfacesExtras(force));
+    await Promise.all(extras.map((p) => p.catch(() => {})));
+    R.loading = false;
     if (groupOf(state.section) === g) safePaint();
   }
   function safePaint() {
@@ -833,9 +860,10 @@
   function routeKpis() {
     const v4 = rows('routes'), v6 = rows('ipv6Routes'), all = v4.concat(v6);
     const on = all.filter(isOn).length, defs = all.filter(isDefault);
+    const activeDefs = defs.filter(routeActive);
+    const v4ActiveDefs = v4.filter((r) => isDefault(r) && routeActive(r)).length;
+    const v6ActiveDefs = v6.filter((r) => isDefault(r) && routeActive(r)).length;
     const gws = uniq(all.map((r) => r.gateway).filter(Boolean));
-    const raw = R.cache && R.cache.hit;
-    const hasCache = raw != null && Number.isFinite(Number(raw));
     return [
       kpiCard('route', 'blue', L('路由表', 'Routes'), String(all.length),
         statusDot(on > 0, '已启用', 'Enabled'),
@@ -849,11 +877,11 @@
         statusDot(gws.length > 0, '可达', 'Reachable'),
         gws.slice(0, 2).join(' · ') || '—',
         L('个网关', 'gateways')),
-      kpiCard('pulse', 'violet', L('缓存命中', 'Cache hit'),
-        hasCache ? Math.round(Number(raw)) + '<span class="u pct">%</span>' : '—',
-        hasCache ? statusDot(Number(raw) > 0, '正常', 'OK') : statusDot(false, '无数据', 'N/A'),
-        'RouterOS',
-        hasCache ? L('未命中', 'Miss') + ' ' + Math.round(100 - Number(raw)) + '%' : L('无缓存计数器', 'no cache counters')),
+      kpiCard('pulse', 'violet', L('活动默认路由', 'Active defaults'), String(activeDefs.length),
+        statusDot(activeDefs.length > 0, '活跃', 'Active'),
+        'IPv4 ' + v4ActiveDefs + ' · IPv6 ' + v6ActiveDefs,
+        defs.length > activeDefs.length
+          ? (defs.length - activeDefs.length) + ' ' + L('条非活跃', 'inactive') : L('全部生效', 'all effective')),
     ].join('');
   }
   function firewallKpis() {
@@ -905,16 +933,10 @@
     let ms = x.avg != null ? Number(x.avg) : (x.latency != null ? Number(String(x.latency).replace(/[^0-9.]/g, '')) : NaN);
     return { label, host: x.host || x.gateway || x.address || '', state, ms };
   }
-  function nhPrefs() {
-    try { return JSON.parse(localStorage.getItem(NH_KEY()) || '{}') || {}; } catch (e) { return {}; }
-  }
-  function nhTargets() {
-    const p = nhPrefs();
-    return Array.isArray(p.targets)
-      ? p.targets.filter((t) => t && String(t.host || '').trim()).slice(0, 3)
-      : [];
-  }
   function probeState(host) {
+    /* 出口 ICMP 探测优先（每轮主动 ping，带延迟） */
+    const g = R.gwQuality.find((x) => String(x.host || '') === host);
+    if (g) return { state: g.state || 'unknown', ms: g.avg != null ? Number(g.avg) : NaN };
     const q = R.qualityRows.find((x) => String(x.host || '') === host);
     if (q && q.state) return { state: q.state, ms: q.avg != null ? Number(q.avg) : NaN };
     const nw = R.netwatch.find((x) => String(x.host || '') === host);
@@ -924,22 +946,39 @@
     }
     return { state: 'unknown', ms: NaN };
   }
-  function nextHopList() {
-    const prefs = nhPrefs();
-    const targets = prefs.enabled === false ? [] : nhTargets();
-    if (targets.length) {
-      return targets.map((t) => {
-        const p = probeState(t.host);
-        return { label: t.label || t.host, host: t.host, state: p.state, ms: p.ms };
-      });
+  /* 探测目标 = 路由表中所有可达（active）且非空网关的下一跳，IPv4 / IPv6 都算，
+     数量与路由页「下一跳」列的网关集合一致。RouterOS 常用接口名当网关（PPPoe / WG），
+     接口名无法直接 ping，反查该接口的 IPv6 link-local（fe80::x%iface）作为探测目标，
+     host 正则与后端 /ping 均已支持 %zone；展示仍用网关原名。 */
+  function ifaceProbeHost(iface) {
+    if (!iface) return '';
+    const list = (R.ipv6Addresses || []).filter((a) => String(a.interface || '') === iface && !boolOn(a.disabled));
+    const addr = (a) => String((a && a.address || '').split('/')[0]).trim();
+    const ll = list.find((a) => /^fe80:/i.test(addr(a)));
+    if (ll) return addr(ll) + '%' + iface;
+    const gua = list.find((a) => { const s = addr(a); return !/^fe80:/i.test(s) && s.indexOf(':') >= 0; });
+    return gua ? addr(gua) + '%' + iface : '';
+  }
+  function nextHopExits() {
+    const exits = rows('routes').concat(rows('ipv6Routes')).filter(routeActive);
+    const seen = new Set(), out = [];
+    for (const r of exits) {
+      const gw = String((r && r.gateway) || '').trim();
+      if (!gw || gw === '0.0.0.0' || gw === '::' || seen.has(gw)) continue;
+      seen.add(gw);
+      const iface = isIfaceName(gw) ? gw : routeIface(r);
+      /* 接口名网关 → 反查该接口 IPv6 地址作为可 ping 目标；IP 网关直接用 */
+      const host = isIfaceName(gw) ? (ifaceProbeHost(iface) || gw) : gw;
+      const nw = R.netwatch.find((x) => String(x.host || '') === gw);
+      out.push({ host, label: (nw && nw.comment) || iface || gw });
     }
-    if (R.nextHop && R.nextHop.rows && R.nextHop.rows.length) return R.nextHop.rows.slice(0, 4).map(nhRow);
-    const all = rows('routes').concat(rows('ipv6Routes'));
-    const gwList = uniq(all.map((r) => r.gateway).filter((g) => g && /[.:]/.test(String(g)) && !/\s/.test(String(g))));
-    return gwList.slice(0, 4).map((g) => {
-      const r = all.find((x) => x.gateway === g);
-      const p = probeState(g);
-      return nhRow({ host: g, state: r && boolOn(r.inactive) ? 'bad' : p.state, avg: p.ms });
+    return out;
+  }
+  function nextHopList() {
+    return nextHopExits().map((x) => {
+      const p = probeState(x.host);
+      const state = p.state !== 'unknown' ? p.state : 'ok';
+      return nhRow({ host: x.host, label: x.label, state, avg: p.ms });
     });
   }
   function nextHopBadge(list) {
@@ -961,77 +1000,13 @@
         return `<div class="health-row"><span class="nh-host" title="${esc(x.host || x.label)}"><span class="dot ${dots[x.state] || 'is-muted'}"></span>${ex(nhLabel(x.label))}</span><span class="bar"><i style="width:${pct}%"></i></span><b>${ms}</b></div>`;
       }).join('')}</div>`
       : `<div class="pg-empty">${ic('conn')}<div>${esc(L('暂无网关数据', 'No gateway data'))}</div></div>`;
-    const cacheHit = R.cache && R.cache.hit != null && Number.isFinite(Number(R.cache.hit))
-      ? Math.round(Number(R.cache.hit)) + '%' : '—';
+    const allRoutes = rows('routes').concat(rows('ipv6Routes'));
+    const allGws = uniq(allRoutes.map((r) => String(r.gateway || '').trim()).filter((g) => g && g !== '0.0.0.0' && g !== '::'));
+    const activeGws = uniq(allRoutes.filter(routeActive).map((r) => String(r.gateway || '').trim()).filter((g) => g && g !== '0.0.0.0' && g !== '::'));
     return health + '<div class="hairline"></div>'
-      + kvRow(L('路由缓存', 'Route cache'), cacheHit)
-      + kvRow(L('最近收敛', 'Last convergence'), relTime(R.loadedAt))
-      + `<div class="rf-next-foot"><button class="rf-next-cfg" type="button" data-act="rf-next-config">${ic('gear')}${esc(L('配置', 'Configure'))}</button></div>`;
+      + kvRow(L('可达下一跳', 'Reachable next hops'), activeGws.length + ' / ' + allGws.length)
+      + kvRow(L('最近收敛', 'Last convergence'), relTime(R.loadedAt));
   }
-  function openNextHopConfig() {
-    const u = window.UI; if (!u || !u.openModal) return;
-    const prefs = nhPrefs();
-    const saved = Array.isArray(prefs.targets) ? prefs.targets.slice(0, 3) : [];
-    const slots = [0, 1, 2].map((i) => saved[i] || {});
-    const rowHtml = (i) => `<div class="nh-cfg-row">
-        <input class="nh-cfg-host" name="nhHost${i + 1}" value="${esc(slots[i].host || '')}" placeholder="${i === 0 ? '10.0.1.1' : i === 1 ? '10.10.0.2' : '2606:4700::1111'}" autocomplete="off" spellcheck="false">
-        <input name="nhNote${i + 1}" value="${esc(slots[i].label || '')}" placeholder="${esc(L('备注（写入 RouterOS comment）', 'Comment (saved to RouterOS)'))}" maxlength="100" autocomplete="off">
-      </div>`;
-    const body = `<div class="ui-form-note">${esc(L('最多填写三个目标地址；备注会写入 RouterOS Netwatch 的 comment，并显示在探测条左侧。', 'Up to three targets. The comment is written to the RouterOS Netwatch entry and shown left of each bar.'))}</div>
-      <div class="nh-cfg">
-        <div class="nh-cfg-head"><span>${esc(L('目标地址', 'Target'))}</span><span>${esc(L('备注', 'Comment'))}</span></div>
-        ${slots.map((x, i) => rowHtml(i)).join('')}
-        <div class="nh-cfg-extra">
-          <label class="nh-cfg-iv"><span>${esc(L('检测间隔', 'Interval'))}</span><select name="nhInterval">
-            ${['5s', '10s', '30s', '1m'].map((v) => `<option value="${v}"${(prefs.interval || '10s') === v ? ' selected' : ''}>${v}</option>`).join('')}
-          </select></label>
-          <label class="nh-cfg-sw"><span>${esc(L('启用主动探测', 'Enable probe'))}</span><input type="checkbox" name="nhEnabled"${prefs.enabled === false ? '' : ' checked'}></label>
-        </div>
-      </div>`;
-    u.openModal({
-      title: L('下一跳探测配置', 'Next-hop probe settings'),
-      sub: L('下一跳探测', 'Next-hop probe') + ' · ' + secPath('routes'),
-      body,
-      actions: [
-        { label: L('取消', 'Cancel') },
-        { label: L('保存', 'Save'), cls: 'primary', keepOpen: true, onClick: async (modal) => {
-          const val = (name) => { const el = modal.querySelector('[name="' + name + '"]'); return el ? String(el.value || '').trim() : ''; };
-          const targets = [];
-          for (let i = 1; i <= 3; i++) {
-            const host = val('nhHost' + i);
-            if (!host) continue;
-            if (!/^[A-Za-z0-9_.:\-]+$/.test(host)) {
-              const el = modal.querySelector('[name="nhHost' + i + '"]');
-              if (el) { el.focus(); el.classList.add('is-invalid'); }
-              return say(L('地址格式不正确：', 'Invalid address: ') + host, 'err');
-            }
-            targets.push({ host, label: val('nhNote' + i).slice(0, 100) });
-          }
-          const dup = targets.find((t, i) => targets.findIndex((x) => x.host === t.host) !== i);
-          if (dup) return say(L('目标地址重复：', 'Duplicate target: ') + dup.host, 'warn');
-          const next = {
-            interval: val('nhInterval') || '10s',
-            enabled: !!(modal.querySelector('[name="nhEnabled"]') || {}).checked,
-            targets,
-          };
-          try {
-            localStorage.setItem(NH_KEY(), JSON.stringify(next));
-            if (next.enabled && targets.length) {
-              await api('/api/link-quality/netwatch', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ targets, interval: next.interval }),
-              });
-            }
-            u.closeModal();
-            say(L('配置已保存', 'Settings saved'), 'ok');
-            await loadRouteExtras();
-            safePaint();
-          } catch (e) { say((e && e.message) || L('保存失败', 'Save failed'), 'err'); return false; }
-        } },
-      ],
-    });
-  }
-
   /* ---------- rail / 底部补充卡片 ---------- */
   function routeRail() {
     const all = rows('routes').concat(rows('ipv6Routes'));
@@ -1050,14 +1025,7 @@
     const defSub = def
       ? L('优先出口', 'Preferred gateway') + ' ' + (routeIface(def) || def.gateway || '—')
       : L('优先出口', 'Preferred gateway');
-    const prefs = nhPrefs();
-    const ivRaw = String(prefs.interval || '10s');
-    const ivSec = ivRaw.match(/^(\d+)s$/), ivMin = ivRaw.match(/^(\d+)m$/);
-    const ivTxt = ivSec ? L('每 ' + ivSec[1] + ' 秒', 'Every ' + ivSec[1] + 's')
-      : ivMin ? L('每 ' + ivMin[1] + ' 分钟', 'Every ' + ivMin[1] + 'm') : ivRaw;
-    const probeSub = prefs.enabled === false
-      ? L('仅显示网关状态', 'Status only')
-      : ivTxt + ' ICMP';
+    const probeSub = L('可达下一跳 · 每 6 秒 ICMP', 'Reachable next hops · ICMP every 6s');
     const nhList = nextHopList();
     return [
       miniCard(L('默认路由', 'Default route'), defSub, defBody, defBadge),
@@ -1279,7 +1247,6 @@
     }
     if (a === 'rf-chip') { R.chip = el.dataset.chip || 'all'; R.page = 1; repaintPanel(); return; }
     if (a === 'rf-page') { R.page = Math.max(1, Number(el.dataset.page) || 1); repaintPanel(); return; }
-    if (a === 'rf-next-config') { openNextHopConfig(); return; }
     if (a === 'rf-refresh') { loadAll(true); return; }
     if (a === 'rf-add') { openAdd(R.section); return; }
     if (a === 'rf-menu') { openCardMenu(el); return; }

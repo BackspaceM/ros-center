@@ -5,6 +5,7 @@
   const ic = (id) => `<svg class="i" aria-hidden="true"><use href="#i-${id}"/></svg>`;
   let applyingTimer = null;
   let runCheck = null;   // 由 renderUpdatesPage 注入，paint 重写 DOM 后重新绑定「立即检查」
+  let railProxyOpen = false;  // webUI 设置页右栏紧凑卡：代理填写框默认收起
 
   function fmtTime(s) {
     if (!s) return '—';
@@ -236,6 +237,17 @@
     setTxt('updMetaKind', kindLabel(rt.runtime));
     setTxt('updMetaSrc', srcLabel);
     setTxt('updFootLeft', s.checkedAt ? L('上次检查', 'Last check') + ' ' + fmtTime(s.checkedAt) : L('尚未检查', 'Not checked yet'));
+    const isCompact = !!(page && page.classList.contains('upd-card-compact'));
+    const kvHtml = isCompact
+      ? `<div class="kv"><span>${esc(L('当前版本', 'Current version'))}</span><b class="mono">${esc(rt.version || '—')}</b></div>
+         <div class="kv"><span>${esc(L('最新版本', 'Latest version'))}</span><b class="mono${s.hasUpdate ? ' upd-new' : ''}">${esc(latestV)}</b></div>`
+      : `<div class="kv"><span>${esc(L('当前版本', 'Current version'))}</span><b class="mono">${esc(rt.version || '—')}</b></div>
+      <div class="kv"><span>${esc(L('最新版本', 'Latest version'))}</span><b class="mono${s.hasUpdate ? ' upd-new' : ''}">${esc(latestV)}</b></div>
+      ${s.hasUpdate && s.latest && s.latest.publishedAt ? `<div class="kv"><span>${esc(L('发布时间', 'Published'))}</span><b>${esc(fmtTime(s.latest.publishedAt))}</b></div>` : ''}
+      <div class="kv"><span>${esc(L('运行方式', 'Runtime'))}</span><b>${esc(kindLabel(rt.runtime))}</b></div>
+      <div class="kv"><span>${esc(L('检测源', 'Source'))}</span><b>${esc(srcLabel)}</b></div>
+      <div class="kv"><span>${esc(L('上次检查', 'Last check'))}</span><b>${esc(fmtTime(s.checkedAt))}</b></div>
+      ${s.proxyUsed ? `<div class="kv"><span>${esc(L('网络', 'Network'))}</span><b>${esc(L('经代理', 'via proxy'))}</b></div>` : ''}`;
     box.innerHTML = `
       <div class="upd-hero ${st}">
         <span class="upd-hero-ico ${st}">${stateIcon(st)}</span>
@@ -245,13 +257,7 @@
         </div>
         <button class="btn primary" id="updCta" type="button" hidden>${esc(L('立即更新', 'Update now'))}</button>
       </div>
-      <div class="kv"><span>${esc(L('当前版本', 'Current version'))}</span><b class="mono">${esc(rt.version || '—')}</b></div>
-      <div class="kv"><span>${esc(L('最新版本', 'Latest version'))}</span><b class="mono${s.hasUpdate ? ' upd-new' : ''}">${esc(latestV)}</b></div>
-      ${s.hasUpdate && s.latest && s.latest.publishedAt ? `<div class="kv"><span>${esc(L('发布时间', 'Published'))}</span><b>${esc(fmtTime(s.latest.publishedAt))}</b></div>` : ''}
-      <div class="kv"><span>${esc(L('运行方式', 'Runtime'))}</span><b>${esc(kindLabel(rt.runtime))}</b></div>
-      <div class="kv"><span>${esc(L('检测源', 'Source'))}</span><b>${esc(srcLabel)}</b></div>
-      <div class="kv"><span>${esc(L('上次检查', 'Last check'))}</span><b>${esc(fmtTime(s.checkedAt))}</b></div>
-      ${s.proxyUsed ? `<div class="kv"><span>${esc(L('网络', 'Network'))}</span><b>${esc(L('经代理', 'via proxy'))}</b></div>` : ''}
+      ${kvHtml}
       ${s.downloaded ? `<div class="notice blue">${ic('download')}<div>${esc(L('已下载', 'Downloaded'))}: <b>${esc(s.downloaded.name)}</b> · ${esc(fmtSize(s.downloaded.size))}</div></div>` : ''}
       ${st === 'bad' ? `<div class="notice">${ic('alert')}<div>${esc(L('网络受限时，可在「网络与高级选项」填写代理或镜像源后重试。', 'If network is blocked, set a proxy or mirror under "Network & advanced" and retry.'))}</div></div>` : ''}`;
 
@@ -349,7 +355,7 @@
 
   async function reload(fillForm = false) {
     try {
-      const d = await api('/api/update/status');
+      const d = await loadUpdateStatus(true); // 手动刷新：绕过共享源 TTL，立即取最新状态
       paint(d);
       if (fillForm) fill(d.config);
     } catch (e) { toast(e.message, 'err'); }
@@ -469,8 +475,35 @@
   }
 
   /* ---------- 卡片区：版本状态 + 更新设置合并为一张卡 ---------- */
-  function updatesCardHtml(spanClass) {
+  function updatesCardHtml(spanClass, compact) {
     const cls = spanClass == null ? 'span12' : spanClass;
+    /* webUI 设置页右栏紧凑版：保留版本状态 / 立即检查 / 右上是否最新徽标；代理默认收起 */
+    if (compact) {
+      return `<section class="card upd-card upd-card-compact" id="updStatusCard">
+        <div class="card-head upd-head">
+          <div><h2 class="card-title">${esc(L('版本状态', 'Version status'))}</h2>
+            <div class="card-sub" id="updStatusSub">${esc(L('加载中…', 'Loading…'))}</div></div>
+          <div class="card-head-actions">
+            ${canEditNow() ? `<button class="btn ghost" id="updCheck" type="button">${ic('refresh')}${esc(L('立即检查', 'Check now'))}</button>` : ''}
+            <span class="badge neutral" id="updStateBadge">${esc(L('加载中', 'Loading'))}</span>
+          </div>
+        </div>
+        <div class="upd-body" id="updStatusFold">
+          <div class="rail-body" id="updStatus"><div class="pg-empty">${esc(L('加载中…', 'Loading…'))}</div></div>
+          <div class="pg-upd-note" id="updSelfNote"></div>
+          <div class="pg-upd-note" id="updSelfProgress"></div>
+          ${canEditNow() ? `<details class="pg-webui-detail upd-proxy-fold"${railProxyOpen ? ' open' : ''}>
+            <summary class="btn">${ic('chevron')}${esc(L('HTTP 代理', 'HTTP proxy'))}</summary>
+            <div class="pg-webui-detail-body upd-proxy-body">
+              <label class="field">${ic('globe')}<input type="text" id="updProxy" placeholder="http://[user:pass@]host:port" autocomplete="off" aria-label="${esc(L('HTTP 代理', 'HTTP proxy'))}"></label>
+              <div class="form-hint">${esc(L('服务端检查请求经此 CONNECT 代理；密码读取时以 *** 显示。', 'Server checks via this CONNECT proxy; stored password is masked on read.'))}</div>
+              <div class="pg-btn-row"><button class="btn primary" id="updProxySave" type="button">${esc(L('保存代理', 'Save proxy'))}</button></div>
+            </div>
+          </details>` : ''}
+          <div class="table-foot"><span id="updFootLeft">—</span></div>
+        </div>
+      </section>`;
+    }
     return `<section class="card${cls ? ' ' + cls : ''} upd-card" id="updStatusCard">
       <div class="card-head upd-head">
         <div><h2 class="card-title">${esc(L('版本状态', 'Version status'))}</h2>
@@ -533,16 +566,20 @@
     if (!$('updStatus')) return;
     const srcSel = $('updSource');
     if (srcSel) srcSel.onchange = toggleSource;
+    const fold = document.querySelector('#updStatusCard .upd-proxy-fold');
+    if (fold) fold.addEventListener('toggle', () => { railProxyOpen = fold.open; });
+    const val = (id) => { const el = $(id); return el ? el.value.trim() : undefined; };
+    const on = (id) => { const el = $(id); return el ? !!el.checked : undefined; };
     const collect = () => ({
-      enabled: $('updEnabled').checked,
-      autoApply: $('updAutoApply').checked,
-      source: $('updSource').value,
-      intervalHours: Number($('updInterval').value),
-      channel: $('updChannel').value,
-      endpoint: $('updEndpoint').value.trim(),
-      proxy: $('updProxy').value.trim(),
-      image: $('updImage').value.trim(),
-      tag: $('updTag').value.trim(),
+      enabled: on('updEnabled'),
+      autoApply: on('updAutoApply'),
+      source: val('updSource'),
+      intervalHours: $('updInterval') ? Number($('updInterval').value) : undefined,
+      channel: val('updChannel'),
+      endpoint: val('updEndpoint'),
+      proxy: val('updProxy'),
+      image: val('updImage'),
+      tag: val('updTag'),
     });
     const save = async () => {
       const r = await api('/api/update/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(collect()) });
@@ -560,6 +597,17 @@
     if (saveBtn) saveBtn.onclick = async () => { try { await save(); toast(L('设置已保存', 'Settings saved'), 'ok'); } catch (e) { toast(e.message, 'err'); } };
     const check2Btn = $('updCheck2');
     if (check2Btn) check2Btn.onclick = async () => { try { await save(); await check(check2Btn, true); } catch (e) { toast(e.message, 'err'); } };
+    const proxySave = $('updProxySave');
+    if (proxySave) proxySave.onclick = async () => {
+      proxySave.disabled = true;
+      try {
+        const r = await api('/api/update/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proxy: val('updProxy') || '' }) });
+        fill(r.config);
+        toast(L('代理已保存', 'Proxy saved'), 'ok');
+        await reload();
+      } catch (e) { toast(e.message, 'err'); }
+      proxySave.disabled = false;
+    };
     reload(true).then(loadSelf);
     checkResume();
   }

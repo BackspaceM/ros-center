@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/backspacem/ros-center-go/internal/metrics"
@@ -279,22 +280,37 @@ func emptyUsage() map[string]any {
 		"today":     map[string]any{"rx": 0, "tx": 0},
 		"week":      map[string]any{"rx": 0, "tx": 0},
 		"month":     map[string]any{"rx": 0, "tx": 0},
+		"year":      map[string]any{"rx": 0, "tx": 0},
 		"total":     map[string]any{"rx": 0, "tx": 0},
 		"yesterday": map[string]any{"rx": 0, "tx": 0},
+		"compare": map[string]any{
+			"today": map[string]any{"rx": 0, "tx": 0},
+			"week":  map[string]any{"rx": 0, "tx": 0},
+			"month": map[string]any{"rx": 0, "tx": 0},
+			"year":  map[string]any{"rx": 0, "tx": 0},
+		},
 		"rate":      map[string]any{"rx": 0, "tx": 0, "real": false},
 		"peak":      map[string]any{"rx": 0, "tx": 0, "total": 0, "at": 0},
+		"peaks": map[string]any{
+			"today": map[string]any{"rx": 0, "tx": 0, "total": 0, "at": 0},
+			"week":  map[string]any{"rx": 0, "tx": 0, "total": 0, "at": 0},
+			"month": map[string]any{"rx": 0, "tx": 0, "total": 0, "at": 0},
+			"year":  map[string]any{"rx": 0, "tx": 0, "total": 0, "at": 0},
+			"total": map[string]any{"rx": 0, "tx": 0, "total": 0, "at": 0},
+		},
 		"series": map[string]any{
-			"today": []any{}, "week": []any{}, "month": []any{}, "total": []any{},
+			"today": []any{}, "week": []any{}, "month": []any{}, "year": []any{}, "total": []any{},
 		},
 		"detail": []any{}, "detailRange": "today", "interfaces": []any{},
-		"scope": "all", "available": []any{}, "matched": 0, "hours": 0, "days": 0, "go": true,
+		"scope": "all", "available": []any{}, "matched": 0, "hours": 0, "days": 0,
+		"go": true,
 	}
 }
 
 func (s *Server) usageSummary(d *device, sel []string, rangeKey string) map[string]any {
 	out := emptyUsage()
 	rangeKey = strings.ToLower(strings.TrimSpace(rangeKey))
-	if rangeKey != "week" && rangeKey != "month" && rangeKey != "total" {
+	if rangeKey != "week" && rangeKey != "month" && rangeKey != "year" && rangeKey != "total" {
 		rangeKey = "today"
 	}
 	out["detailRange"] = rangeKey
@@ -313,7 +329,6 @@ func (s *Server) usageSummary(d *device, sel []string, rangeKey string) map[stri
 	for k, v := range rt.rates {
 		rates[k] = v
 	}
-	hist := append([]any{}, rt.history...)
 	countersAt := rt.countersAt
 	rt.mu.Unlock()
 
@@ -371,51 +386,103 @@ func (s *Server) usageSummary(d *device, sel []string, rangeKey string) map[stri
 	loc := now.Location()
 	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	weekdayOffset := (int(now.Weekday()) + 6) % 7
-	monday := todayStart.AddDate(0, 0, -weekdayOffset)
+	weekStart := todayStart.AddDate(0, 0, -weekdayOffset)
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc)
+	yearStart := time.Date(now.Year(), 1, 1, 0, 0, 0, 0, loc)
+	dayStart := func(daysAgo int) int64 { return todayStart.AddDate(0, 0, -daysAgo).Unix() }
 	to := now.Unix()
-	totalOf := func(from int64) map[string]any {
+	totalRange := func(from, end int64) (int64, int64) {
 		rx, tx := 0.0, 0.0
 		if s.metrics != nil {
-			rx, tx = s.metrics.UsageTotals(d.ID, from, to, resolved)
+			rx, tx = s.metrics.UsageTotals(d.ID, from, end, resolved)
 		}
-		return map[string]any{"rx": int64(math.Round(rx)), "tx": int64(math.Round(tx))}
+		return int64(math.Round(rx)), int64(math.Round(tx))
 	}
-	out["today"] = totalOf(todayStart.Unix())
-	out["week"] = totalOf(monday.Unix())
+	totalOf := func(from int64) map[string]any {
+		rx, tx := totalRange(from, to)
+		return map[string]any{"rx": rx, "tx": tx}
+	}
+	/* 自然周期：week=本周一至今、month=本月1号至今、year=本年1月1号至今、total=全量累计。 */
+	out["today"] = totalOf(dayStart(0))
+	out["week"] = totalOf(weekStart.Unix())
 	out["month"] = totalOf(monthStart.Unix())
+	out["year"] = totalOf(yearStart.Unix())
 	out["total"] = totalOf(0)
-	yStart := todayStart.AddDate(0, 0, -1)
-	out["yesterday"] = totalOf(yStart.Unix())
+	yrx, ytx := totalRange(dayStart(1), dayStart(0))
+	out["yesterday"] = map[string]any{"rx": yrx, "tx": ytx}
+	/* 同期对比：当前档位「周期至今」对比「上一自然周期的同一时段」，时长对等才有可比性。
+	   today=昨日同时段、week=上周同期、month=上月同期、year=去年同期。
+	   注意：小时桶按保留策略清理，若上一周期已被清掉则对比值为 0，前端据此显示「无可比数据」。 */
+	// addMonthsClamped 回退 months 个月；目标月若没有同一天（如 31 号遇到 2 月），
+	// 取该月最后一天，避免 time.AddDate 溢出到下个月导致对比窗口漂移。
+	addMonthsClamped := func(t time.Time, months int) time.Time {
+		first := time.Date(t.Year(), t.Month()-time.Month(months), 1, 0, 0, 0, 0, t.Location())
+		last := time.Date(first.Year(), first.Month()+1, 0, 0, 0, 0, 0, t.Location()).Day()
+		d := t.Day()
+		if d > last {
+			d = last
+		}
+		return time.Date(first.Year(), first.Month(), d, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+	}
+	compareRange := func(key string) (int64, int64) {
+		switch key {
+		case "today":
+			return dayStart(1), now.AddDate(0, 0, -1).Unix()
+		case "week":
+			return weekStart.AddDate(0, 0, -7).Unix(), now.AddDate(0, 0, -7).Unix()
+		case "month":
+			return monthStart.AddDate(0, -1, 0).Unix(), addMonthsClamped(now, 1).Unix()
+		case "year":
+			return yearStart.AddDate(-1, 0, 0).Unix(), addMonthsClamped(now, 12).Unix()
+		}
+		return 0, 0
+	}
+	compare := map[string]any{}
+	for _, key := range []string{"today", "week", "month", "year"} {
+		from, end := compareRange(key)
+		crx, ctx := totalRange(from, end)
+		compare[key] = map[string]any{"rx": crx, "tx": ctx}
+	}
+	out["compare"] = compare
 
-	series := map[string]any{"today": []any{}, "week": []any{}, "month": []any{}, "total": []any{}}
-	addPoint := func(key string, label string, rx, tx float64) {
+	series := map[string]any{"today": []any{}, "week": []any{}, "month": []any{}, "year": []any{}, "total": []any{}}
+	// spanSec = 该点覆盖的秒数，供前端按点计算速率；峰值另由 peaks 提供真实瞬时值。
+	addPoint := func(key string, label string, rx, tx float64, spanSec int64) {
 		series[key] = append(series[key].([]any), map[string]any{
-			"label": label, "rx": int64(math.Round(rx)), "tx": int64(math.Round(tx)),
+			"label": label, "rx": int64(math.Round(rx)), "tx": int64(math.Round(tx)), "spanSec": spanSec,
 		})
+	}
+	monthSpan := func(mon string) int64 {
+		t, err := time.ParseInLocation("2006-01", mon, loc)
+		if err != nil {
+			return 30 * 86400
+		}
+		return int64(time.Date(t.Year(), t.Month()+1, 0, 0, 0, 0, 0, loc).Day()) * 86400
 	}
 	if s.metrics != nil {
 		todayPts := map[string]metrics.UsagePoint{}
-		for _, p := range s.metrics.UsageSeries(d.ID, todayStart.Unix(), to, resolved, false, loc) {
+		for _, p := range s.metrics.UsageSeries(d.ID, dayStart(0), to, resolved, false, loc) {
 			todayPts[p.Label] = p
 		}
 		for h := 0; h <= now.Hour(); h++ {
 			label := fmt.Sprintf("%02d:00", h)
 			p := todayPts[label]
-			addPoint("today", label, p.Rx, p.Tx)
+			addPoint("today", label, p.Rx, p.Tx, 3600)
 		}
+		// week：本周一至今，按天。
 		weekPts := map[string]metrics.UsagePoint{}
-		for _, p := range s.metrics.UsageSeries(d.ID, monday.Unix(), to, resolved, true, loc) {
+		for _, p := range s.metrics.UsageSeries(d.ID, weekStart.Unix(), to, resolved, true, loc) {
 			weekPts[p.Label] = p
 		}
 		for i := 0; i <= weekdayOffset; i++ {
-			day := monday.AddDate(0, 0, i)
+			day := weekStart.AddDate(0, 0, i)
 			if day.After(now) {
 				break
 			}
 			p := weekPts[day.Format("01-02")]
-			addPoint("week", day.Format("01-02"), p.Rx, p.Tx)
+			addPoint("week", day.Format("01-02"), p.Rx, p.Tx, 86400)
 		}
+		// month：本月1号至今，按天。
 		monthPts := map[string]metrics.UsagePoint{}
 		for _, p := range s.metrics.UsageSeries(d.ID, monthStart.Unix(), to, resolved, true, loc) {
 			monthPts[p.Label] = p
@@ -426,7 +493,35 @@ func (s *Server) usageSummary(d *device, sel []string, rangeKey string) map[stri
 				break
 			}
 			p := monthPts[day.Format("01-02")]
-			addPoint("month", day.Format("01-02"), p.Rx, p.Tx)
+			addPoint("month", day.Format("01-02"), p.Rx, p.Tx, 86400)
+		}
+		// year：本年1月至今，按自然月聚合，label 为「1月 … 12月」。
+		byYearMonth := map[string][2]float64{}
+		yearDayMax := map[string]float64{}  // 每月内的单日峰值流量，供前端算峰值速率（月均会低估约30倍）
+		yearDayLabel := map[string]string{} // 峰值日 label
+		for m := 1; m <= int(now.Month()); m++ {
+			mon := fmt.Sprintf("%04d-%02d", now.Year(), m)
+			byYearMonth[mon] = [2]float64{}
+		}
+		for _, p := range s.metrics.UsageSeries(d.ID, yearStart.Unix(), to, resolved, true, loc) {
+			mon := time.Unix(p.Ts, 0).In(loc).Format("2006-01")
+			v := byYearMonth[mon]
+			v[0] += p.Rx
+			v[1] += p.Tx
+			byYearMonth[mon] = v
+			if dayTotal := p.Rx + p.Tx; dayTotal > yearDayMax[mon] {
+				yearDayMax[mon] = dayTotal
+				yearDayLabel[mon] = p.Label
+			}
+		}
+		for m := 1; m <= int(now.Month()); m++ {
+			mon := fmt.Sprintf("%04d-%02d", now.Year(), m)
+			v := byYearMonth[mon]
+			series["year"] = append(series["year"].([]any), map[string]any{
+				"label": fmt.Sprintf("%d月", m), "rx": int64(math.Round(v[0])), "tx": int64(math.Round(v[1])),
+				"spanSec": monthSpan(mon),
+				"dayPeak": int64(math.Round(yearDayMax[mon])), "dayPeakLabel": yearDayLabel[mon],
+			})
 		}
 		// 累计按月聚合（最多最近 24 个月）
 		bymonth := map[string][2]float64{}
@@ -447,7 +542,7 @@ func (s *Server) usageSummary(d *device, sel []string, rangeKey string) map[stri
 		}
 		for _, mon := range order {
 			v := bymonth[mon]
-			addPoint("total", mon, v[0], v[1])
+			addPoint("total", mon, v[0], v[1], monthSpan(mon))
 		}
 	}
 	out["series"] = series
@@ -470,7 +565,7 @@ func (s *Server) usageSummary(d *device, sel []string, rangeKey string) map[stri
 			switch rangeKey {
 			case "today":
 				label = time.Unix(ts, 0).In(loc).Format("2006-01-02 15:00")
-			case "total":
+			case "year", "total":
 				label = time.Unix(ts, 0).In(loc).Format("2006-01")
 			default:
 				label = time.Unix(ts, 0).In(loc).Format("2006-01-02")
@@ -492,11 +587,13 @@ func (s *Server) usageSummary(d *device, sel []string, rangeKey string) map[stri
 		byDay := true
 		switch rangeKey {
 		case "today":
-			from, byDay = todayStart.Unix(), false
+			from, byDay = dayStart(0), false
 		case "week":
-			from = monday.Unix()
+			from = weekStart.Unix()
 		case "month":
 			from = monthStart.Unix()
+		case "year":
+			from = yearStart.Unix()
 		case "total":
 			from = 0
 		}
@@ -561,34 +658,29 @@ func (s *Server) usageSummary(d *device, sel []string, rangeKey string) map[stri
 	}
 	out["rate"] = rate
 
-	// 峰值：取内存历史中最大的瞬时总速率（与仪表盘同源）。
-	peakRx, peakTx, peakAt := 0.0, 0.0, int64(0)
-	for _, x := range hist {
-		p, ok := x.(map[string]any)
-		if !ok {
-			continue
-		}
-		var rx, tx float64
-		if len(sel) == 0 {
-			rx, tx = numF(p["rx"]), numF(p["tx"])
-		} else if per, ok := p["per"].(map[string]any); ok {
-			for name, v := range per {
-				if !stringInPatterns(name, sel) {
-					continue
-				}
-				m, _ := v.(map[string]any)
-				rx += numF(m["rx"])
-				tx += numF(m["tx"])
-			}
-		}
-		if rx+tx > peakRx+peakTx {
-			peakRx, peakTx = rx, tx
-			peakAt = int64(numF(p["ts"]))
+	// 峰值：一次扫描采样库，按各自然周期窗口取真实瞬时最高速率（不做除法）。
+	peakFrom := map[string]int64{
+		"today": dayStart(0), "week": weekStart.Unix(), "month": monthStart.Unix(),
+		"year": yearStart.Unix(), "total": 0,
+	}
+	peakVals := map[string][3]float64{}
+	if s.metrics != nil {
+		peakVals = s.metrics.PeakRates(d.ID, peakFrom, to, sel)
+	}
+	peaks := map[string]any{}
+	for _, key := range []string{"today", "week", "month", "year", "total"} {
+		v := peakVals[key]
+		peaks[key] = map[string]any{
+			"rx": int64(math.Round(v[0])), "tx": int64(math.Round(v[1])),
+			"total": int64(math.Round(v[0] + v[1])), "at": int64(v[2]) * 1000,
 		}
 	}
-	out["peak"] = map[string]any{
-		"rx": int64(math.Round(peakRx)), "tx": int64(math.Round(peakTx)),
-		"total": int64(math.Round(peakRx + peakTx)), "at": peakAt,
+	out["peaks"] = peaks
+	// 兼容：peak 指向当前所选范围的真实峰值。
+	if cur, ok := peaks[rangeKey].(map[string]any); ok {
+		out["peak"] = cur
+	} else {
+		out["peak"] = map[string]any{"rx": 0, "tx": 0, "total": 0, "at": 0}
 	}
 	return out
 }
@@ -706,86 +798,12 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	s.json(w, 200, out)
 }
 
-// ---- /api/security ----
 
-func (s *Server) handleSecurity(w http.ResponseWriter, r *http.Request) {
-	d := s.selectedDevice(r)
-	out := map[string]any{"ok": true, "ts": time.Now().UnixMilli(), "total": 0, "rows": []any{}, "go": true}
-	if d == nil {
-		s.json(w, 200, out)
-		return
-	}
-	if d.Demo {
-		/* 与 Node 版 demoSnapshot 一致：固定 4 条代表性拦截记录 */
-		type demoHit struct {
-			ID        string `json:"id"`
-			Chain     string `json:"chain"`
-			Action    string `json:"action"`
-			Comment   string `json:"comment"`
-			Interface string `json:"interface"`
-			Packets   int    `json:"packets"`
-			Bytes     int64  `json:"bytes"`
-		}
-		rows := []demoHit{
-			{"*1", "input", "drop", "拒绝外网 SSH", "ether1", 18422, 2147483648},
-			{"*2", "forward", "drop", "阻断恶意地址", "", 9321, 1073741824},
-			{"*3", "input", "drop", "WAN 入站默认丢弃", "", 5128, 536870912},
-			{"*4", "forward", "reject", "拒绝 LAN→访客网", "", 204, 18874368},
-		}
-		out["total"] = len(rows)
-		out["rows"] = rows
-		out["demo"] = true
-		s.json(w, 200, out)
-		return
-	}
-	c, err := s.deviceClient(d)
-	if err != nil {
-		out["error"] = err.Error()
-		s.json(w, 200, out)
-		return
-	}
-	rows, err := execRows(c, "/ip/firewall/filter")
-	if err != nil {
-		out["error"] = err.Error()
-		s.json(w, 200, out)
-		return
-	}
-	type hit struct {
-		ID        string  `json:"id"`
-		Chain     string  `json:"chain"`
-		Action    string  `json:"action"`
-		Comment   string  `json:"comment"`
-		Interface string  `json:"interface"`
-		Packets   float64 `json:"packets"`
-		Bytes     float64 `json:"bytes"`
-	}
-	hits := []hit{}
-	for _, row := range rows {
-		action := strings.ToLower(strV(row, "action"))
-		if action != "drop" && action != "reject" {
-			continue
-		}
-		if strings.EqualFold(strV(row, "disabled"), "true") {
-			continue
-		}
-		hits = append(hits, hit{
-			ID: strV(row, ".id"), Chain: strV(row, "chain"), Action: action,
-			Comment: strV(row, "comment"), Interface: strV(row, "in-interface"),
-			Packets: numF(row["packets"]), Bytes: numF(row["bytes"]),
-		})
-	}
-	sort.Slice(hits, func(i, j int) bool { return hits[i].Packets > hits[j].Packets })
-	out["total"] = len(hits)
-	if len(hits) > 10 {
-		hits = hits[:10]
-	}
-	out["rows"] = hits
-	s.json(w, 200, out)
-}
 
 // ---- /api/link-quality ----
 
-var reHost = regexp.MustCompile(`^[a-zA-Z0-9_.:-]+$`)
+/* 允许 % 以兼容 IPv6 link-local 网关（fe80::1%pppoe-out1）作为探测目标 */
+var reHost = regexp.MustCompile(`^[a-zA-Z0-9_.:%-]+$`)
 
 type qualityTarget struct {
 	Host     string
@@ -906,12 +924,49 @@ func (s *Server) handleLinkQuality(w http.ResponseWriter, r *http.Request) {
 	if len(targets) > 5 {
 		targets = targets[:5]
 	}
+	/* ICMP 目标改并发探测：每个目标独立拨号，不复用共享长连接，避免 5 个目标串行 ping
+	   累加成 2~3 秒。最多 5 个拨号，RouterOS 负载可控。 */
+	type pingOutcome struct {
+		avg, jitter, loss float64
+		ok                bool
+		errMsg            string
+	}
+	outcomes := make([]pingOutcome, len(targets))
+	if d != nil && !d.Demo && c != nil {
+		var wg sync.WaitGroup
+		for i, t := range targets {
+			var nw *qualityTarget
+			for j := range netwatch {
+				if netwatch[j].Host == t.Host {
+					nw = &netwatch[j]
+					break
+				}
+			}
+			hasNW := nw != nil && nw.NWStat != "" && nw.NWStat != "unknown"
+			if (hasNW && nw.HasAvg) || (mode == "netwatch" && len(custom) > 0 && nw == nil) {
+				continue
+			}
+			wg.Add(1)
+			go func(i int, host string) {
+				defer wg.Done()
+				cl, err := routeros.Dial(routerosCfg(*d))
+				if err != nil {
+					outcomes[i] = pingOutcome{errMsg: err.Error()}
+					return
+				}
+				defer cl.Close()
+				a, j, l, ok, e := pingRouter(cl, host)
+				outcomes[i] = pingOutcome{avg: a, jitter: j, loss: l, ok: ok, errMsg: e}
+			}(i, t.Host)
+		}
+		wg.Wait()
+	}
 	rows := []map[string]any{}
-	for _, t := range targets {
+	for i, t := range targets {
 		var nw *qualityTarget
-		for i := range netwatch {
-			if netwatch[i].Host == t.Host {
-				nw = &netwatch[i]
+		for j := range netwatch {
+			if netwatch[j].Host == t.Host {
+				nw = &netwatch[j]
 				break
 			}
 		}
@@ -930,12 +985,12 @@ func (s *Server) handleLinkQuality(w http.ResponseWriter, r *http.Request) {
 		case mode == "netwatch" && len(custom) > 0 && nw == nil:
 			errMsg = "尚未同步到 Netwatch，请在目标设置中保存"
 		case c != nil:
-			a, j, l, ok, e := pingRouter(c, t.Host)
-			if ok {
-				avg, jitter, loss = a, j, l
+			o := outcomes[i]
+			if o.ok {
+				avg, jitter, loss = o.avg, o.jitter, o.loss
 				hasProbe = true
 			} else {
-				errMsg = e
+				errMsg = o.errMsg
 			}
 		default:
 			errMsg = "路由器未连接 / router offline"
@@ -1017,7 +1072,17 @@ func demoPingValues(host string) (avg, jitter, loss float64) {
 
 // pingRouter 通过 RouterOS API 做 6 次 100ms 间隔的 ICMP，返回均值/抖动/丢包（毫秒与百分比）。
 func pingRouter(c *routeros.Client, host string) (avg, jitter, loss float64, ok bool, errMsg string) {
-	reply, err := c.Exec("/ping", "=address="+host, "=count=6", "=interval=100ms")
+	/* IPv6 link-local 必须带 zone（fe80::1%pppoe-out1）：RouterOS API 用 interface 参数指定出口，
+	   address 只传纯地址；普通 IPv4/IPv6 全球地址保持原样。 */
+	pingAddr, iface := host, ""
+	if i := strings.IndexByte(host, '%'); i > 0 {
+		pingAddr, iface = host[:i], host[i+1:]
+	}
+	words := []string{"/ping", "=address=" + pingAddr, "=count=6", "=interval=100ms"}
+	if iface != "" {
+		words = append(words, "=interface="+iface)
+	}
+	reply, err := c.Exec(words...)
 	if err != nil {
 		return 0, 0, 0, false, err.Error()
 	}

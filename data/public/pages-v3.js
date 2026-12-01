@@ -10,7 +10,7 @@
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ic = (id, cls) => `<svg class="i${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
   const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : (d == null ? 0 : d); };
-  const CUSTOM = new Set(['devices', 'usersCenter', 'logsCenter', 'connectionStats', 'webuiSettings']);
+  const CUSTOM = new Set(['devices', 'usersCenter', 'logsCenter', 'webuiSettings']);
   /* 写操作入口：按 WebUI 能力裁剪（服务端同样会校验） */
   const canWrite = () => can('config:write');
   /* 本地二维码渲染：qrcode.bundle.js 提供 window.QRCode.toCanvas */
@@ -22,119 +22,6 @@
       Q.toCanvas(canvas, text, { width: size || 220, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#1a2340', light: '#ffffff' } });
       return true;
     } catch (e) { return false; }
-  }
-
-  /* ---------- 连接统计（从流量统计移出的 IPv4 / IPv6 连接状态） ---------- */
-  const CS_PAGE = 12; /* 连接明细每页 12 行，翻页与 DHCP/DNS 租约·解析一致 */
-  const CS = { ip: 'v4', q: '', rows: { v4: [], v6: [] }, page: { v4: 0, v6: 0 }, stats: null, loadedAt: 0, loading: false, err: '' };
-  function csFilteredRows() {
-    const all = CS.rows[CS.ip] || [];
-    const q = CS.q.trim().toLowerCase();
-    return q ? all.filter((r) => [r['src-address'], r['dst-address'], r.protocol, r['connection-state'], r.comment].some((v) => String(v || '').toLowerCase().indexOf(q) >= 0)) : all;
-  }
-  async function loadConnectionStats(force) {
-    if (CS.loading) return;
-    if (!force && CS.loadedAt && Date.now() - CS.loadedAt < 8000) { paintConnectionStats(); return; }
-    CS.loading = true;
-    try {
-      const [v4, v6] = await Promise.all([
-        api('/api/config?section=connections').catch(() => null),
-        api('/api/config?section=connections6').catch(() => null),
-      ]);
-      CS.rows.v4 = (v4 && v4.rows) || [];
-      CS.rows.v6 = (v6 && v6.rows) || [];
-      ['v4', 'v6'].forEach((ip) => {
-        const pages = Math.max(1, Math.ceil((CS.rows[ip] || []).length / CS_PAGE));
-        CS.page[ip] = Math.max(0, Math.min(CS.page[ip] || 0, pages - 1));
-      });
-      CS.err = (v4 && v4.error) || (v6 && v6.error) || '';
-      CS.loadedAt = Date.now();
-    } catch (e) { CS.err = (e && e.message) || '加载失败'; }
-    CS.loading = false;
-    if (state.section === 'connectionStats') paintConnectionStats();
-  }
-  function connStateOf(r) {
-    const st = String(r['connection-state'] || r['tcp-state'] || '').toLowerCase();
-    if (/established/.test(st)) return { label: '已建立', badge: 'allow' };
-    if (/syn-sent|syn-recv|handshake/.test(st)) return { label: '新建', badge: 'info' };
-    if (/time-wait|closing|close/.test(st)) return { label: '关闭中', badge: 'neutral' };
-    if (/invalid/.test(st)) return { label: '无效', badge: 'reject' };
-    return { label: '活跃', badge: 'info' };
-  }
-  function connectionStatsHtml() {
-    const rowsAll = CS.rows[CS.ip] || [];
-    const rows = csFilteredRows();
-    const totalPages = Math.max(1, Math.ceil(rows.length / CS_PAGE));
-    const p = Math.max(0, Math.min(CS.page[CS.ip] || 0, totalPages - 1));
-    CS.page[CS.ip] = p;
-    const start = rows.length ? p * CS_PAGE : 0;
-    const end = Math.min(start + CS_PAGE, rows.length);
-    const proto = (r) => String(r.protocol || 'tcp').toLowerCase();
-    const cnt = { tcp: 0, udp: 0, other: 0, dynamic: 0, static: 0 };
-    rowsAll.forEach((r) => {
-      const p = proto(r); cnt[p === 'tcp' || p === 'udp' ? p : 'other']++;
-      if (r.dynamic === 'true' || r.dynamic === true) cnt.dynamic++; else cnt.static++;
-    });
-    const devName = (state.deviceName || '主路由').replace(/\s*\(.*$/, '');
-    const total = rowsAll.length;
-    const bytes = (v) => { const n = num(v); return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(0) + ' KB' : n + ' B'; };
-    const tableRows = rows.slice(start, end).map((r) => {
-      const cs = connStateOf(r);
-      const p = proto(r);
-      const addr = `${ex(r['src-address'] || '—')} <span style="color:var(--v2-faint)">→</span> ${ex(r['dst-address'] || '—')}`;
-      return `<tr>
-        <td data-label="${esc(L('连接', 'Connection'))}"><div class="flow-conn"><b>${addr}</b><small class="mono">${ex(r['src-port'] || '')} → ${ex(r['dst-port'] || '')}</small></div></td>
-        <td data-label="${esc(L('协议', 'Protocol'))}"><span class="proto-tag ${p}">${ex(p)}</span></td>
-        <td data-label="${esc(L('状态', 'State'))}"><span class="badge ${cs.badge}">${esc(cs.label)}</span></td>
-        <td class="r" data-label="${esc(L('流量', 'Traffic'))}"><span class="num">${bytes((num(r['orig-bytes']) + num(r['repl-bytes'])) || num(r.bytes))}</span></td>
-        <td data-label="${esc(L('类型', 'Type'))}"><span class="chain">${r.dynamic === 'true' || r.dynamic === true ? '动态' : '静态'}</span></td>
-      </tr>`;
-    }).join('');
-    const seg = `<div class="seg cs-seg"><button type="button" data-ip="v4" class="${CS.ip === 'v4' ? 'on' : ''}">IPv4</button><button type="button" data-ip="v6" class="${CS.ip === 'v6' ? 'on' : ''}">IPv6</button></div>`;
-    const pager = totalPages > 1
-      ? `<span class="dh-pager"><button class="btn icon-only dh-prev" type="button" data-act="cs-page" data-page="${p}" ${p <= 0 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}">${ic('chevron')}</button><span class="mono">${p + 1} / ${totalPages}</span><button class="btn icon-only" type="button" data-act="cs-page" data-page="${p + 2}" ${p >= totalPages - 1 ? ' disabled' : ''} title="${esc(L('下一页', 'Next'))}">${ic('chevron')}</button></span>`
-      : '';
-    return `<div class="page-head">
-      <div><h1>${esc(L('连接统计', 'Connection stats'))}</h1><div class="meta">${esc(devName)}<span class="sep"></span>${CS.ip.toUpperCase()}<span class="sep"></span>${total} ${esc(L('条连接', 'connections'))}</div></div>
-    </div>
-    ${CS.err ? `<div class="notice" style="color:var(--v2-red)">${ex(CS.err)}</div>` : ''}
-    <div class="kpis" style="margin-bottom:14px">
-      <article class="card kpi"><div class="kpi-top"><span class="kpi-ico blue">${ic('conn')}</span>${esc(L('连接状态', 'Connection status'))}</div>
-        <div class="kpi-main"><div class="kpi-num">${total}</div>${seg}</div>
-        <div class="kpi-foot"><span>${esc(L('TCP', 'TCP'))} ${cnt.tcp}</span><span>${esc(L('UDP', 'UDP'))} ${cnt.udp}</span></div></article>
-      <article class="card kpi"><div class="kpi-top"><span class="kpi-ico green">${ic('check')}</span>${esc(L('已启用', 'Enabled'))}</div>
-        <div class="kpi-main"><div class="kpi-num">${cnt.dynamic + cnt.static}</div></div>
-        <div class="kpi-foot"><span>${esc(L('动态', 'Dynamic'))} ${cnt.dynamic}</span><span>${esc(L('静态', 'Static'))} ${cnt.static}</span></div></article>
-      <article class="card kpi"><div class="kpi-top"><span class="kpi-ico teal">${ic('pulse')}</span>${esc(L('动态条数', 'Dynamic entries'))}</div>
-        <div class="kpi-main"><div class="kpi-num">${cnt.dynamic}</div></div>
-        <div class="kpi-foot"><span>${esc(L('由 RouterOS 连接跟踪维护', 'Maintained by conntrack'))}</span></div></article>
-      <article class="card kpi"><div class="kpi-top"><span class="kpi-ico violet">${ic('layers')}</span>${esc(L('条目分布', 'Entry mix'))}</div>
-        <div class="kpi-main"><div class="kpi-num" style="font-size:20px">${cnt.tcp} <span class="u">TCP</span> / ${cnt.udp} <span class="u">UDP</span></div></div>
-        <div class="kpi-foot"><span>${esc(L('其他', 'Other'))} ${cnt.other}</span><span>${CS.ip.toUpperCase()}</span></div></article>
-    </div>
-    <div class="notice blue" style="margin:0 0 14px">${ic('clock')}<div><b>${esc(L('使用提醒', 'Note'))}</b>：${esc(L('连接表来自 RouterOS 实时 conntrack，条目随会话建立与关闭动态变化；切换上方 IPv4 / IPv6 查看对应协议。', 'Entries come from live RouterOS conntrack and change as sessions open/close. Switch IPv4 / IPv6 above to view each protocol.'))}</div></div>
-    <section class="card span12"><div class="card-head"><div><h2 class="card-title">${CS.ip.toUpperCase()} ${esc(L('连接明细', 'Connection entries'))}</h2>
-      <div class="card-sub">${esc(L('来自 /ip/firewall/connection 与 /ipv6/firewall/connection', 'From firewall connection tables'))}</div></div>
-      <label class="field">${ic('search')}<input id="csSearch" placeholder="${esc(L('搜索地址 / 协议 / 状态…', 'Search address / protocol / state…'))}" value="${ex(CS.q)}"></label></div>
-      <div class="table-scroll"><table class="dt"><colgroup><col style="width:40%"><col style="width:10%"><col style="width:14%"><col style="width:14%"><col style="width:12%"></colgroup>
-      <thead><tr><th>${esc(L('连接', 'Connection'))}</th><th>${esc(L('协议', 'Protocol'))}</th><th>${esc(L('状态', 'State'))}</th><th class="r">${esc(L('流量', 'Traffic'))}</th><th>${esc(L('类型', 'Type'))}</th></tr></thead>
-      <tbody>${tableRows || `<tr><td colspan="5" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无连接条目', 'No connection entries'))}</td></tr>`}</tbody></table></div>
-      <div class="table-foot"><span>${esc(L('显示', 'Showing'))} ${rows.length ? (start + 1) + '–' + end : 0} / ${rows.length} ${esc(L('条', 'entries'))}</span>${pager}<span class="mono">${esc(relTime(CS.loadedAt))}</span></div>
-    </section>`;
-  }
-  function paintConnectionStats() {
-    const c = $('content'); if (!c || state.section !== 'connectionStats') return;
-    c.className = 'content dash pg-connstats';
-    c.innerHTML = connectionStatsHtml();
-    c.querySelectorAll('.cs-seg [data-ip]').forEach((b) => { b.onclick = () => { CS.ip = b.dataset.ip; paintConnectionStats(); }; });
-    c.querySelectorAll('[data-act="cs-page"]').forEach((b) => {
-      b.onclick = () => {
-        const totalPages = Math.max(1, Math.ceil(csFilteredRows().length / CS_PAGE));
-        CS.page[CS.ip] = Math.max(0, Math.min((num(b.dataset.page, 1) || 1) - 1, totalPages - 1));
-        paintConnectionStats();
-      };
-    });
-    const s = $('csSearch'); if (s) s.oninput = () => { CS.q = s.value; CS.page[CS.ip] = 0; paintConnectionStats(); const n = $('csSearch'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } };
   }
 
   /* ---------- 数据采集保留策略（RouterOS设置 → 数据采集保留） ---------- */
@@ -151,46 +38,143 @@
     try { DP.data = await api('/api/data-policy'); DP.err = ''; }
     catch (e) { DP.err = (e && e.message) || '加载失败'; }
     DP.loading = false;
-    if (state.section === 'dataPolicy') paintDataPolicy();
-    else if (state.section === 'webuiSettings') paintDataPolicyInto();
-  }
-  function dataPolicyHtml() {
-    const head = window.webuiHubHead ? window.webuiHubHead('dataPolicy', {
-      meta: `<span>${esc(L('趋势采样持久化', 'Trend samples'))}</span><span class="sep"></span><span>/data/trend</span>`,
-    }) : '';
-    return `${head}${dataPolicyBodyHtml()}`;
-  }
-  function dataPolicyBodyHtml() {
-    return `<div class="grid align-start">${dataPolicyCardsHtml()}</div>`;
+    if (state.section === 'webuiSettings') paintDataPolicyInto();
   }
   function dpTotals() {
     const d = DP.data || {};
     const stats = Array.isArray(d.stats) ? d.stats : [];
-    const totalFiles = stats.reduce((s, x) => s + num(x.files), 0);
-    const totalBytes = stats.reduce((s, x) => s + num(x.bytes), 0);
-    /* 份数/容量上限 = 各设备「最大保存份数」与「单份最大容量 × 最大保存份数」之和，而非全局单值 */
-    const polOf = (s) => s.policy || { chunkMB: d.chunkMB, maxFiles: d.maxFiles, keepDays: d.keepDays };
-    const capFiles = stats.length ? stats.reduce((s, x) => s + num(polOf(x).maxFiles, 30), 0) : num(d.maxFiles, 30);
-    const capBytes = stats.length
-      ? stats.reduce((s, x) => s + num(polOf(x).chunkMB, 5) * 1024 * 1024 * num(polOf(x).maxFiles, 30), 0)
-      : num(d.chunkMB, 5) * 1024 * 1024 * num(d.maxFiles, 30);
-    return { d, stats, totalFiles, totalBytes, capFiles, capBytes };
+    /* 数据统一存于 SQLite metrics.db，无分片；这里统计的是各设备采样行数与占用。 */
+    const totalRows = stats.reduce((s, x) => s + num(x.metricsRows), 0);
+    const totalBytes = stats.reduce((s, x) => s + num(x.metricsBytes), 0);
+    return { d, stats, totalRows, totalBytes };
   }
-  function shardUsageCardHtml() {
-    const { totalFiles, totalBytes, capFiles } = dpTotals();
-    const pct = capFiles ? Math.min(100, Math.round(totalFiles * 100 / capFiles)) : 0;
-    return kpiCard({ span: 'span3', id: 'pgShardCard', label: L('分片占用', 'Shard usage'), icon: 'layers', color: 'amber',
-      num: String(totalFiles), unit: totalFiles ? L('份', '') : '',
-      state: { dot: pct >= 90 ? 'red' : pct >= 70 ? 'amber' : 'green', text: pct + '%' },
-      foot: [L('占用 ', 'Used ') + fmtBytes(totalBytes), capFiles + L(' 份上限', ' files quota')] });
+  function dataUsageCardHtml() {
+    const { totalRows, totalBytes } = dpTotals();
+    return kpiCard({ span: 'span3', id: 'pgDataUsageCard', label: L('采样数据', 'Sample data'), icon: 'layers', color: 'amber',
+      num: fmtBytes(totalBytes),
+      state: { dot: totalRows ? 'green' : 'muted', text: totalRows ? L('已采集', 'Collecting') : L('暂无', 'Empty') },
+      foot: [totalRows.toLocaleString() + L(' 行采样', ' rows'), 'SQLite · metrics.db'] });
   }
-  function webuiSysVersionCardHtml() {
-    const raw = String(WEBUI.version || '').trim();
-    const ver = raw ? 'v' + raw.replace(/^v/i, '') : '—';
-    return kpiCard({ span: 'span3', id: 'pgSysVerCard', label: L('系统版本', 'System version'), icon: 'layers', color: 'teal',
-      num: ver,
-      state: { dot: raw ? 'green' : 'muted', text: raw ? L('运行中', 'Running') : L('未知', 'Unknown') },
-      foot: [L('ROS Center 控制台', 'ROS Center console'), raw || '—'] });
+  /* webUI 审计日志：与日志中心「事件流」同款结构（级别 / 话题 / 消息 + 每页 12 行翻页） */
+  const AUDIT_LEVELS = [
+    { key: 'err', zh: '严重', en: 'Error', cls: 'err' },
+    { key: 'warn', zh: '提醒', en: 'Warning', cls: 'warn' },
+    { key: 'info', zh: '正常', en: 'Info', cls: 'info' },
+  ];
+  function auditLevelOf(e) {
+    const s = String((e && e.event) || '').toLowerCase();
+    if (/fail|error|deny|revoke|delete|disable|drop/.test(s)) return AUDIT_LEVELS[0];
+    if (/change|update|write|config|import|export|create|save/.test(s)) return AUDIT_LEVELS[1];
+    return AUDIT_LEVELS[2];
+  }
+  function auditEventOf(e) { return String((e && e.event) || '—'); }
+  function auditDetailOf(e) {
+    const d = e && e.detail;
+    return d && typeof d === 'object' ? JSON.stringify(d) : String(d || '');
+  }
+  /* 顶栏铃铛复用同一套级别判定与详情弹窗，避免两处口径漂移 */
+  window.__auditLevelOf = auditLevelOf;
+  window.__auditDetailOf = auditDetailOf;
+  function auditFiltered() {
+    const q = String(WEBUI.auditQ || '').trim().toLowerCase();
+    return (WEBUI.audit || []).slice().sort((a, b) => (num(b.ts) || 0) - (num(a.ts) || 0)).filter((e) => {
+      if (WEBUI.auditLevel !== 'all' && auditLevelOf(e).key !== WEBUI.auditLevel) return false;
+      if (WEBUI.auditEvent !== 'all' && auditEventOf(e) !== WEBUI.auditEvent) return false;
+      if (!q) return true;
+      return [auditEventOf(e), e.username, e.ip, auditDetailOf(e)]
+        .some((v) => String(v == null ? '' : v).toLowerCase().includes(q));
+    });
+  }
+  function auditPaged() {
+    const all = auditFiltered();
+    const pages = Math.max(1, Math.ceil(all.length / AUDIT_PAGE));
+    const page = Math.min(Math.max(1, num(WEBUI.auditPage, 1)), pages);
+    WEBUI.auditPage = page;
+    return { all, pages, page, rows: all.slice((page - 1) * AUDIT_PAGE, page * AUDIT_PAGE) };
+  }
+  function auditChipsHtml() {
+    const all = WEBUI.audit || [];
+    const levelChips = AUDIT_LEVELS.map((l) => {
+      const n = all.filter((e) => auditLevelOf(e).key === l.key).length;
+      return `<button class="chip chip-level ${l.key === 'err' ? 'chip-danger' : l.key === 'warn' ? 'chip-warning' : ''}${WEBUI.auditLevel === l.key ? ' on' : ''}" type="button" data-act="webui-audit-level" data-level="${l.key}">${esc(L(l.zh, l.en))} <b>${n}</b></button>`;
+    }).join('');
+    const counts = new Map();
+    all.forEach((e) => { const k = auditEventOf(e); counts.set(k, (counts.get(k) || 0) + 1); });
+    const events = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    return `<div class="toolbar log-level-bar"><span class="toolbar-note">${esc(L('级别', 'Level'))}</span>
+        <div class="chips"><button class="chip${WEBUI.auditLevel === 'all' ? ' on' : ''}" type="button" data-act="webui-audit-level" data-level="all">${esc(L('全部', 'All'))} <b>${all.length}</b></button>${levelChips}</div></div>
+      <div class="toolbar log-topic-bar"><span class="toolbar-note">${esc(L('事件', 'Event'))}</span>
+        <div class="chips"><button class="chip${WEBUI.auditEvent === 'all' ? ' on' : ''}" type="button" data-act="webui-audit-event" data-event="all">${esc(L('全部', 'All'))} <b>${all.length}</b></button>
+          ${events.map(([k, n]) => `<button class="chip${WEBUI.auditEvent === k ? ' on' : ''}" type="button" data-act="webui-audit-event" data-event="${ex(k)}">${ex(k)} <b>${n}</b></button>`).join('')}</div></div>`;
+  }
+  function auditRowsHtml() {
+    const { rows, page } = auditPaged();
+    const body = rows.map((e, i) => {
+      const lv = auditLevelOf(e);
+      const ev = auditEventOf(e);
+      const evCls = lv.key === 'err' ? 't-error' : lv.key === 'warn' ? 't-warning' : 't-user';
+      const msg = [L('用户', 'User') + ' ' + (e.username || '—'), L('来源', 'Source') + ' ' + (e.ip || '—'), auditDetailOf(e) || '—'].join(' · ');
+      return `<tr>
+        <td><span class="log-time">${ex(fmtTs(e.ts))}</span></td>
+        <td><span class="level ${lv.cls}"><span class="dot"></span>${esc(L(lv.zh, lv.en))}</span></td>
+        <td><span class="topic ${evCls}">${ex(ev)}</span></td>
+        <td><span class="log-msg pg-log-msg">${ex(msg)}</span></td>
+        <td><button class="row-more" type="button" data-act="webui-audit-more" data-idx="${(page - 1) * AUDIT_PAGE + i}" title="${esc(L('详情', 'Detail'))}">${ic('more')}</button></td>
+      </tr>`;
+    }).join('');
+    return `<div class="table-scroll"><table class="dt dense log-table pg-log-table pg-audit-table">
+      <colgroup><col style="width:12%"><col style="width:12%"><col style="width:18%"><col><col style="width:34px"></colgroup>
+      <thead><tr><th>${esc(L('时间', 'Time'))}</th><th>${esc(L('级别', 'Level'))}</th><th>${esc(L('事件', 'Event'))}</th><th>${esc(L('消息', 'Message'))}</th><th></th></tr></thead>
+      <tbody>${body || `<tr><td colspan="5">${emptyBox(L('暂无审计事件', 'No audit events'), L('登录、账户变更与配置写入会记录在这里', 'Sign-ins, account changes and config writes appear here'))}</td></tr>`}</tbody>
+    </table></div>`;
+  }
+  function auditFootHtml() {
+    const { all, pages, page, rows } = auditPaged();
+    const pager = `<span class="dh-pager">
+      <button class="btn icon-only dh-prev" type="button" data-act="webui-audit-page" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}">${ic('chevron')}</button>
+      <span class="mono">${page} / ${pages}</span>
+      <button class="btn icon-only" type="button" data-act="webui-audit-page" data-page="${page + 1}" ${page >= pages ? 'disabled' : ''} title="${esc(L('下一页', 'Next'))}">${ic('chevron')}</button></span>`;
+    return `<span>${esc(L('最近', 'Latest'))} ${rows.length} / ${all.length} ${esc(L('条', 'entries'))}</span>${pager}`;
+  }
+  function auditStreamCardHtml() {
+    return `<section class="card pg-audit-card">
+      <div class="card-head"><div><h2 class="card-title">${esc(L('审计日志', 'Audit log'))}</h2>
+        <div class="card-sub">${esc(L('webUI 自身操作记录 · 每页 12 条', 'webUI activity · 12 per page'))}</div></div>
+        <button class="btn icon-only" type="button" data-act="webui-audit" title="${esc(L('查看全部', 'View all'))}" aria-label="${esc(L('查看全部', 'View all'))}">${ic('more')}</button></div>
+      <div class="toolbar" style="padding-top:14px"><label class="field">${ic('search')}<input id="pgAuditSearch" value="${esc(WEBUI.auditQ || '')}" placeholder="${esc(L('搜索事件、用户或 IP…', 'Search event, user or IP…'))}" aria-label="${esc(L('搜索审计日志', 'Search audit log'))}"></label></div>
+      <div id="pgAuditChips">${auditChipsHtml()}</div>
+      <div id="pgAuditTable">${auditRowsHtml()}</div>
+      <div class="table-foot" id="pgAuditFoot">${auditFootHtml()}</div>
+    </section>`;
+  }
+  function paintAuditCardOnly() {
+    if (state.section !== 'webuiSettings') return;
+    const c = $('pgAuditChips'); if (c) c.innerHTML = auditChipsHtml();
+    const t = $('pgAuditTable'); if (t) t.innerHTML = auditRowsHtml();
+    const f = $('pgAuditFoot'); if (f) f.innerHTML = auditFootHtml();
+  }
+  function openAuditEvent(e) {
+    if (!e || !window.UI || !UI.openModal) return;
+    const lv = auditLevelOf(e);
+    const body = `<div class="rail-body tight">
+      <div class="kv"><span>${esc(L('时间', 'Time'))}</span><b class="mono">${ex(fmtTs(e.ts))}</b></div>
+      <div class="kv"><span>${esc(L('级别', 'Level'))}</span><b><span class="level ${lv.cls}"><span class="dot"></span>${esc(L(lv.zh, lv.en))}</span></b></div>
+      <div class="kv"><span>${esc(L('事件', 'Event'))}</span><b class="mono">${ex(auditEventOf(e))}</b></div>
+      <div class="kv"><span>${esc(L('用户', 'User'))}</span><b>${ex(e.username || '—')}</b></div>
+      <div class="kv"><span>${esc(L('来源 IP', 'Source IP'))}</span><b class="mono">${ex(e.ip || '—')}</b></div>
+      <div class="kv"><span>${esc(L('详情', 'Detail'))}</span><b style="white-space:normal;word-break:break-all">${ex(auditDetailOf(e) || '—')}</b></div>
+    </div>`;
+    UI.openModal({ title: L('审计事件详情', 'Audit event'), sub: ex(auditEventOf(e)), body, actions: [{ label: L('关闭', 'Close') }] });
+  }
+  window.__auditOpenEvent = openAuditEvent;
+  function webuiTokenKpiHtml() {
+    const rows = (WEBUI.tokens || []).filter((t) => !t.revoked);
+    const exp = rows.filter((t) => t.expiresAt && t.expiresAt < Date.now()).length;
+    return kpiCard({ span: 'span3', id: 'pgTokenCard', label: L('API 令牌', 'API tokens'), icon: 'lock', color: 'teal',
+      num: String(rows.length),
+      state: { dot: exp ? 'amber' : (rows.length ? 'green' : 'muted'), text: exp ? exp + L(' 个已过期', ' expired') : (rows.length ? L('有效', 'Active') : L('暂无', 'None')) },
+      footHtml: `<span>${esc(L('Bearer · 外部调用', 'Bearer · external'))}</span><button class="kpi-link" type="button" data-act="webui-tokens">${esc(L('管理', 'Manage'))} ›</button>`,
+      clickAct: 'webui-tokens' });
   }
   function webuiUsersKpiHtml() {
     const users = WEBUI.users || [];
@@ -211,89 +195,70 @@
       state: { dot: groups.length ? 'green' : 'muted', text: groups.length ? L('角色级访问', 'Role-based') : L('暂无', 'None') },
       foot: [names.slice(0, 2).join(' · ') || L('暂无用户组', 'No groups'), sys ? sys + L(' 个内置组', ' built-in') : L('内置与自定义', 'Built-in')] });
   }
-  function retentionCardHtml() {
-    const { d, stats } = dpTotals();
-    const custom = stats.filter((s) => s.custom).length;
-    return `<section class="card span3 pg-webui-tall" id="pgRetentionCard">
-        <div class="card-head"><div><h2 class="card-title">${esc(L('保留策略', 'Retention'))}</h2>
-          <div class="card-sub">${esc(L('分片 · 份数 · 天数', 'Shards · files · days'))}</div></div><span class="badge ${custom ? 'info' : 'neutral'}">${esc(custom ? L('混合', 'Mixed') : L('全局', 'Global'))}</span></div>
-        <div class="rail-body pg-webui-vals">
-          <div class="kv"><span>${esc(L('单份最大容量', 'Max file size'))}</span><b>${num(d.chunkMB, 5)} MB</b></div>
-          <div class="kv"><span>${esc(L('最大保存份数', 'Max files'))}</span><b>${num(d.maxFiles, 30)} ${esc(L('份', 'files'))}</b></div>
-          <div class="kv"><span>${esc(L('保留天数', 'Keep days'))}</span><b>${num(d.keepDays, 30)} ${esc(L('天', 'days'))}</b></div>
-          <div class="sub-note">${esc(L('超出份数覆盖最旧分片，过期分片自动清理。', 'Oldest shards are overwritten; expired shards are purged.'))}</div>
-          <div class="pg-btn-row"><button class="btn" type="button" data-act="webui-dp-adjust">${ic('sliders')}${esc(L('调整策略', 'Adjust policy'))}</button></div>
-        </div></section>`;
-  }
   function dataPolicyCardsHtml(span) {
     const cls = span == null ? 'span12' : span;
-    const { d, stats, totalFiles, totalBytes } = dpTotals();
+    const { stats, totalRows, totalBytes } = dpTotals();
     const rows = stats.map((s) => {
-      const pol = s.policy || { chunkMB: d.chunkMB, maxFiles: d.maxFiles, keepDays: d.keepDays };
       return `<tr>
-      <td data-label="${esc(L('设备', 'Device'))}"><div class="if-name"><span class="if-badge eth">rtr</span><span class="cell"><b>${ex(s.name)}</b><small class="mono">${ex(s.id)} · ${num(pol.chunkMB)} MB · ${num(pol.maxFiles)} ${esc(L('份', 'files'))} · ${num(pol.keepDays)} ${esc(L('天', 'days'))}${s.custom ? ' · ' + esc(L('独立策略', 'Custom')) : ' · ' + esc(L('继承全局', 'Global'))}</small></span></div></td>
-      <td class="r" data-label="${esc(L('分片数', 'Files'))}"><span class="num">${num(s.files)}</span></td>
-      <td class="r" data-label="${esc(L('占用', 'Size'))}"><span class="num">${fmtBytes(s.bytes)}</span></td>
-      <td class="row-actions-cell" data-label="${esc(L('操作', 'Actions'))}"><button class="row-more" type="button" data-act="dp-dev-more" data-id="${ex(s.id)}" title="${esc(L('单独调整保留策略', 'Adjust retention'))}">${ic('more')}</button></td>
+      <td data-label="${esc(L('设备', 'Device'))}"><div class="if-name"><span class="if-badge eth">rtr</span><span class="cell"><b>${ex(s.name)}</b><small class="mono">${ex(s.id)} · ${num(s.metricsRows).toLocaleString()} ${esc(L('行', 'rows'))}</small></span></div></td>
+      <td class="r" data-label="${esc(L('占用', 'Size'))}"><span class="num">${fmtBytes(s.metricsBytes)}</span></td>
+      <td class="row-actions-cell" data-label="${esc(L('操作', 'Actions'))}"><button class="row-more" type="button" data-act="dp-dev-more" data-id="${ex(s.id)}" title="${esc(L('设备操作', 'Device actions'))}">${ic('more')}</button></td>
     </tr>`;
     }).join('');
     return `${DP.err ? `<div class="${cls}"><div class="notice" style="color:var(--v2-red)">${ex(DP.err)}</div></div>` : ''}
       <section class="card ${cls}"><div class="card-head"><div><h2 class="card-title">${esc(L('各设备采集数据', 'Samples per device'))}</h2>
-        <div class="card-sub">${esc(L('速率趋势按天分片存储，重启不丢失', 'Trend stored per-day, survives restart'))}</div></div></div>
-        <div class="table-scroll"><table class="dt"><colgroup><col style="width:52%"><col style="width:16%"><col style="width:20%"><col></colgroup>
-        <thead><tr><th>${esc(L('设备', 'Device'))}</th><th class="r">${esc(L('分片数', 'Files'))}</th><th class="r">${esc(L('占用', 'Size'))}</th><th></th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="4" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无采集数据', 'No samples yet'))}</td></tr>`}</tbody></table></div>
-        <div class="table-foot"><span>${totalFiles} ${esc(L('份', 'files'))} · ${fmtBytes(totalBytes)}</span>
-          <span>${esc(L('每台设备可通过右侧三点单独调整', 'Use the row menu to tune each device'))}</span></div>
+        <div class="card-sub">${esc(L('数据存于 SQLite · 重启不丢失', 'Stored in SQLite · survives restart'))}</div></div>
+        <button class="btn" type="button" data-act="dp-policy">${ic('sliders')}${esc(L('采集策略', 'Collection policy'))}</button></div>
+        <div class="table-scroll"><table class="dt"><colgroup><col style="width:64%"><col style="width:24%"><col></colgroup>
+        <thead><tr><th>${esc(L('设备', 'Device'))}</th><th class="r">${esc(L('占用', 'Size'))}</th><th></th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="3" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无采集数据', 'No samples yet'))}</td></tr>`}</tbody></table></div>
+        <div class="table-foot"><span>${totalRows.toLocaleString()} ${esc(L('行', 'rows'))} · ${fmtBytes(totalBytes)}</span>
+          <span>${esc(L('策略对所有设备生效', 'Policy applies to all devices'))}</span></div>
       </section>`;
-  }
-  function paintDataPolicy() {
-    const c = $('content'); if (!c || state.section !== 'dataPolicy') return;
-    c.className = 'content dash pg-dataPolicy';
-    c.innerHTML = dataPolicyHtml();
   }
   function paintDataPolicyInto() {
     const box = $('pgDpBody');
     if (!box || state.section !== 'webuiSettings') return;
     box.innerHTML = dataPolicyCardsHtml('');
-    const shard = $('pgShardCard'); if (shard) shard.outerHTML = shardUsageCardHtml();
-    const ret = $('pgRetentionCard'); if (ret) ret.outerHTML = retentionCardHtml();
+    const usage = $('pgDataUsageCard'); if (usage) usage.outerHTML = dataUsageCardHtml();
   }
-  function openDataPolicyForm(deviceId) {
+  function openDataPolicyForm() {
     const d = DP.data || {};
-    const stats = Array.isArray(d.stats) ? d.stats : [];
-    const dev = deviceId ? stats.find((s) => s.id === deviceId) : null;
-    const base = (dev && dev.policy) || { chunkMB: d.chunkMB, maxFiles: d.maxFiles, keepDays: d.keepDays };
+    const cur = d.policy || 'month';
     UI.openForm({
-      title: dev ? L('调整此设备的保留策略', 'Device retention') : L('调整数据保留策略', 'Adjust data retention'),
-      sub: dev
-        ? L('仅作用于 ', 'Only for ') + dev.name + L(' 的采集分片，其余设备不受影响', ' shards; other devices keep their policy')
-        : L('作用于 /data/trend 下所有设备的采集分片', 'Applies to all device trend shards in /data/trend'),
-      note: L('单份超限自动分片；份数超限覆盖旧数据；过期桶自动清理。', 'Auto-split on size limit, overwrite oldest on file limit, purge expired buckets.'),
+      title: L('采集策略', 'Collection policy'),
+      sub: L('作用于全部设备的采样数据保留策略', 'Retention policy applied to all devices'),
+      note: L('数据统一存于 SQLite。天=今日、周=本周、月=本月、年=本年、两年=本年+去年、永久=不清理；跨周期后旧数据自动清理。', 'Stored in SQLite. Day=today, week=this week, month=this month, year=this year, two years=this+last year, forever=never purge; old periods are purged automatically.'),
       fields: [
-        { key: 'chunkMB', label: L('单份最大容量 (MB)', 'Max file size (MB)'), type: 'number', value: num(base.chunkMB, 5), hint: L('建议 5 MB · 范围 1–100', 'Suggest 5 MB · 1–100') },
-        { key: 'maxFiles', label: L('最大保存份数', 'Max files'), type: 'number', value: num(base.maxFiles, 30), hint: L('建议 30 份 · 范围 2–120', 'Suggest 30 · 2–120') },
-        { key: 'keepDays', label: L('保留天数', 'Retention days'), type: 'number', value: num(base.keepDays, 30), hint: L('建议 30 天 · 范围 1–365', 'Suggest 30 · 1–365') }
+        { key: 'policy', label: L('采集策略', 'Retention policy'), type: 'select', value: cur,
+          options: [
+            { value: 'day', label: L('天', 'Day') },
+            { value: 'week', label: L('周', 'Week') },
+            { value: 'month', label: L('月', 'Month') },
+            { value: 'year', label: L('年', 'Year') },
+            { value: 'twoyear', label: L('两年', 'Two years') },
+            { value: 'forever', label: L('永久', 'Forever') }
+          ],
+          hint: L('按所选范围保留，跨周期后旧数据自动清理；永久不清理', 'Keeps the selected range; old periods are purged at the boundary; forever never purges') }
       ],
       submitLabel: L('保存并应用', 'Save & apply'),
       onSubmit: async (v) => {
-        const body = { chunkMB: num(v.chunkMB), maxFiles: num(v.maxFiles), keepDays: num(v.keepDays) };
-        if (deviceId) body.deviceId = deviceId;
-        try { await api('/api/data-policy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-          UI.toast(dev ? L('已保存此设备的独立策略', 'Device policy saved') : L('数据保留策略已保存', 'Data retention saved'), 'ok'); loadDataPolicy();
+        try { await api('/api/data-policy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ policy: v.policy || 'month' }) });
+          UI.toast(L('采集策略已保存，已应用到全部设备', 'Collection policy saved for all devices'), 'ok'); loadDataPolicy();
         } catch (e) { UI.toast((e && e.message) || '保存失败', 'err'); return false; }
       }
     });
   }
-  function resetDataPolicy(deviceId, name) {
+  function clearDeviceSamples(deviceId, name) {
     UI.openConfirm({
-      title: L('恢复全局策略', 'Use global policy'),
-      message: (name || deviceId) + L(' 将删除独立保留策略，改回继承全局默认值。', ' will drop its override and inherit global defaults.'),
-      confirmLabel: L('恢复全局', 'Restore'),
+      title: L('删除采集数据', 'Delete samples'),
+      message: (name || deviceId) + L(' 的全部采集数据将被永久删除，且无法恢复。', ' — all collected samples will be permanently deleted.'),
+      confirmLabel: L('删除', 'Delete'),
+      danger: true,
       onConfirm: async () => {
-        try { await api('/api/data-policy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId, inherit: true }) });
-          UI.toast(L('已恢复全局策略', 'Global policy restored'), 'ok'); loadDataPolicy();
-        } catch (e) { UI.toast((e && e.message) || '恢复失败', 'err'); }
+        try { await api('/api/data-policy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'clear-data', deviceId }) });
+          UI.toast(L('已删除该设备的采集数据', 'Device samples deleted'), 'ok'); loadDataPolicy();
+        } catch (e) { UI.toast((e && e.message) || '删除失败', 'err'); }
       },
     });
   }
@@ -302,9 +267,11 @@
   const US = { tab: 'users', q: '', filter: '', users: null, groups: [], active: [], auth: { enabled: false, user: '', users: [] },
     twofa: { enabled: false, configured: false }, webPort: 0, hostPort: 0, demo: false, activeDemo: false,
     err: '', note: '', loading: false, loadedAt: 0 };
-  const WEBUI = { users: [], groups: [], caps: [], version: '', tab: 'users', q: '', chip: '', detailOpen: false, err: '', note: '', loading: false, loadedAt: 0 };
+  const WEBUI = { users: [], groups: [], caps: [], tab: 'users', q: '', chip: '', detailOpen: false, err: '', note: '', loading: false, loadedAt: 0,
+    audit: [], tokens: [], auditAt: 0, tokensAt: 0, auditQ: '', auditPage: 1, auditLevel: 'all', auditEvent: 'all' };
   const LG = { q: '', topic: 'all', level: 'all', live: true, rows: [], demo: false, err: '', note: '', loading: false, at: 0, limit: 12, sig: '', view: [] };
   const LOG_PAGE = 12;
+  const AUDIT_PAGE = 12;
   const RETENTION_KEY = 'rosCenter.logRetention';
   function logRetention() {
     const def = { days: '7', archive: true, size: '512', rotate: L('按天', 'Daily') };
@@ -335,7 +302,8 @@
     if (o.state) main += st(o.state.dot || 'muted', o.state.text || '');
     else if (o.spark) main += o.spark;
     const foot = o.footHtml || (o.foot || []).map((x) => `<span>${ex(x)}</span>`).join('');
-    return `<article class="card kpi${o.span ? ' ' + ex(o.span) : ''}"${o.id ? ` id="${ex(o.id)}"` : ''}>${head}<div class="kpi-main">${main}</div><div class="kpi-foot">${foot}</div></article>`;
+    const click = o.clickAct ? ` data-act="${ex(o.clickAct)}" role="button" tabindex="0"` : '';
+    return `<article class="card kpi${o.span ? ' ' + ex(o.span) : ''}${o.clickAct ? ' kpi-clickable' : ''}"${o.id ? ` id="${ex(o.id)}"` : ''}${click}>${head}<div class="kpi-main">${main}</div><div class="kpi-foot">${foot}</div></article>`;
   }
   function emptyBox(title, sub, btn) {
     return `<div class="pg-empty">${ic('layers')}<b>${ex(title)}</b><div>${ex(sub || '')}</div>${btn || ''}</div>`;
@@ -924,7 +892,9 @@
         ? `<span class="badge info spin-badge">${ic('refresh')}${esc(L('扫描中', 'Scanning'))}</span>`
         : outdated
           ? `<span class="badge reject">${esc(L('待更新', 'Update available'))}</span>`
-          : (scan || v !== '—') ? `<span class="badge allow">${esc(L('最新', 'Up to date'))}</span>` : `<span class="badge neutral">${esc(L('未检测', 'Not scanned'))}</span>`;
+          : (scan && scan.checking)
+            ? `<span class="badge neutral" title="${ex(String(scan.status || '').trim())}">${esc(/error|fail|timeout|could not resolve/i.test(String(scan.status || '')) ? L('检查失败', 'Check failed') : L('检测中', 'Checking'))}</span>`
+            : (scan || v !== '—') ? `<span class="badge allow">${esc(L('最新', 'Up to date'))}</span>` : `<span class="badge neutral">${esc(L('未检测', 'Not scanned'))}</span>`;
       return `<div class="update-item${busy ? ' is-scanning' : ''}">
         <span class="update-ico">${ic('download')}</span>
         <div class="update-main"><b>${ex(d.name)}</b><small>${ex(s.board || L('RouterOS', 'RouterOS'))} · ${esc(L('stable 通道', 'stable channel'))}</small></div>
@@ -1108,13 +1078,13 @@
     const hadData = !!DV.rows;
     if (!quiet && !hadData) paintDevices();
     try {
-      await loadDevices(true);
+      await loadDevices(true, !!quiet);
       DV.rows = state.devices || [];
       DV.statusAt = Date.now();
       /* 设备状态先上屏，不等更新/备份等辅助接口，新增设备的「连接中 → 在线」不会再被拖住 */
       if (state.section === 'devices') { DV.paintSig = statusSig(DV.rows); DV.paintedAt = Date.now(); paintDevices(); }
       const [up, bk, pk, fl, bc] = await Promise.all([
-        api('/api/update/status').catch(() => null),
+        loadUpdateStatus().catch(() => null),
         api('/api/backup/status').catch(() => null),
         api('/api/config?section=systemPackage').catch(() => null),
         fetchAllBackupFiles().catch(() => ({ files: [], errs: [] })),
@@ -1302,6 +1272,7 @@
         installed: (r && r.installedVersion) || '',
         latest: (r && r.latestVersion) || '',
         available: !!(r && r.available),
+        checking: !!(r && r.checking),
         status: (r && r.status) || '',
         at: Date.now(),
       };
@@ -1621,6 +1592,11 @@
         const v = (rec && rec.installed) || String((d.status || {}).version || '') || '—';
         if (rec && rec.available) {
           setRow(d.id, `<span class="scan-name">${ex(d.name)}</span><span class="scan-ver">${ex(v)}<span>→</span><b>${ex(rec.latest || '—')}</b></span><span class="badge reject">${esc(L('可更新', 'Update'))}</span><button class="btn-xs primary" type="button" data-fw-up="${ex(d.id)}">${ic('download')}${esc(L('更新', 'Update'))}</button>`, false);
+        } else if (rec && rec.checking) {
+          const why = (rec.status || '').trim();
+          const label = /error|fail|timeout|could not resolve/i.test(why)
+            ? L('检查失败', 'Check failed') : L('检测中', 'Checking');
+          setRow(d.id, `<span class="scan-name">${ex(d.name)}</span><span class="scan-ver">${ex(v)}</span><span class="badge neutral" title="${ex(why || '')}">${esc(label)}</span>`, false);
         } else {
           setRow(d.id, `<span class="scan-name">${ex(d.name)}</span><span class="scan-ver">${ex(v)}</span><span class="badge allow">${esc(L('已是最新', 'Up to date'))}</span>`, false);
         }
@@ -1842,7 +1818,7 @@
         api('/api/config?section=userGroups').catch((e) => ({ error: e.message, rows: [] })),
         api('/api/config?section=activeUsers').catch((e) => ({ error: e.message, rows: [] })),
         api('/api/auth').catch(() => null),
-        api('/api/devices').catch(() => null),
+        loadDevicesShared().catch(() => null),
         api('/api/auth/2fa/status').catch(() => null)
       ]);
       US.users = (u && u.rows) || [];
@@ -2057,18 +2033,21 @@
     if (!force && WEBUI.loadedAt && Date.now() - WEBUI.loadedAt < 8000) { paintWebuiSettings(); return; }
     WEBUI.loading = true;
     try {
-      const [u, t, authFallback, dev, health, gr] = await Promise.all([
+      const [u, t, authFallback, dev, gr, audit, tokens] = await Promise.all([
         api('/api/webui/users').catch((e) => ({ error: e.message, users: [] })),
         api('/api/auth/2fa/status').catch(() => null),
         api('/api/auth').catch(() => null),
-        api('/api/devices').catch(() => null),
-        api('/api/health').catch(() => null),
-        api('/api/groups').catch((e) => ({ error: e.message }))
+        loadDevicesShared().catch(() => null),
+        api('/api/groups').catch((e) => ({ error: e.message })),
+        loadAuditData(force).catch(() => null),
+        api('/api/api-tokens').catch(() => null)
       ]);
       WEBUI.users = (u && u.users && u.users.length) ? u.users : ((authFallback && authFallback.users) || []);
-      WEBUI.version = (health && health.version) || WEBUI.version || '';
       WEBUI.groups = (gr && Array.isArray(gr.groups)) ? gr.groups : [];
       WEBUI.caps = (gr && Array.isArray(gr.capabilities)) ? gr.capabilities : WEBUI.caps;
+      WEBUI.audit = (audit && Array.isArray(audit.events)) ? audit.events : WEBUI.audit;
+      WEBUI.tokens = (tokens && Array.isArray(tokens.tokens)) ? tokens.tokens : WEBUI.tokens;
+      WEBUI.auditAt = WEBUI.tokensAt = Date.now();
       WEBUI.err = (gr && gr.error) ? gr.error : ((u && u.error) || '');
       US.webPort = (dev && dev.webPort) || US.webPort || state.webPort || 0;
       US.hostPort = (dev && dev.hostPort) || US.hostPort || state.hostPort || 0;
@@ -2433,16 +2412,16 @@
     <div class="grid align-start pg-webui-grid">
       ${webuiUsersKpiHtml()}
       ${webuiGroupsKpiHtml()}
-      ${webuiSysVersionCardHtml()}
-      ${shardUsageCardHtml()}
+      ${webuiTokenKpiHtml()}
+      ${dataUsageCardHtml()}
       <div class="span8 pg-webui-main">
         ${webuiUserCardHtml()}
         <div id="pgDpBody" class="pg-webui-flat">${dataPolicyCardsHtml('')}</div>
-        ${window.updatesCardHtml ? window.updatesCardHtml('') : ''}
+        ${auditStreamCardHtml()}
       </div>
       <div class="span4 rail pg-webui-rail">
         ${webuiSecurityCardHtml()}
-        ${retentionCardHtml()}
+        ${window.updatesCardHtml ? window.updatesCardHtml('', true) : ''}
       </div>
     </div>`;
   }
@@ -2455,6 +2434,100 @@
     const detail = c.querySelector('.pg-webui-detail');
     if (detail) detail.addEventListener('toggle', () => { WEBUI.detailOpen = detail.open; });
     if (typeof window.updatesMount === 'function') window.updatesMount();
+  }
+  /* ---- webUI 审计日志 / API Token 详情面板 ---- */
+  async function openAuditPanel() {
+    if (!window.UI || !UI.openModal) return;
+    const d = await api('/api/audit').catch(() => null);
+    if (d && Array.isArray(d.events)) WEBUI.audit = d.events;
+    const rows = WEBUI.audit || [];
+    const body = rows.length
+      ? `<div class="table-scroll"><table class="dt"><colgroup><col style="width:88px"><col style="width:88px"><col style="width:110px"><col style="width:120px"><col></colgroup>
+          <thead><tr><th>${esc(L('时间', 'Time'))}</th><th>${esc(L('事件', 'Event'))}</th><th>${esc(L('用户', 'User'))}</th><th>${esc(L('来源 IP', 'Source IP'))}</th><th>${esc(L('详情', 'Detail'))}</th></tr></thead>
+          <tbody>${rows.slice(0, 200).map((e) => `<tr>
+            <td class="mono">${ex(fmtTs(e.ts))}</td><td class="mono">${ex(e.event)}</td>
+            <td>${ex(e.username || '—')}</td><td class="mono">${ex(e.ip || '—')}</td>
+            <td class="mono">${ex(e.detail && typeof e.detail === 'object' ? JSON.stringify(e.detail) : (e.detail || ''))}</td></tr>`).join('')}</tbody></table></div>`
+      : emptyBox(L('暂无审计事件', 'No audit events'), L('登录、账户变更与配置写入会记录在这里', 'Sign-ins, account changes and config writes appear here'));
+    UI.openModal({ title: L('审计日志', 'Audit log'), sub: L('webUI 自身操作记录 · 最近 200 条', 'webUI activity · last 200 events'), wide: true,
+      body, actions: [{ label: L('关闭', 'Close') }] });
+  }
+  function tokenRowsHtml() {
+    const rows = WEBUI.tokens || [];
+    if (!rows.length) return emptyBox(L('暂无令牌', 'No tokens'), L('创建一个 Bearer 令牌供外部脚本调用本 webUI', 'Create a Bearer token for external API calls'));
+    return `<div class="table-scroll"><table class="dt"><colgroup><col style="width:92px"><col><col style="width:130px"><col style="width:104px"><col style="width:104px"><col style="width:64px"></colgroup>
+      <thead><tr><th>${esc(L('前缀', 'Prefix'))}</th><th>${esc(L('名称', 'Name'))}</th><th>${esc(L('权限范围', 'Scopes'))}</th><th>${esc(L('创建', 'Created'))}</th><th>${esc(L('到期', 'Expires'))}</th><th></th></tr></thead>
+      <tbody>${rows.map((t) => {
+        const expired = t.expiresAt && t.expiresAt < Date.now();
+        return `<tr><td class="mono">${ex(t.prefix || '—')}</td><td>${ex(t.name || '—')}</td>
+          <td class="mono">${ex((t.scopes || []).join(' · ') || '—')}</td>
+          <td class="mono">${ex(fmtTs(t.createdAt))}</td>
+          <td class="mono">${t.revoked ? ex(L('已撤销', 'Revoked')) : expired ? ex(L('已过期', 'Expired')) : (t.expiresAt ? ex(fmtTs(t.expiresAt)) : ex(L('永不过期', 'Never')))}</td>
+          <td>${t.revoked ? '' : `<button class="btn danger sm" type="button" data-tok-revoke="${ex(t.prefix)}">${esc(L('撤销', 'Revoke'))}</button>`}</td></tr>`;
+      }).join('')}</tbody></table></div>`;
+  }
+  async function refreshTokenPanel(modal) {
+    const d = await api('/api/api-tokens').catch(() => null);
+    if (d && Array.isArray(d.tokens)) WEBUI.tokens = d.tokens;
+    const box = modal && modal.querySelector('#pgTokenList');
+    if (box) box.innerHTML = tokenRowsHtml();
+    const kpi = $('pgTokenCard'); if (kpi) kpi.outerHTML = webuiTokenKpiHtml();
+  }
+  function openTokenPanel() {
+    if (!window.UI || !UI.openModal) return;
+    const modal = UI.openModal({
+      title: L('API 令牌', 'API tokens'), sub: L('Bearer 令牌 · 供外部脚本调用本 webUI 的 API', 'Bearer tokens for external API access'), wide: true,
+      body: `<div id="pgTokenList">${tokenRowsHtml()}</div>
+        <div class="ui-hint" style="margin-top:12px">${esc(L('令牌仅在创建时显示一次，请立即复制保存；撤销后即刻失效。', 'The token is shown only once at creation — copy it immediately. Revocation takes effect at once.'))}</div>`,
+      actions: [
+        { label: L('关闭', 'Close') },
+        { label: L('创建令牌', 'Create token'), cls: 'primary', onClick: () => openTokenCreate(null) },
+      ],
+      onMount(m) {
+        m.addEventListener('click', async (e) => {
+          const btn = e.target.closest('[data-tok-revoke]'); if (!btn) return;
+          const prefix = btn.dataset.tokRevoke;
+          UI.openConfirm({ title: L('撤销令牌', 'Revoke token'), danger: true, confirmLabel: L('撤销', 'Revoke'),
+            message: L('确定撤销前缀为 ' + prefix + ' 的令牌？此操作不可恢复。', 'Revoke token ' + prefix + '? This cannot be undone.'),
+            onConfirm: async () => {
+              const r = await api('/api/api-tokens/revoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix }) }).catch((e) => ({ error: e.message }));
+              if (r && r.error) toast(r.error, 'err');
+              else { toast(L('已撤销', 'Revoked'), 'ok'); await refreshTokenPanel(m); }
+            } });
+        });
+      }
+    });
+  }
+  function openTokenCreate(parentModal) {
+    if (!window.UI || !UI.openForm) return;
+    const scopes = (WEBUI.caps || []).map((c) => (c && (c.key || c.name)) || '').filter(Boolean);
+    UI.openForm({
+      title: L('创建 API 令牌', 'Create API token'), sub: L('用于 Authorization: Bearer 调用', 'Use with Authorization: Bearer'),
+      note: L('权限范围留空表示继承当前用户的全部能力。到期时间用 Go 时长格式，如 720h（30 天）、8760h（1 年），留空表示永不过期。', 'Leave scopes empty to inherit all capabilities of the current user. Expiry uses Go duration, e.g. 720h (30 days) or 8760h (1 year); empty means never.'),
+      fields: [
+        { key: 'name', label: L('名称', 'Name'), type: 'text', value: '', placeholder: L('例如：备份脚本', 'e.g. backup script'), required: true },
+        { key: 'scopes', label: L('权限范围', 'Scopes'), type: 'text', value: '', placeholder: 'view,config:write', hint: L('逗号分隔，留空=当前用户全部权限', 'Comma-separated, empty = all of current user') },
+        { key: 'expiresIn', label: L('有效期', 'Expires in'), type: 'text', value: '720h', placeholder: '720h', hint: L('Go 时长格式，留空=永不过期', 'Go duration, empty = never') },
+      ],
+      submitLabel: L('创建', 'Create'),
+      async onSubmit(v) {
+        const body = { name: String(v.name || '').trim(), scopes: String(v.scopes || '').split(',').map((s) => s.trim()).filter(Boolean), expiresIn: String(v.expiresIn || '').trim() };
+        if (!body.name) { toast(L('请填写名称', 'Name required'), 'err'); return false; }
+        const r = await api('/api/api-tokens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch((e) => ({ error: e.message }));
+        if (r && r.error) { toast(r.error, 'err'); return false; }
+        toast(L('令牌已创建，请立即复制', 'Token created — copy it now'), 'ok');
+        /* openForm 在 onSubmit 返回后会调用 closeModal()；延后一拍再开新弹窗，避免被一起关掉 */
+        setTimeout(() => {
+          UI.openModal({ title: L('新令牌', 'New token'), sub: L('仅显示这一次', 'Shown only once'),
+            body: `<div class="ui-hint">${esc(L('请复制并妥善保存，关闭后无法再次查看完整令牌。', 'Copy and store it safely — the full token cannot be shown again.'))}</div>
+              <div class="token-show mono" id="pgNewToken">${ex(r.token)}</div>`,
+            actions: [{ label: L('复制', 'Copy'), cls: 'primary', keepOpen: true, onClick: async () => { try { await navigator.clipboard.writeText(r.token); } catch (e) { legacyCopy(r.token); } toast(L('已复制', 'Copied'), 'ok'); } },
+                      { label: L('完成', 'Done') }] });
+        }, 0);
+        await refreshTokenPanel(parentModal);
+        return true;
+      }
+    });
   }
   function downloadText(text, name, mime) {
     const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
@@ -2539,9 +2612,10 @@
     time: 'ntp', account: 'user', ssh: 'user', api: 'user', web: 'user', webfig: 'user', winbox: 'user',
   };
   const LEVEL_META = {
-    error: { zh: '错误', en: 'Error', cls: 'error' },
-    warning: { zh: '警告', en: 'Warning', cls: 'warning' },
-    info: { zh: '信息', en: 'Info', cls: 'info' },
+    error: { zh: '严重', en: 'Critical', cls: 'error' },
+    warning: { zh: '提醒', en: 'Warning', cls: 'warning' },
+    info: { zh: '正常', en: 'Normal', cls: 'info' },
+    recovered: { zh: '恢复', en: 'Recovered', cls: 'recovered' },
     debug: { zh: '调试', en: 'Debug', cls: 'info' }
   };
   function logTopic(row) {
@@ -2557,14 +2631,29 @@
     const extras = counts.filter((x) => PRIMARY_TOPICS.indexOf(x.topic) < 0).slice(0, 3).map((x) => x.topic);
     return PRIMARY_TOPICS.concat(extras).map((topic) => ({ topic, n: byTopic.get(topic) || 0 }));
   }
+  /* 通知分类规则命中：关键词按逗号分隔，整句包含即命中；与「通知分类规则」卡片同源 */
+  function notifRuleHit(row, k) {
+    const r = (notifRules()[k] || {});
+    if (r.enabled === false) return false;
+    const text = [row.message, row.topics, logTopic(row)].map((x) => String(x == null ? '' : x)).join(' ').toLowerCase();
+    return String(r.keywords || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+      .some((kw) => text.includes(kw));
+  }
+  /* 事件流级别 = 铃铛通知口径：严重红 / 提醒黄 / 正常蓝 / 恢复绿。
+     RouterOS 自带的 error/warning 话题优先，其余按可编辑规则归类。 */
   function logLevel(row) {
     const t = String(row.topics || '').toLowerCase();
     const msg = String(row.message || '');
     if (/\b(error|critical|fatal)\b/.test(t) || /(error|failed|failure|denied|timeout|中断)/i.test(msg)) return 'error';
-    if (/\bwarning\b/.test(t) || /(warning|dropped|down|exceeded)/i.test(msg)) return 'warning';
+    if (/\bwarning\b/.test(t) || /(dropped|down|exceeded)/i.test(msg)) return 'warning';
+    if (notifRuleHit(row, 'red')) return 'error';
+    if (notifRuleHit(row, 'amber')) return 'warning';
+    if (notifRuleHit(row, 'green')) return 'recovered';
+    if (notifRuleHit(row, 'blue')) return 'info';
     if (/\bdebug\b/.test(t)) return 'debug';
     return 'info';
   }
+  window.__notifLevelOf = logLevel;
   function logTs(row) {
     const m = String(row.time || '').match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
     if (!m) return null;
@@ -2590,11 +2679,12 @@
   }
   function logLevelChips() {
     const rows = LG.rows || [];
-    const counts = { all: rows.length, error: 0, warning: 0, info: 0, debug: 0 };
+    const counts = { all: rows.length, error: 0, warning: 0, info: 0, recovered: 0, debug: 0 };
     rows.forEach((r) => { const lv = logLevel(r); if (counts[lv] != null) counts[lv]++; });
     const defs = [['all', L('全部级别', 'All levels')], ['error', L('严重 / 错误', 'Errors')],
-      ['warning', L('警告', 'Warnings')], ['info', L('信息', 'Info')], ['debug', L('调试', 'Debug')]];
-    return defs.map(([lv, label]) => `<button class="chip chip-level${LG.level === lv ? ' on' : ''}${lv === 'error' && counts.error ? ' chip-danger' : ''}${lv === 'warning' && counts.warning ? ' chip-warning' : ''}" type="button" data-act="log-level" data-level="${lv}">${esc(label)} <b>${counts[lv]}</b></button>`).join('');
+      ['warning', L('提醒 / 警告', 'Warnings')], ['info', L('正常', 'Normal')],
+      ['recovered', L('恢复', 'Recovered')], ['debug', L('调试', 'Debug')]];
+    return defs.map(([lv, label]) => `<button class="chip chip-level${LG.level === lv ? ' on' : ''}${lv === 'error' && counts.error ? ' chip-danger' : ''}${lv === 'warning' && counts.warning ? ' chip-warning' : ''}${lv === 'recovered' ? ' chip-recovered' : ''}" type="button" data-act="log-level" data-level="${lv}">${esc(label)} <b>${counts[lv]}</b></button>`).join('');
   }
   function logMessageHtml(msg) {
     let s = ex(msg);
@@ -2700,31 +2790,48 @@
      通知展示在右上角铃铛；此卡片只负责定义与设置规则。 */
   const NOTIF_RULE_KEY = 'rosCenter.notifRules';
   const DEFAULT_NOTIF_RULES = {
-    red: { label: '严重', keywords: 'drop, dropped, reject, blocked', enabled: true },
-    amber: { label: '提醒', keywords: 'upgrade, firmware update, dns changed, static dns', enabled: true },
-    green: { label: '正常', keywords: 'logged in, login, api login, user authenticated', enabled: true },
-    blue: { label: '恢复', keywords: 'wireguard, wg, handshake', enabled: true },
+    red: { label: '严重', keywords: 'drop, dropped, reject, blocked, error, failed', enabled: true },
+    amber: { label: '提醒', keywords: 'upgrade, firmware update, dns changed, static dns, warning', enabled: true },
+    blue: { label: '正常', keywords: 'logged in, login, api login, user authenticated', enabled: true },
+    green: { label: '恢复', keywords: 'wireguard, wg, handshake, restored, connected', enabled: true },
   };
+  let notifRulesCache = null, notifRulesRaw = null;
   function notifRules() {
+    let raw = '';
+    try { raw = localStorage.getItem(NOTIF_RULE_KEY) || ''; } catch (e) { /* ignore */ }
+    if (notifRulesCache && raw === notifRulesRaw) return notifRulesCache;
+    let result = null;
     try {
-      const r = JSON.parse(localStorage.getItem(NOTIF_RULE_KEY) || 'null');
+      const r = JSON.parse(raw || 'null');
       if (r && typeof r === 'object') {
         const merged = Object.assign({}, DEFAULT_NOTIF_RULES, r);
-        // 名称统一由当前版本定义，避免旧浏览器缓存继续显示旧分类名。
-        Object.keys(DEFAULT_NOTIF_RULES).forEach((k) => {
-          merged[k] = Object.assign({}, merged[k], { label: DEFAULT_NOTIF_RULES[k].label });
-        });
-        return merged;
+        // 旧口径是 green=正常 / blue=恢复，升级到 blue=正常 / green=恢复 时交换关键词。
+        const oldGreen = String((r.green && r.green.keywords) || '');
+        const oldBlue = String((r.blue && r.blue.keywords) || '');
+        if (/login|logged in|authenticated/i.test(oldGreen) && /wireguard|\bwg\b|handshake/i.test(oldBlue)) {
+          merged.blue = Object.assign({}, merged.blue, { keywords: oldGreen });
+          merged.green = Object.assign({}, merged.green, { keywords: oldBlue });
+        }
+        result = merged;
       }
     } catch (e) { /* ignore */ }
-    return JSON.parse(JSON.stringify(DEFAULT_NOTIF_RULES));
+    if (!result) result = JSON.parse(JSON.stringify(DEFAULT_NOTIF_RULES));
+    // 名称统一由当前版本定义，避免旧浏览器缓存继续显示旧分类名。
+    Object.keys(DEFAULT_NOTIF_RULES).forEach((k) => {
+      result[k] = Object.assign({}, result[k], { label: DEFAULT_NOTIF_RULES[k].label });
+    });
+    notifRulesCache = result; notifRulesRaw = raw;
+    return result;
   }
-  function saveNotifRules(rules) { try { localStorage.setItem(NOTIF_RULE_KEY, JSON.stringify(rules)); } catch (e) { /* ignore */ } }
+  function saveNotifRules(rules) {
+    notifRulesCache = null; notifRulesRaw = null;
+    try { localStorage.setItem(NOTIF_RULE_KEY, JSON.stringify(rules)); } catch (e) { /* ignore */ }
+  }
   function openNotifRules() {
     const rules = notifRules();
     const colors = [['red', L('红色 · 严重', 'Red · critical')], ['amber', L('黄色 · 提醒', 'Amber · warning')],
-      ['green', L('绿色 · 正常', 'Green · normal')], ['blue', L('蓝色 · 恢复', 'Blue · recovered')]];
-    const dots = { red: 'is-red', amber: 'is-amber', green: 'is-green', blue: 'is-blue' };
+      ['blue', L('蓝色 · 正常', 'Blue · normal')], ['green', L('绿色 · 恢复', 'Green · recovered')]];
+    const dots = { red: 'is-red', amber: 'is-amber', blue: 'is-blue', green: 'is-green' };
     const fields = colors.map(([k, label]) => ({
       key: k + '_kw', label: label + ' — ' + L('匹配关键词', 'keywords'),
       value: (rules[k] || {}).keywords || '', full: true,
@@ -2743,7 +2850,7 @@
   }
   function logNotices() {
     const rules = notifRules();
-    const conf = [['red', 'is-red'], ['amber', 'is-amber'], ['green', 'is-green'], ['blue', 'is-blue']];
+    const conf = [['red', 'is-red'], ['amber', 'is-amber'], ['blue', 'is-blue'], ['green', 'is-green']];
     return conf.map(([k, dot]) => {
       const r = rules[k] || {};
       return { dot, label: r.label || k, sub: (r.enabled ? '' : L('已停用 · ', 'Disabled · ')) + (r.keywords || '—'), rule: k };
@@ -2766,7 +2873,7 @@
     const buf = logBufferStats(), pref = logRetention();
     return `
       <section class="card pg-notif-card">
-        <div class="card-head"><div><h2 class="card-title">${esc(L('通知分类规则', 'Notification rules'))}</h2><div class="card-sub">${esc(L('定义哪些日志在右上角铃铛显示为红 / 黄 / 绿 / 蓝', 'Define which logs show red / amber / green / blue in the bell'))}</div></div>
+        <div class="card-head"><div><h2 class="card-title">${esc(L('通知分类规则', 'Notification rules'))}</h2><div class="card-sub">${esc(L('定义哪些日志在右上角铃铛显示为红 / 黄 / 蓝 / 绿', 'Define which logs show red / amber / blue / green in the bell'))}</div></div>
           ${canEditNow() ? `<button class="btn ghost" type="button" data-act="log-notif-rules">${ic('filter')}${esc(L('编辑规则', 'Edit rules'))}</button>` : ''}</div>
         <div class="ui-notif pg-notif-list">${notices.map((it) =>
           `<button class="ui-notif-item" type="button"${canEditNow() ? ` data-act="log-notif-rule" data-rule="${ex(it.rule)}"` : ''}><span class="dot ${ex(it.dot)}"></span><div><b>${esc(it.label)}</b><small>${esc(it.sub)}</small></div></button>`
@@ -2846,7 +2953,7 @@
     if (LG.loading) return;
     LG.loading = true;
     try {
-      const r = await api('/api/config?section=logs');
+      const r = await loadLogsData();
       const rows = (r && r.rows) || [];
       rows.sort((a, b) => (logTs(b) || 0) - (logTs(a) || 0));
       const sig = rows.length + ':' + (rows[0] ? (rows[0]['id'] || rows[0].message || '') : '') + ':' + (rows[rows.length - 1] ? (rows[rows.length - 1]['id'] || rows[rows.length - 1].message || '') : '');
@@ -2964,18 +3071,19 @@
     const act = el.dataset.act;
     if (!act) return;
     if (!CUSTOM.has(state.section)) return;
+    if (act === 'dp-policy') {
+      openDataPolicyForm();
+      return;
+    }
     if (act === 'dp-dev-more') {
       const id = el.dataset.id || '';
       const s = (Array.isArray(DP.data && DP.data.stats) ? DP.data.stats : []).find((x) => x.id === id);
       const name = (s && s.name) || id;
       UI.openMenu(el, [
-        { label: L('调整此设备策略…', 'Adjust device policy…'), icon: 'i-sliders', action: () => openDataPolicyForm(id) },
-        { sep: true },
-        { label: L('恢复全局策略', 'Use global policy'), icon: 'i-refresh', disabled: !(s && s.custom), action: () => resetDataPolicy(id, name) },
+        { label: L('删除采集数据', 'Delete samples'), icon: 'i-trash', danger: true, action: () => clearDeviceSamples(id, name) },
       ]);
       return;
     }
-    if (state.section === 'connectionStats') return;
     if (act.startsWith('dev-')) {
       if (act === 'dev-tab') {
         DV.tab = el.dataset.tab || 'devices';
@@ -3043,7 +3151,12 @@
       else if (act === 'webui-2fa') openTwoFactorModal();
       else if (act === 'webui-backup') doWebuiBackup();
       else if (act === 'webui-import') doWebuiRestore();
-      else if (act === 'webui-dp-adjust') openDataPolicyForm();
+      else if (act === 'webui-audit') openAuditPanel();
+      else if (act === 'webui-audit-page') { WEBUI.auditPage = num(el.dataset.page, 1); paintAuditCardOnly(); }
+      else if (act === 'webui-audit-level') { WEBUI.auditLevel = el.dataset.level || 'all'; WEBUI.auditPage = 1; paintAuditCardOnly(); }
+      else if (act === 'webui-audit-event') { WEBUI.auditEvent = el.dataset.event || 'all'; WEBUI.auditPage = 1; paintAuditCardOnly(); }
+      else if (act === 'webui-audit-more') { const e = auditFiltered()[num(el.dataset.idx, 0)]; if (e) openAuditEvent(e); }
+      else if (act === 'webui-tokens') openTokenPanel();
       return;
     }
     if (act.startsWith('log-')) {
@@ -3062,6 +3175,7 @@
     if (t.id === 'pgDevSearch') { DV.q = t.value; paintDevTableOnly(); return; }
     if (t.id === 'pgUsrSearch') { US.q = t.value; paintUsersPanel(); return; }
     if (t.id === 'pgWebuiSearch') { WEBUI.q = t.value; paintWebuiTableOnly(); return; }
+    if (t.id === 'pgAuditSearch') { WEBUI.auditQ = t.value; WEBUI.auditPage = 1; paintAuditCardOnly(); return; }
     if (t.id === 'pgLogSearch') { LG.q = t.value; LG.limit = LOG_PAGE; paintLogTableOnly(); }
   }
 
@@ -3085,11 +3199,6 @@
       c.innerHTML = usersHtml();
       if (!US.users || Date.now() - US.loadedAt > 15000) loadUsersData();
       else paintUsers();
-      return;
-    }
-    if (state.section === 'connectionStats') {
-      c.innerHTML = connectionStatsHtml();
-      loadConnectionStats();
       return;
     }
     if (state.section === 'webuiSettings') {
@@ -3120,6 +3229,10 @@
       };
     }
     LG.live = true;
+    /* 共享源事件：通知铃/路由页拉到日志后，日志中心页同步刷新（命中缓存，不再发请求） */
+    window.addEventListener('logs-data', () => {
+      if (state.section === 'logsCenter' && LG.rows.length) loadLogs();
+    });
     if (CUSTOM.has(state.section) && $('content') && !$('content').classList.contains('pg-' + customClass(state.section))) {
       renderCustomPage();
     }

@@ -185,32 +185,6 @@ html[data-scheme="dark"] .ui-v2 .topbar .theme-btn .moon-ico { display: block; }
 
 /* 配色选择 */
 .ui-menu { max-height: min(76vh, 640px); overflow-y: auto; }
-.ui-palette { padding: 6px 8px 8px; border-top: 1px solid var(--v2-line-soft); }
-.ui-palette-head { padding: 4px 4px 6px; font-size: 10.5px; font-weight: 600; color: var(--v2-faint); letter-spacing: .04em; }
-.ui-palette-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
-.ui-pal {
-  display: flex; align-items: center; gap: 7px; padding: 5px 7px; border: 1px solid transparent;
-  border-radius: 7px; background: transparent; font: inherit; font-size: 11px; color: var(--v2-ink-2);
-  text-align: left; min-width: 0;
-}
-.ui-pal:hover { background: var(--v2-surface-3); }
-.ui-pal.on { border-color: color-mix(in srgb, var(--v2-accent) 45%, transparent); background: var(--v2-accent-soft); color: var(--v2-accent-ink); }
-.ui-pal b { font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ui-pal .sw { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
-.ui-pal.on .sw { box-shadow: 0 0 0 2px var(--v2-surface), 0 0 0 3px color-mix(in srgb, var(--v2-accent) 55%, transparent); }
-.sw-default { background: linear-gradient(135deg, #2563eb 50%, #eef2ff 50%); }
-.sw-ocean { background: linear-gradient(135deg, #1f8fbf 50%, #e6f6fb 50%); }
-.sw-aurora { background: linear-gradient(135deg, #9b7cff 50%, #2ab8e0 50%); }
-.sw-sakura { background: linear-gradient(135deg, #d9668f 50%, #ffe6ee 50%); }
-.sw-forest { background: linear-gradient(135deg, #2f8f5b 50%, #e8f6ee 50%); }
-.sw-amber { background: linear-gradient(135deg, #d9851c 50%, #fff3e0 50%); }
-.sw-violet { background: linear-gradient(135deg, #6d5ce0 50%, #efeaff 50%); }
-.sw-coffee { background: linear-gradient(135deg, #a9773f 50%, #f5ece2 50%); }
-.sw-mint { background: linear-gradient(135deg, #1f9e8f 50%, #e3f8f4 50%); }
-.sw-mono { background: linear-gradient(135deg, #4a4a4a 50%, #ececec 50%); }
-.sw-glass { background: linear-gradient(135deg, #2f6ae8 50%, rgba(255,255,255,.35) 50%); }
-.sw-porcelain { background: linear-gradient(135deg, #1a4f9c 50%, #f4f7fc 50%); }
-.sw-liquid { background: linear-gradient(135deg, #2f6ae8 50%, #8b5cf6 50%); }
 
 /* 菜单与弹窗在 #content 之外：补齐图标描边与提示条样式 */
 .ui-v2 .ui-menu svg.i,

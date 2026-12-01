@@ -22,7 +22,6 @@ var routeCaps = map[string]string{
 	"GET /api/config":                 "view",
 	"GET /api/ip-rates":               "view",
 	"GET /api/snapshot":               "view",
-	"GET /api/security":               "view",
 	"GET /api/link-quality":           "view",
 	"GET /api/dhcp/leases":            "view",
 	"POST /api/usage":                 "config:write",
@@ -42,21 +41,16 @@ var routeCaps = map[string]string{
 	"GET /api/webui/backup":           "device:backup",
 	"POST /api/webui/restore":         "device:backup",
 	"POST /api/quicksetup/apply":      "quicksetup:apply",
-	"GET /api/routeros/export":        "secrets:view",
-	"POST /api/routeros/import":       "config:write",
 	"POST /api/routeros/import-file":  "config:write",
 	"POST /api/quicksetup/preview":    "view",
 	"POST /api/quicksetup/script":     "config:write",
-	"GET /api/ping/stream":            "view",
 	"POST /api/wifi/scan":             "view",
 	"POST /api/link-quality/netwatch": "config:write",
 	"GET /api/update/status":          "view",
 	"POST /api/update/check":          "config:write",
 	"POST /api/update/config":         "config:write",
 	"GET /api/update/self/status":     "view",
-	"GET /api/update/self/result":     "view",
 	"POST /api/update/self/apply":     "update:apply",
-	"POST /api/update/self/clear":     "update:apply",
 	"GET /api/audit":                  "audit:view",
 	"GET /api/webui/users":            "users:manage",
 	"POST /api/webui/users":           "users:manage",
@@ -74,7 +68,6 @@ var routeCaps = map[string]string{
 	"POST /api/auth/2fa/enable":       "secrets:view",
 	"POST /api/auth/2fa/disable":      "secrets:view",
 	"GET /api/backup/files":           "view",
-	"GET /api/export":                 "view",
 	"POST /api/user/avatar":           "view",
 }
 
@@ -452,9 +445,6 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/ip-rates" && r.Method == "GET":
 		s.handleIPRates(w, r)
 
-	case p == "/api/security" && r.Method == "GET":
-		s.handleSecurity(w, r)
-
 	case p == "/api/link-quality" && r.Method == "GET":
 		s.handleLinkQuality(w, r)
 
@@ -463,12 +453,6 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 
 	case p == "/api/action" && r.Method == "POST":
 		s.handleAction(w, r)
-
-	case p == "/api/routeros/export" && r.Method == "GET":
-		s.handleRouterOSExport(w, r)
-
-	case p == "/api/routeros/import" && r.Method == "POST":
-		s.handleRouterOSImport(w, r)
 
 	case p == "/api/routeros/import-file" && r.Method == "POST":
 		s.handleRouterOSImportFile(w, r)
@@ -485,17 +469,14 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/update/config" && r.Method == "POST":
 		s.handleUpdateConfig(w, r)
 
-	case (p == "/api/update/self/status" || p == "/api/update/self/result") && r.Method == "GET":
+	case p == "/api/update/self/status" && r.Method == "GET":
 		s.handleSelfUpdate(w, r)
 
 	case p == "/api/update/download" && r.Method == "POST":
 		s.err(w, 400, "Docker 部署请直接拉取新镜像，无需下载安装包")
 
-	case (p == "/api/update/self/apply" || p == "/api/update/self/clear") && r.Method == "POST":
+	case p == "/api/update/self/apply" && r.Method == "POST":
 		s.handleSelfUpdate(w, r)
-
-	case p == "/api/ping/stream" && r.Method == "GET":
-		s.handlePingStream(w, r)
 
 	case p == "/api/wifi/scan" && r.Method == "POST":
 		s.handleWifiScan(w, r)
@@ -544,9 +525,6 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 
 	case p == "/api/config" && r.Method == "POST":
 		s.handleConfigPost(w, r)
-
-	case p == "/api/export" && r.Method == "GET":
-		s.handleExport(w, r)
 
 	case p == "/api/webui/backup" && r.Method == "GET":
 		s.handleBackup(w, r)

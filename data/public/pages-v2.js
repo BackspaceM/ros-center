@@ -39,7 +39,12 @@
   }
   function sparkSvg(vals, color) {
     vals = (vals || []).map((v) => n2(v));
-    if (vals.length < 2) return '';
+    /* 点数不足时保持等高 SVG，避免月档只有1天数据时卡片变矮、下方卡片上移。
+       单点画居中短线+圆点（表示有采样但不足以成趋势），零点留空占位。 */
+    if (!vals.length) return '<svg class="spark' + (color ? ' ' + color : '') + '" viewBox="0 0 96 34" preserveAspectRatio="none" aria-hidden="true"></svg>';
+    if (vals.length === 1) return '<svg class="spark' + (color ? ' ' + color : '') + '" viewBox="0 0 96 34" preserveAspectRatio="none" aria-hidden="true">' +
+      '<line x1="30" y1="17" x2="66" y2="17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.5"/>' +
+      '<circle cx="48" cy="17" r="3" fill="currentColor"/></svg>';
     const max = Math.max.apply(null, vals) || 1, W = 96, H = 34;
     const d = vals.map((v, i) => 'L' + (3 + i * (W - 6) / (vals.length - 1)).toFixed(1) + ' ' + (H - 3 - (v / max) * (H - 8)).toFixed(1)).join(' ');
     return '<svg class="spark' + (color ? ' ' + color : '') + '" viewBox="0 0 96 34" preserveAspectRatio="none"><path d="' + d.replace(/^L/, 'M') + '" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>';
@@ -50,10 +55,10 @@
     if (!series.length) return '<svg class="area-chart" viewBox="0 0 900 280" preserveAspectRatio="none"><text x="450" y="140" text-anchor="middle" style="fill:var(--v2-faint);font-size:13px">等待采样数据…</text></svg>';
     const n = series.length;
     const max = Math.max(1, Math.max.apply(null, series.map((s) => n2(s.rx) + n2(s.tx))));
-    const X = (i) => n <= 1 ? 0 : i * W / (n - 1);
+    const X = (i) => n <= 1 ? W / 2 : i * W / (n - 1);
     const Y = (v) => bot - (n2(v) / max) * (bot - top);
     const line = (k) => series.map((s, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(s[k]).toFixed(1)).join(' ');
-    const area = (k) => line(k) + ' L ' + W + ' ' + bot + ' L 0 ' + bot + ' Z';
+    const area = (k) => n <= 1 ? '' : line(k) + ' L ' + W + ' ' + bot + ' L 0 ' + bot + ' Z';
     let peakI = 0;
     series.forEach((s, i) => { if (n2(s.rx) + n2(s.tx) > n2(series[peakI].rx) + n2(series[peakI].tx)) peakI = i; });
     const grid = [16, 76, 136, 196, 256].map((y) => '<line x1="0" y1="' + y + '" x2="900" y2="' + y + '" class="grid-line"/>').join('');
@@ -90,11 +95,12 @@
      流量统计页（完全重写，接 /api/usage 真实数据）
      ============================================================ */
   const RANGE_TABS = [
-    ['24h', () => L('24 小时', '24 hours'), 'today'],
-    ['7d', () => L('7 天', '7 days'), 'week'],
-    ['30d', () => L('30 天', '30 days'), 'month'],
+    ['day', () => L('天', 'Day'), 'today'],
+    ['week', () => L('周', 'Week'), 'week'],
+    ['month', () => L('月', 'Month'), 'month'],
+    ['year', () => L('年', 'Year'), 'year'],
   ];
-  let v2StatsTab = '24h';
+  let v2StatsTab = 'day';
   /* 流量统计页独立网口选择：与仪表盘 selectedIface、接口页 WAN 设置完全解耦。
      支持多选（多 WAN）：'__all__' = 全部接口；JSON 数组 = 多个接口的真实计数聚合。 */
   function statsIfaceKey() { return 'ros-stats-iface:' + (state.deviceId || 'default'); }
@@ -167,8 +173,9 @@
   let v2StatsKpiPending = true;
   /* 延迟求值：语言切换后重绘时取到当前语言的文案 */
   function rangeKpiLabels() {
-    if (v2StatsTab === '7d') return [L('7 天总流量', '7-day total'), L('7 天下行', '7-day download'), L('7 天上行', '7-day upload')];
-    if (v2StatsTab === '30d') return [L('30 天总流量', '30-day total'), L('30 天下行', '30-day download'), L('30 天上行', '30-day upload')];
+    if (v2StatsTab === 'week') return [L('本周总流量', 'Week total'), L('本周下行', 'Weekly download'), L('本周上行', 'Weekly upload')];
+    if (v2StatsTab === 'month') return [L('本月总流量', 'Month total'), L('本月下行', 'Monthly download'), L('本月上行', 'Monthly upload')];
+    if (v2StatsTab === 'year') return [L('本年总流量', 'Year total'), L('本年下行', 'Yearly download'), L('本年上行', 'Yearly upload')];
     return [L('今日总流量', 'Today total'), L('今日下行', 'Today download'), L('今日上行', 'Today upload')];
   }
   function pctChange(cur, prev) {
@@ -176,36 +183,52 @@
     const p = ((cur - prev) / prev) * 100;
     return (p >= 0 ? '+' : '') + p.toFixed(1) + '%';
   }
+  /* 对比文案随档位变化：今日较昨日、本周较上周、本月较上月、本年较去年。 */
+  function compareLabel(range) {
+    if (range === 'week') return L('较上周', 'vs last week');
+    if (range === 'month') return L('较上月', 'vs last month');
+    if (range === 'year') return L('较去年', 'vs last year');
+    return L('较昨日', 'vs yesterday');
+  }
   function statsKpis(d) {
-    const range = ['today','week','month','total'].indexOf(state.usageRange) >= 0 ? state.usageRange : 'today';
+    const range = ['today','week','month','year','total'].indexOf(state.usageRange) >= 0 ? state.usageRange : 'today';
     const v = (d && d[range]) || { rx: 0, tx: 0 };
     const totalB = n2(v.rx) + n2(v.tx);
     const total = bytes(totalB), rx = bytes(v.rx), tx = bytes(v.tx);
     const series = (d && d.series && d.series[range]) || [];
-    const peak = (d && d.peak) || { rx: 0, tx: 0, total: 0, at: 0 };
-    const yv = (d && d.yesterday) || { rx: 0, tx: 0 };
-    const yTotal = n2(yv.rx) + n2(yv.tx);
+    /* 峰值速率：后端从采样库的真实瞬时 bps 按范围计算，不再用「日流量÷86400」的日均值冒充峰值 */
+    const peaks = (d && d.peaks) || {};
+    const peak = peaks[range] || (d && d.peak) || { rx: 0, tx: 0, total: 0, at: 0 };
+    /* 同期对比：优先用后端按档位返回的 compare（昨日/上周/上月/去年同一时段），
+       旧接口无 compare 时回退到 yesterday（仅今日档准确）。 */
+    const cmp = (d && d.compare && d.compare[range]) || (range === 'today' ? (d && d.yesterday) : null) || { rx: 0, tx: 0 };
+    const yTotal = n2(cmp.rx) + n2(cmp.tx);
+    const cmpText = yTotal > 0 ? pctChange(totalB, yTotal) : '—';
     const kpiLabels = rangeKpiLabels();
     const rxPct = totalB > 0 ? (n2(v.rx) / totalB * 100).toFixed(1) : '0.0';
     const txPct = totalB > 0 ? (n2(v.tx) / totalB * 100).toFixed(1) : '0.0';
-    /* 峰值也跟随所选范围：24h 用 API 的瞬时峰值，7d/30d 用该范围最大桶的真实均值（与速率趋势卡片一致） */
-    let peakBps = n2(peak.total), peakTime = peak.at ? new Date(peak.at).toTimeString().slice(0, 5) : '—';
-    if (range !== 'today' && series.length) {
-      let pi = 0;
-      series.forEach((s, i) => { if (n2(s.rx) + n2(s.tx) > n2(series[pi].rx) + n2(series[pi].tx)) pi = i; });
-      peakBps = (n2(series[pi].rx) + n2(series[pi].tx)) * 8 / 3600;
-      peakTime = series[pi].label || peakTime;
-    }
+    const peakBps = n2(peak.total);
+    const peakTime = peak.at
+      ? new Date(peak.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+      : '—';
     const peakR = rate(peakBps);
-    /* 区间均速：由所选范围的累计值与时长计算，与 KPI 一起冻结，不随实时速率跳动 */
-    const spanSec = { today: 86400, week: 7 * 86400, month: 30 * 86400, total: 0 }[range] || 86400;
-    const avg = (bps) => rate(spanSec > 0 ? bps * 8 / spanSec : 0);
+    /* 区间均速：累计字节 ÷ 自然周期总秒数（今日86400 / 本周604800 / 本月86400×当月天数 / 本年86400×当年天数）。
+       峰值不走这里，峰值是后端从采样库取的真实瞬时最高速率。 */
+    const nowD = new Date();
+    const daysInMonth = new Date(nowD.getFullYear(), nowD.getMonth() + 1, 0).getDate();
+    const yearStartD = new Date(nowD.getFullYear(), 0, 1);
+    const daysInYear = Math.round((new Date(nowD.getFullYear(), 11, 31) - yearStartD) / 86400000) + 1;
+    const spanSec = {
+      today: 86400, week: 7 * 86400,
+      month: daysInMonth * 86400, year: daysInYear * 86400, total: 0
+    }[range] || 86400;
+    const avg = (bytesVal) => rate(spanSec > 0 ? n2(bytesVal) * 8 / spanSec : 0);
     const avgR = avg(n2(v.rx)), avgT = avg(n2(v.tx));
-    const vsY = L('较昨日', 'vs yesterday'), share = L('占', 'Share');
+    const vsY = compareLabel(range), share = L('占', 'Share');
     return [
       kpiCard({ label: kpiLabels[0], icon: 'chart', color: 'blue', num: total.v, unit: total.u,
         state: { dot: d && d.dataReal ? 'green' : 'amber', text: d && d.dataReal ? L('正常', 'OK') : L('演示', 'Demo') },
-        foot: [vsY + ' ' + pctChange(totalB, yTotal), statsIfaceLabel()] }),
+        foot: [vsY + ' ' + cmpText, statsIfaceLabel()] }),
       kpiCard({ label: kpiLabels[1], icon: 'down', color: 'teal', num: rx.v, unit: rx.u,
         spark: sparkSvg(series.map((s) => s.rx), 'teal'), foot: [share + ' ' + rxPct + '%', L('均速', 'Avg') + ' ' + avgR.v + ' ' + avgR.u] }),
       kpiCard({ label: kpiLabels[2], icon: 'up', color: 'violet', num: tx.v, unit: tx.u,
@@ -221,20 +244,29 @@
       const s = series[sk] || [];
       const cur = (d && d.rate) || { rx: 0, tx: 0 };
       const on = key === v2StatsTab ? ' on' : '';
-      const maxV = s.reduce((a, x) => Math.max(a, n2(x.rx) + n2(x.tx)), 0);
+      /* 峰值取后端真实瞬时 bps，不用图表日均推算 */
+      const peaks = (d && d.peaks) || {};
+      const pk = peaks[sk] || (d && d.peak) || { total: 0 };
+      const peakR = rate(n2(pk.total));
       /* 横轴刻度按数据实际位置取标签：与折线 X(i)=i/(n-1) 及 space-between 布局对齐，
          避免固定 00/06/12/18 刻度与「只到当前小时」的序列错位（指着的时间对不上） */
       const TICKS = 5;
-      const xs = s.length <= TICKS
-        ? s.map((x) => x.label)
-        : Array.from({ length: TICKS }, (_, j) => s[Math.round(j / (TICKS - 1) * (s.length - 1))].label);
+      const idxs = s.length <= TICKS
+        ? s.map((_, i) => i)
+        : Array.from({ length: TICKS }, (_, j) => Math.round(j / (TICKS - 1) * (s.length - 1)));
       return '<div class="tab-panel' + on + '" data-panel="' + key + '">' +
         '<div class="chart-head"><div class="legend">' +
         '<span><i class="rx"></i>' + L('下行', 'RX') + '<b>' + rate(cur.rx).v + ' ' + rate(cur.rx).u + '</b></span>' +
         '<span><i class="tx"></i>' + L('上行', 'TX') + '<b>' + rate(cur.tx).v + ' ' + rate(cur.tx).u + '</b></span></div>' +
-        '<span class="toolbar-note">' + L('峰值', 'Peak') + ' ' + rate(maxV * 8 / 3600).v + ' ' + rate(maxV * 8 / 3600).u + ' · ' + L('真实计数', 'real counters') + '</span></div>' +
+        '<span class="toolbar-note">' + L('峰值', 'Peak') + ' ' + peakR.v + ' ' + peakR.u + ' · ' + L('真实瞬时', 'real instant') + '</span></div>' +
         '<div class="chart-body"><div class="chart-wrap tall">' + areaSvg(s, 'st' + key) + '</div>' +
-        '<div class="chart-x">' + xs.map((x) => '<span>' + esc2(x) + '</span>').join('') + '</div></div></div>';
+        '<div class="chart-x">' + idxs.map((idx, j) => {
+          const pct = s.length <= 1 ? 50 : idx / (s.length - 1) * 100;
+          const pos = j === 0 ? 'left:0;transform:none'
+            : j === idxs.length - 1 ? 'left:100%;transform:translateX(-100%)'
+            : 'left:' + pct.toFixed(2) + '%;transform:translateX(-50%)';
+          return '<span style="position:absolute;' + pos + '">' + esc2(s[idx].label) + '</span>';
+        }).join('') + '</div></div></div>';
     }).join('');
   }
 
@@ -416,7 +448,7 @@
       }
     }
     /* KPI 累计量随每 2 秒轮询实时增长（单调递增，不会跳变）；峰值仍按所选范围取真实最大值 */
-    if (d && (d.today || d.week || d.month)) {
+    if (d && (d.today || d.week || d.month || d.year)) {
       set('v2StatsKpis', statsKpis(d));
       v2StatsKpiPending = false;
     }
@@ -427,11 +459,8 @@
     bindStatsTabs();
     bindNavLinks();
     bindAreaHover(document.getElementById('v2StatsCharts'));
-    // 异步补主机速率
-    if (!window.__v2IpRatesTs || Date.now() - window.__v2IpRatesTs > 8000) {
-      window.__v2IpRatesTs = Date.now();
-      api('/api/ip-rates').then((r) => { window.__v2IpRates = (r && r.rows) || []; if (state.section === 'trafficStats') set('v2StatsSide', statsSide(d)); }).catch(() => {});
-    }
+    // 主机速率走全局共享源（WS 实时帧 + HTTP 兜底），不再单独请求 /api/ip-rates
+    if (typeof window.loadRateData === 'function') window.loadRateData();
   }
 
   function bindStatsTabs() {
@@ -440,14 +469,16 @@
     c.querySelectorAll('.panel-tabs [data-tab]').forEach((b) => {
       b.onclick = () => {
         const key = b.dataset.tab;
-        const map = { '24h': 'today', '7d': 'week', '30d': 'month' };
+        const map = { 'day': 'today', 'week': 'week', 'month': 'month', 'year': 'year' };
+        if (!map[key]) return;
         v2StatsTab = key;
-        if (map[key]) state.usageRange = map[key];
+        state.usageRange = map[key];
         c.querySelectorAll('.panel-tabs [data-tab]').forEach((x) => x.classList.toggle('on', x === b));
-        c.querySelectorAll('[data-panel]').forEach((x) => x.classList.toggle('on', x.dataset.panel === key));
-        /* 切换时间范围：图表先切到对应面板，KPI 等新范围数据回来后再冻结刷新一次 */
+        /* 后端一次已返回全部时间范围的数据，切换只重绘，避免每次都请求 /api/usage 造成等待 */
         v2StatsKpiPending = true;
-        if (typeof refreshUsageData === 'function') refreshUsageData();
+        const cached = state.usageData;
+        if (cached && typeof paintTrafficStats === 'function') paintTrafficStats(cached);
+        else if (typeof refreshUsageData === 'function') refreshUsageData();
       };
     });
   }
@@ -461,7 +492,7 @@
 
   window.renderTrafficStats = function renderTrafficStatsV2(range) {
     if (range) state.usageRange = range;
-    if (['today','week','month','total'].indexOf(state.usageRange) < 0) state.usageRange = 'today';
+    if (['today','week','month','year','total'].indexOf(state.usageRange) < 0) state.usageRange = 'today';
     v2StatsKpiPending = true;   // 每次进入页面（含语言切换重绘）重置，KPI 在首次数据到达时算一次
     const dd = state.usageData || {};
     const c = document.getElementById('content');
@@ -669,11 +700,8 @@
     }
     box.innerHTML = html;
     c.classList.remove('dash');   // 虚拟页原功能 DOM 依赖旧样式，不加 dash
-    // 拉一次 ip-rates 供 IP 监控 KPI 用
-    if (secId === 'ipMonitor' && (!window.__v2IpRatesTs || Date.now() - window.__v2IpRatesTs > 8000)) {
-      window.__v2IpRatesTs = Date.now();
-      api('/api/ip-rates').then((r) => { window.__v2IpRates = (r && r.rows) || []; if (state.section === 'ipMonitor') injectVirtualKpis('ipMonitor'); }).catch(() => {});
-    }
+    // 主机速率走全局共享源（WS 实时帧 + HTTP 兜底），不再单独请求 /api/ip-rates
+    if (secId === 'ipMonitor' && typeof window.loadRateData === 'function') window.loadRateData();
   }
   window.__v2TopoKpiRefresh = function () { /* 拓扑页已使用原生 KPI 行，无需外部注入 */ };
   // 包装 renderPage，在虚拟页渲染后注入 KPI
@@ -698,4 +726,9 @@
       return r;
     };
   }
+  /* 共享速率数据到达时刷新虚拟页 KPI：流量统计侧栏 / IP 监控 KPI */
+  window.addEventListener('rate-data', () => {
+    if (state.section === 'trafficStats' && state.usageData) set('v2StatsSide', statsSide(state.usageData));
+    else if (state.section === 'ipMonitor') injectVirtualKpis('ipMonitor');
+  });
 })();

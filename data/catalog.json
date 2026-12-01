@@ -4581,20 +4581,6 @@
       "virtual": true
     },
     {
-      "id": "connectionStats",
-      "group": "overview",
-      "path": null,
-      "fields": [],
-      "title": {
-        "zh": "连接统计",
-        "en": "Connection stats"
-      },
-      "toggle": false,
-      "writable": false,
-      "columns": [],
-      "virtual": true
-    },
-    {
       "id": "interfacesCenter",
       "group": "network",
       "path": null,
@@ -9990,20 +9976,6 @@
       "title": {
         "zh": "数据持久化",
         "en": "Data persistence"
-      },
-      "toggle": false,
-      "writable": false,
-      "columns": [],
-      "virtual": true
-    },
-    "connectionStats": {
-      "id": "connectionStats",
-      "group": "overview",
-      "path": null,
-      "fields": [],
-      "title": {
-        "zh": "连接统计",
-        "en": "Connection stats"
       },
       "toggle": false,
       "writable": false,

@@ -60,7 +60,7 @@ type Store struct {
 	ch        chan event
 	stop      chan struct{}
 	done      chan struct{}
-	retain    atomic.Int64
+	policy    atomic.Value // string：全局唯一保留档位（day/week/month/year），对所有设备生效
 	agg       map[string]*bucket
 	resAgg    map[string]*resBucket
 	lastPrune time.Time
@@ -86,7 +86,7 @@ func Open(dir string) (*Store, error) {
 		stop: make(chan struct{}), done: make(chan struct{}),
 		agg: map[string]*bucket{}, resAgg: map[string]*resBucket{},
 	}
-	s.retain.Store(30)
+	s.policy.Store("month")
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -97,14 +97,77 @@ func Open(dir string) (*Store, error) {
 
 func (s *Store) Path() string { return s.path }
 
-func (s *Store) SetRetentionDays(days int) {
-	if days < 1 {
-		days = 1
+// NormalizePolicy 把保留档位归一化为 day/week/month/year/twoyear/forever。
+// twoyear=本年+去年；forever=不清理（仅小时桶，10 秒桶仍固定短期保留）。
+func NormalizePolicy(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "day", "week", "month", "year", "twoyear", "forever":
+		return strings.ToLower(strings.TrimSpace(v))
+	default:
+		return "month"
 	}
-	if days > 3650 {
-		days = 3650
+}
+
+// PolicyFromDays 兼容旧的天数配置，映射成最接近的档位。
+func PolicyFromDays(days int) string {
+	switch {
+	case days <= 1:
+		return "day"
+	case days <= 7:
+		return "week"
+	case days <= 31:
+		return "month"
+	case days <= 366:
+		return "year"
+	case days <= 731:
+		return "twoyear"
+	default:
+		return "forever"
 	}
-	s.retain.Store(int64(days))
+}
+
+// PolicyCutoff 返回保留起点（本地时区）。
+// day=今日00:00、week=本周一00:00、month=本月1号00:00、year=本年1月1号00:00、
+// twoyear=去年1月1号00:00（本年+去年）、forever=永不清理（返回极小时间）。
+// 跨周期后旧数据在下次清理时删除；统计页各档位只看当前周期。
+func PolicyCutoff(policy string, now time.Time) time.Time {
+	loc := now.Location()
+	y, m, d := now.Date()
+	midnight := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	switch NormalizePolicy(policy) {
+	case "day":
+		return midnight
+	case "week":
+		wd := (int(now.Weekday()) + 6) % 7 // 周一为 0
+		return midnight.AddDate(0, 0, -wd)
+	case "year":
+		return time.Date(y, time.January, 1, 0, 0, 0, 0, loc)
+	case "twoyear":
+		return time.Date(y-1, time.January, 1, 0, 0, 0, 0, loc)
+	case "forever":
+		return time.Unix(0, 0).In(loc)
+	default:
+		return time.Date(y, m, 1, 0, 0, 0, 0, loc)
+	}
+}
+
+// SetPolicy 设置全局唯一的保留档位，对所有设备生效。
+func (s *Store) SetPolicy(policy string) {
+	p := NormalizePolicy(policy)
+	if p == "" {
+		p = "month"
+	}
+	s.policy.Store(p)
+}
+
+// Policy 返回当前全局保留档位。
+func (s *Store) Policy() string {
+	if v := s.policy.Load(); v != nil {
+		if p, ok := v.(string); ok && p != "" {
+			return p
+		}
+	}
+	return "month"
 }
 
 func (s *Store) migrate() error {
@@ -130,7 +193,61 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("schema: %w", err)
 		}
 	}
+	/* 一次性回填：旧版小时桶 bps 写死 0，用 10 秒桶的最大瞬时值补齐，
+	   使峰值速率在升级后即可正确显示（10 秒桶仅保留 7 天，更早历史无法恢复）。 */
+	var filled string
+	_ = s.db.QueryRow(`SELECT value FROM meta WHERE key='hour_bps_backfilled'`).Scan(&filled)
+	if filled != "1" {
+		s.backfillHourBps()
+		_, _ = s.db.Exec(`INSERT INTO meta(key,value) VALUES('hour_bps_backfilled','1')
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value`)
+	}
 	return nil
+}
+
+// backfillHourBps 把 10 秒桶里每小时的最大瞬时 bps 回填到旧版为 0 的小时桶。
+func (s *Store) backfillHourBps() {
+	rows, err := s.db.Query(`SELECT device, iface, ts, MAX(rx_bps), MAX(tx_bps) FROM traffic
+		WHERE step=? AND (rx_bps>0 OR tx_bps>0) GROUP BY device, iface, ts/3600`, Step10)
+	if err != nil {
+		return
+	}
+	type peak struct{ rx, tx float64 }
+	m := map[string]peak{}
+	for rows.Next() {
+		var dev, iface string
+		var ts int64
+		var rx, tx float64
+		if rows.Scan(&dev, &iface, &ts, &rx, &tx) != nil {
+			continue
+		}
+		hour := ts - ts%StepHour
+		key := dev + "|" + iface + "|" + strconv.FormatInt(hour, 10)
+		if p, ok := m[key]; !ok || rx+tx > p.rx+p.tx {
+			m[key] = peak{rx, tx}
+		}
+	}
+	rows.Close()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	st, err := tx.Prepare(`UPDATE traffic SET rx_bps=?, tx_bps=?
+		WHERE device=? AND iface=? AND step=? AND ts=? AND rx_bps=0 AND tx_bps=0`)
+	if err != nil {
+		return
+	}
+	for key, p := range m {
+		parts := strings.Split(key, "|")
+		if len(parts) != 3 {
+			continue
+		}
+		hour, _ := strconv.ParseInt(parts[2], 10, 64)
+		_, _ = st.Exec(p.rx, p.tx, parts[0], parts[1], StepHour, hour)
+	}
+	st.Close()
+	_ = tx.Commit()
 }
 
 // RecordTraffic 记录一次接口计数器增量与实时速率（bps）。不阻塞调用方。
@@ -196,8 +313,13 @@ func (s *Store) add(ev event) {
 		}
 		b.rxB += ev.rxB
 		b.txB += ev.txB
-		b.rxBps += ev.rxBps
-		b.txBps += ev.txBps
+		/* bps 存该 10 秒桶内的最大瞬时值（峰值语义），字节仍累加（均速语义）。 */
+		if ev.rxBps > b.rxBps {
+			b.rxBps = ev.rxBps
+		}
+		if ev.txBps > b.txBps {
+			b.txBps = ev.txBps
+		}
 		b.n++
 		return
 	}
@@ -235,7 +357,7 @@ func (s *Store) flush(now time.Time, all bool) {
 			continue
 		}
 		if b.n > 0 {
-			rows = append(rows, row{parts[0], parts[1], ts, b.rxB, b.txB, b.rxBps / b.n, b.txBps / b.n})
+			rows = append(rows, row{parts[0], parts[1], ts, b.rxB, b.txB, b.rxBps, b.txBps})
 		}
 		delete(s.agg, k)
 	}
@@ -279,10 +401,12 @@ func (s *Store) flush(now time.Time, all bool) {
 	if err != nil {
 		return
 	}
+	/* 小时桶同时保存该小时内的最大瞬时 bps，供天/周/月/年档计算真实峰值速率。 */
 	hStmt, err := tx.Prepare(`INSERT INTO traffic(device,iface,step,ts,rx_bytes,tx_bytes,rx_bps,tx_bps)
-		VALUES(?,?,?,?,?,?,0,0)
+		VALUES(?,?,?,?,?,?,?,?)
 		ON CONFLICT(device,iface,step,ts) DO UPDATE SET
-		rx_bytes=rx_bytes+excluded.rx_bytes, tx_bytes=tx_bytes+excluded.tx_bytes`)
+		rx_bytes=rx_bytes+excluded.rx_bytes, tx_bytes=tx_bytes+excluded.tx_bytes,
+		rx_bps=MAX(rx_bps,excluded.rx_bps), tx_bps=MAX(tx_bps,excluded.tx_bps)`)
 	if err != nil {
 		tStmt.Close()
 		return
@@ -290,7 +414,7 @@ func (s *Store) flush(now time.Time, all bool) {
 	for _, r := range rows {
 		tStmt.Exec(r.dev, r.iface, Step10, r.ts, r.rxB, r.txB, r.rxBps, r.txBps)
 		hour := r.ts - r.ts%StepHour
-		hStmt.Exec(r.dev, r.iface, StepHour, hour, r.rxB, r.txB)
+		hStmt.Exec(r.dev, r.iface, StepHour, hour, r.rxB, r.txB, r.rxBps, r.txBps)
 	}
 	tStmt.Close()
 	hStmt.Close()
@@ -317,8 +441,34 @@ func (s *Store) prune(now time.Time) {
 	fastCut := now.Add(-fastKeep).Unix()
 	s.db.Exec(`DELETE FROM traffic WHERE step=? AND ts<?`, Step10, fastCut)
 	s.db.Exec(`DELETE FROM resource WHERE ts<?`, fastCut)
-	days := s.retain.Load()
-	s.db.Exec(`DELETE FROM traffic WHERE step=? AND ts<?`, StepHour, now.AddDate(0, 0, -int(days)).Unix())
+	/* 小时桶按全局唯一策略的自然周期起点清理，对所有设备一视同仁。 */
+	cut := PolicyCutoff(s.Policy(), now).Unix()
+	s.db.Exec(`DELETE FROM traffic WHERE step=? AND ts<?`, StepHour, cut)
+}
+
+// DeleteDeviceData 删除指定设备的全部采样数据（10 秒桶、小时桶与资源采样）。
+func (s *Store) DeleteDeviceData(dev string) (int64, error) {
+	if strings.TrimSpace(dev) == "" {
+		return 0, fmt.Errorf("device id required")
+	}
+	var total int64
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	for _, table := range []string{"traffic", "resource"} {
+		res, err := tx.Exec(`DELETE FROM `+table+` WHERE device=?`, dev)
+		if err != nil {
+			return 0, err
+		}
+		n, _ := res.RowsAffected()
+		total += n
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return total, nil
 }
 
 func (s *Store) Close() error {
@@ -537,6 +687,121 @@ func (s *Store) Stats(dev string) (rows int64, bytes int64) {
 	s.db.QueryRow(`SELECT COUNT(*) FROM traffic WHERE device=?`, dev).Scan(&rows)
 	bytes = rows * 64
 	return
+}
+
+// matchIface 与 API 层的 stringInPatterns 语义一致：精确名 / 前缀* / 定长?。
+func matchIface(iface string, patterns []string) bool {
+	if len(patterns) == 0 {
+		return true
+	}
+	for _, p := range patterns {
+		if p == iface {
+			return true
+		}
+		if strings.HasSuffix(p, "*") && strings.HasPrefix(iface, strings.TrimSuffix(p, "*")) {
+			return true
+		}
+		if strings.HasSuffix(p, "?") && len(iface) == len(p) {
+			ok := true
+			for i := 0; i < len(p)-1; i++ {
+				if p[i] != iface[i] {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// PeakRate 返回 [from,to] 内真实的瞬时总速率峰值（bps）及发生时刻（秒）。
+// 10 秒桶保留近 7 天的高精度瞬时值，小时桶保留每小时最大瞬时值以覆盖长周期；
+// 同一时刻按所选接口累加，再取所有时刻中的最大值。
+func (s *Store) PeakRate(dev string, from, to int64, patterns []string) (rx, tx float64, at int64) {
+	best := -1.0
+	for _, step := range []int{Step10, StepHour} {
+		rows, err := s.db.Query(`SELECT ts, iface, rx_bps, tx_bps FROM traffic
+			WHERE device=? AND step=? AND ts>=? AND ts<=?`, dev, step, from, to)
+		if err != nil {
+			continue
+		}
+		byTS := map[int64][2]float64{}
+		for rows.Next() {
+			var ts int64
+			var iface string
+			var r, t float64
+			if rows.Scan(&ts, &iface, &r, &t) != nil || !matchIface(iface, patterns) {
+				continue
+			}
+			v := byTS[ts]
+			v[0] += r
+			v[1] += t
+			byTS[ts] = v
+		}
+		rows.Close()
+		for ts, v := range byTS {
+			if v[0]+v[1] > best {
+				best = v[0] + v[1]
+				rx, tx, at = v[0], v[1], ts
+			}
+		}
+	}
+	if best < 0 {
+		return 0, 0, 0
+	}
+	return
+}
+
+// PeakRates 一次扫描采样库，返回多个时间窗口各自的真实瞬时峰值。
+// froms: 窗口 key → 起始 unix 秒；所有窗口共用 to。返回 [rx, tx, ts]。
+// 相比循环调用 PeakRate，这里只查询一次小时桶，避免年/全量档反复全表扫描。
+// 注意 max 必须独立于 at：at 存的是发生时刻（unix 秒，约 1.8e9），
+// 若拿它当"当前最大值"比较，任何 bps（几十 M）都小于它，峰值会停在第一条数据上不再替换。
+func (s *Store) PeakRates(dev string, froms map[string]int64, to int64, patterns []string) map[string][3]float64 {
+	type acc struct{ rx, tx, at, max float64 }
+	best := make(map[string]acc, len(froms))
+	for key := range froms {
+		best[key] = acc{max: -1}
+	}
+	/* 小时桶已存该小时的最大瞬时 bps（与累计字节同源、遵循保留策略），
+	   只查小时桶即可：扫描量约为 10 秒桶的 1/360，也避免"选天策略却显示上周峰值"。 */
+	rows, err := s.db.Query(`SELECT ts, iface, rx_bps, tx_bps FROM traffic
+		WHERE device=? AND step=? AND ts<=?`, dev, StepHour, to)
+	if err == nil {
+		byTS := map[int64][2]float64{}
+		for rows.Next() {
+			var ts int64
+			var iface string
+			var r, t float64
+			if rows.Scan(&ts, &iface, &r, &t) != nil || !matchIface(iface, patterns) {
+				continue
+			}
+			v := byTS[ts]
+			v[0] += r
+			v[1] += t
+			byTS[ts] = v
+		}
+		rows.Close()
+		for ts, v := range byTS {
+			for key, from := range froms {
+				if ts >= from && v[0]+v[1] > best[key].max {
+					best[key] = acc{v[0], v[1], float64(ts), v[0] + v[1]}
+				}
+			}
+		}
+	}
+	out := make(map[string][3]float64, len(froms))
+	for key, v := range best {
+		if v.max < 0 {
+			out[key] = [3]float64{}
+		} else {
+			out[key] = [3]float64{v.rx, v.tx, v.at}
+		}
+	}
+	return out
 }
 
 // ImportUsage 把旧 usage.json 的小时累计导入小时桶（每设备仅一次）。

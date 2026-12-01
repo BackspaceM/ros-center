@@ -222,14 +222,37 @@
   try { if (localStorage.getItem('ros-density') === 'compact') document.body.classList.add('ui-compact'); } catch (e) { /* ignore */ }
 
   /* ---------- 通知 ---------- */
-  let updateInfo = null, unreadHidden = false;
-  /* 真实日志事实：防火墙丢弃规则触发条数（来自 RouterOS 日志，无则不显示） */
-  let notifFacts = { firewallDrops: 0, firewallSample: '' };
+  let updateInfo = null;
+  /* 已读状态按账号持久化：同一账号重登后不再冒出相同通知；换账号互不干扰 */
+  const NOTIF_READ_KEY = () => 'rosCenter.notifRead.' + (state.authUser || '__anon');
+  let readKeys = new Set();
+  function loadReadKeys() {
+    try { readKeys = new Set(JSON.parse(localStorage.getItem(NOTIF_READ_KEY()) || '[]')); }
+    catch (e) { readKeys = new Set(); }
+  }
+  function saveReadKeys() {
+    try { localStorage.setItem(NOTIF_READ_KEY(), JSON.stringify(Array.from(readKeys).slice(-200))); }
+    catch (e) { /* ignore */ }
+  }
+  function markRead(key) {
+    if (!key) return;
+    readKeys.add(key); saveReadKeys(); paintBell();
+  }
+  function markAllRead(keys) {
+    keys.forEach((k) => { if (k) readKeys.add(k); });
+    saveReadKeys(); paintBell();
+  }
+  /* 真实日志事实：严重（防火墙丢弃）、恢复（绿）各取一条最新样例；正常（蓝）不进通知中心 */
+  let notifFacts = { firewallDrops: 0, firewallSample: '', recovered: null };
+  /* 审计日志事实：与 webUI 设置页共用 /api/audit 共享源；只取严重红 / 提醒黄，正常蓝不进通知中心 */
+  let auditFacts = [];
+  const shortText = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 90);
   async function loadNotifFacts() {
     try {
-      const d = await api('/api/config?section=logs');
+      /* 走共享源：与日志中心页、路由防火墙页共用同一份日志，统一 4.5s 频率 */
+      const d = await loadLogsData();
       const rows = (d && d.rows) || [];
-      let n = 0, sample = '';
+      let n = 0, sample = '', recovered = null;
       for (const r of rows) {
         const topics = String(r.topics || '').toLowerCase();
         const msg = String(r.message || '');
@@ -240,64 +263,132 @@
             sample = ip ? ip[0] : String(r.time || '');
           }
         }
+        /* 与日志中心事件流同源：只保留绿=恢复；蓝=正常不在通知中心展示 */
+        const lv = typeof window.__notifLevelOf === 'function' ? window.__notifLevelOf(r) : '';
+        if (lv === 'recovered' && !recovered) recovered = { msg, topics, time: r.time };
       }
-      notifFacts = { firewallDrops: n, firewallSample: sample };
+      notifFacts = { firewallDrops: n, firewallSample: sample, recovered };
     } catch (e) { /* 保留上次事实 */ }
     return notifFacts;
+  }
+  async function loadAuditFacts(force) {
+    if (typeof window.loadAuditData !== 'function') return auditFacts;
+    try {
+      const d = await loadAuditData(force);
+      /* 正常（蓝）审计事件不进通知中心，先过滤再取最近 20 条，避免被正常事件挤掉提醒 */
+      auditFacts = ((d && d.events) || []).filter((e) => {
+        const k = typeof window.__auditLevelOf === 'function' ? window.__auditLevelOf(e).key : 'info';
+        return k === 'err' || k === 'warn';
+      }).sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0)).slice(0, 20);
+    } catch (e) { /* 保留上次事实 */ }
+    return auditFacts;
+  }
+  function auditDotOf(e) {
+    const key = typeof window.__auditLevelOf === 'function' ? window.__auditLevelOf(e).key : 'info';
+    return key === 'err' ? 'is-red' : key === 'warn' ? 'is-amber' : 'is-blue';
+  }
+  /* 同类合并：按 kind 归并，保留最高严重级别的样式与最新一条内容，标签加 ×N。
+     合并后的 key 含数量和最新时间戳；数量或时间变了才算新通知，已读状态才失效。 */
+  const DOT_RANK = { 'is-red': 4, 'is-amber': 3, 'is-blue': 2, 'is-green': 1 };
+  function mergeNotifications(items) {
+    const map = new Map();
+    items.forEach((it) => {
+      const kind = it.kind || it.label;
+      const cur = map.get(kind);
+      if (!cur) { map.set(kind, Object.assign({}, it, { count: 1, ts: Number(it.ts) || 0 })); return; }
+      cur.count++;
+      cur.ts = Math.max(cur.ts, Number(it.ts) || 0);
+      if ((DOT_RANK[it.dot] || 0) > (DOT_RANK[cur.dot] || 0)) {
+        cur.dot = it.dot; cur.label = it.label; cur.sub = it.sub; cur.action = it.action;
+      }
+    });
+    return Array.from(map.values()).map((x) => {
+      const stamp = x.ts ? String(x.ts) : shortText(x.sub, 50);
+      x.key = (x.kind || x.label) + '|' + x.count + '|' + stamp;
+      if (x.count > 1) {
+        x.label = String(x.label || '').replace(/ ×\d+$/, '') + ' ×' + x.count;
+        x.sub = (x.sub || '') + ' · ' + x.count + L(' 条同类', ' similar');
+      }
+      return x;
+    });
   }
 
   function collectNotifications() {
     const out = [];
-    state.devices.forEach((d) => {
+    const offline = state.devices.filter((d) => {
       const s = statusOf(d);
-      if (s.enabled === false) return;
-      if (!isLive(s) && !isDemo(s)) {
-        out.push({ dot: 'is-red', label: L('设备连接中断', 'Device offline') + ' · ' + d.name,
-          sub: s.error ? String(s.error) : L('正在自动重连…', 'Reconnecting…'),
-          action: () => { if (d.id !== state.deviceId) switchDevice(d.id); navigate('devices'); } });
-      }
+      return s.enabled !== false && !isLive(s) && !isDemo(s);
     });
+    if (offline.length) {
+      const first = statusOf(offline[0]);
+      out.push({ kind: 'device-offline',
+        dot: 'is-red', label: L('设备连接中断', 'Device offline') + ' · ' + offline.map((d) => d.name).join('、'),
+        sub: first.error ? String(first.error) : L('正在自动重连…', 'Reconnecting…'),
+        action: () => { const d = offline[0]; if (d.id !== state.deviceId) switchDevice(d.id); navigate('devices'); } });
+    }
     const q = (state.quality && state.quality.rows) || [];
     const bad = q.filter((r) => r.status === 'down' || (r.loss != null && Number(r.loss) > 5) || (r.latency != null && Number(r.latency) > 200));
     if (bad.length) {
       const r = bad[0];
-      out.push({ dot: 'is-amber', label: L('链路质量异常', 'Link quality alert'),
+      out.push({ kind: 'link-quality', dot: 'is-amber', label: L('链路质量异常', 'Link quality alert') + ' · ' + bad.length,
         sub: `${r.target || r.name || '—'}${r.loss != null ? ' · ' + r.loss + '% ' + L('丢包', 'loss') : ''}${r.latency != null ? ' · ' + Math.round(r.latency) + ' ms' : ''}`,
         action: () => navigate('dashboard') });
     }
     if (updateInfo && updateInfo.ok && updateInfo.hasUpdate) {
-      out.push({ dot: 'is-amber', label: L('发现固件更新', 'Firmware update available'),
+      out.push({ kind: 'firmware-update', dot: 'is-amber', label: L('发现固件更新', 'Firmware update available'),
         sub: L('最新版本', 'Latest') + ' ' + ((updateInfo.latest || {}).version || '—'),
         action: () => navigate('updates') });
     }
     if (notifFacts.firewallDrops > 0) {
       const n = notifFacts.firewallDrops;
-      out.push({ dot: 'is-red', label: L('防火墙丢弃规则触发', 'Firewall drop rule triggered') + ' ' + n + L(' 次', ' times'),
+      out.push({ kind: 'firewall-drop', dot: 'is-red', label: L('防火墙丢弃规则触发', 'Firewall drop rule triggered') + ' ' + n + L(' 次', ' times'),
         sub: (notifFacts.firewallSample ? L('来源', 'Source') + ' ' + notifFacts.firewallSample + ' · ' : '') + L('打开日志中心查看', 'View in log center'),
         action: () => navigate('logsCenter') });
+    }
+    /* 审计事件：只展示严重红 / 提醒黄；点击进 webUI 设置页并展开对应详情 */
+    auditFacts.forEach((e) => {
+      const detail = typeof window.__auditDetailOf === 'function' ? window.__auditDetailOf(e) : '';
+      out.push({
+        kind: 'audit:' + String(e.event || '—'),
+        ts: Number(e.ts) || 0,
+        dot: auditDotOf(e),
+        label: L('审计事件', 'Audit event') + ' · ' + String(e.event || '—'),
+        sub: shortText([e.username || '—', e.ip || '—', detail || '—'].join(' · '), 120),
+        action: () => {
+          navigate('webuiSettings');
+          if (typeof window.__auditOpenEvent === 'function') window.__auditOpenEvent(e);
+        }
+      });
+    });
+    /* 日志中心同款口径：只保留恢复绿；正常蓝不进通知中心 */
+    if (notifFacts.recovered) {
+      out.push({ kind: 'log-recovered', dot: 'is-green', label: L('恢复事件', 'Recovered') + ' · ' + (notifFacts.recovered.topics || 'system'),
+        sub: shortText(notifFacts.recovered.msg, 110), action: () => navigate('logsCenter') });
     }
     return out;
   }
   function paintBell() {
     const dot = $('bellDot');
     if (!dot) return;
-    const n = noticeRows().length;
-    dot.hidden = unreadHidden || n === 0;
+    const n = unreadNotifications().length;
+    dot.hidden = n === 0;
     dot.title = n + ' ' + L('条通知', 'notifications');
   }
-  /* 设计稿同款通知：只展示真实事件，未读才有标记已读按钮，底部纵向堆叠 */
+  /* 同类先合并，再滤掉当前账号已读的 key；只保留真正未读的事件 */
+  function unreadNotifications() {
+    return mergeNotifications(collectNotifications()).filter((it) => !readKeys.has(it.key));
+  }
   function noticeRows() {
-    return collectNotifications().slice(0, 3).map((it) => ({
-      dot: it.dot || 'is-blue', label: it.label, sub: it.sub,
-      act: () => { unreadHidden = true; paintBell(); it.action(); }
+    return unreadNotifications().slice(0, 6).map((it) => ({
+      key: it.key, dot: it.dot || 'is-green', label: it.label, sub: it.sub,
+      act: () => { markRead(it.key); it.action(); }
     }));
   }
   function openBell() {
     if (!window.UI) return;
     const rows = noticeRows();
     const hasRows = rows.length > 0;
-    const unread = hasRows && !unreadHidden;
-    const headSmall = unread ? `${rows.length} ${L('条未读', 'unread')}` : '';
+    const headSmall = hasRows ? `${rows.length} ${L('条未读', 'unread')}` : '';
     const head = `<div class="ui-menu-head"><b>${L('通知', 'Notifications')}</b>${
       headSmall ? `<small>${esc(headSmall)}</small>` : ''
     }</div>`;
@@ -306,7 +397,7 @@
     ).join('') : `<div class="ui-menu-empty">${L('暂无新通知', 'No new notifications')}</div>`}</div>`;
     /* 无通知：左侧「全部标记已读」位置留空；「打开日志中心」始终靠右 */
     const foot = `<div class="ui-notif-foot">${
-      unread ? `<button type="button" class="ui-linkbtn" id="notifReadAll">${L('全部标记已读', 'Mark all read')}</button>` : ''
+      hasRows ? `<button type="button" class="ui-linkbtn" id="notifReadAll">${L('全部标记已读', 'Mark all read')}</button>` : ''
     }<button type="button" class="ui-linkbtn" id="notifOpenLogs">${L('打开日志中心', 'Open log center')}</button></div>`;
     UI.openMenu($('bellBtn'), [{ html: head + notif + foot }], {
       wide: true,
@@ -317,9 +408,9 @@
         });
         const read = el.querySelector('#notifReadAll');
         if (read) read.onclick = () => {
-          unreadHidden = true; paintBell(); UI.closeMenu();
+          markAllRead(unreadNotifications().map((r) => r.key)); UI.closeMenu();
           toast(L('通知已全部标记已读', 'Notifications marked as read'),
-            L('徽标已清除，状态只保留在当前页面会话。', 'Badge cleared for this session.'), 'success');
+            L('按当前账号保存，重新登录后不再显示。', 'Saved for this account; they will stay hidden after sign-in.'), 'success');
         };
         const logs = el.querySelector('#notifOpenLogs');
         if (logs) logs.onclick = () => { UI.closeMenu(); navigate('logsCenter'); };
@@ -494,17 +585,29 @@
     bind();
     syncCollapseChrome();
     paintDevBtn();
+    loadReadKeys();
     paintBell();
-    loadNotifFacts().then(() => paintBell());
-    api('/api/update/status').then((d) => { updateInfo = d.status || null; paintBell(); }).catch(() => {});
+    /* 共享源事件：任一页面拉到新日志/新版本状态，通知铃同步刷新，不再各自定时拉 */
+    window.addEventListener('logs-data', () => { loadNotifFacts().then(() => paintBell()); });
+    window.addEventListener('audit-data', () => { loadAuditFacts().then(() => paintBell()); });
+    window.addEventListener('update-data', () => {
+      const d = window.sharedData.update.peek();
+      updateInfo = (d && d.status) || null; paintBell();
+    });
+    Promise.all([loadNotifFacts(), loadAuditFacts()]).then(() => paintBell());
+    loadUpdateStatus().then((d) => { updateInfo = (d && d.status) || null; paintBell(); }).catch(() => {});
     api('/api/auth').then((a) => {
       if (!a) return;
       state.authEnabled = !!a.enabled;
       state.authUser = a.user || '';
+      loadReadKeys(); paintBell();
       paintAvatar('');
       loadAvatar();
     }).catch(() => {});
-    setInterval(() => { paintDevBtn(); loadNotifFacts().then(() => paintBell()); }, 5000);
+    setInterval(() => {
+      paintDevBtn();
+      Promise.all([loadNotifFacts(), loadAuditFacts()]).then(() => paintBell());
+    }, 5000);
     window.addEventListener('resize', () => { syncCollapseChrome(); if (themePanel && themePanel.classList.contains('show')) positionThemePanel(); });
   }
 

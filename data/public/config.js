@@ -178,13 +178,12 @@ async function loadLeaseRates(sec) {
   if (sec.id !== 'dhcpLeases') return;
   const dev = state.deviceId || '';
   if (leaseRates.device === dev && Date.now() - leaseRates.at < 1200) return;
-  const [ipd, snap] = await Promise.all([
-    api('/api/ip-rates').catch(() => ({ rows: [] })),
-    api('/api/snapshot').catch(() => ({ ifaces: [] })),
-  ]);
+  /* 与拓扑卡片 / IP 监控共用全局速率源：WS 帧已带 ifaces + ipRates，不再各自请求 */
+  if (typeof window.loadRateData === 'function') await window.loadRateData();
   const byIp = new Map(), byIface = new Map();
-  for (const r of (ipd.rows || [])) byIp.set(ipKeyOf(r.ip), { rxBps: r.rxBps || 0, txBps: r.txBps || 0 });
-  for (const i of (snap.ifaces || [])) byIface.set(String(i.name || ''), { rxBps: i.rxBps || 0, txBps: i.txBps || 0 });
+  for (const r of (state.ipRatesRows || [])) byIp.set(ipKeyOf(r.ip), { rxBps: r.rxBps || 0, txBps: r.txBps || 0 });
+  const ifaces = (state.latest && state.latest.ifaces) || [];
+  for (const i of ifaces) byIface.set(String(i.name || ''), { rxBps: i.rxBps || 0, txBps: i.txBps || 0 });
   leaseRates = { device: dev, at: Date.now(), byIp, byIface };
 }
 function leaseRateFor(row) {
@@ -202,10 +201,16 @@ function leaseRateFor(row) {
 let rowsReqSeq = 0;
 async function loadRows(sec) {
   const seq = ++rowsReqSeq;
-  const d = await api('/api/config?section=' + encodeURIComponent(sec.id));
-  if (seq !== rowsReqSeq) return state.rows;
-  state.rows = d.rows || []; state.configDemo = !!d.demo; state.configOffline = !!d.offline;
-  if (sec.id === 'connections') state.connRows = state.rows;
+  /* 连接表走共享入口：与 IP 监控/仪表盘 TOP 共用一次请求，避免同一份数据拉多次 */
+  if (sec.id === 'connections' || sec.id === 'connections6') {
+    await loadConnData();
+    if (seq !== rowsReqSeq) return state.rows;
+    state.rows = sec.id === 'connections' ? (state.connRows || []) : (state.connRows6 || []);
+  } else {
+    const d = await api('/api/config?section=' + encodeURIComponent(sec.id));
+    if (seq !== rowsReqSeq) return state.rows;
+    state.rows = d.rows || []; state.configDemo = !!d.demo; state.configOffline = !!d.offline;
+  }
   await Promise.all([loadTopoIcons(sec), loadLeaseRates(sec)]);
   return state.rows;
 }

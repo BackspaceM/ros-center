@@ -331,90 +331,12 @@ function v2OpenIfaceMenu(btn) {
   show();
 }
 
-/* ---------- 链路质量检测：复用设计稿 link-quality 表单（检测目标为文本框） ---------- */
-const QUALITY_TH_KEY = () => 'rosCenter.qualityThresholds.' + (state.deviceId || '');
-/* 拓扑页独立配置的探测目标：保存仪表盘目标时一并提交，避免后端把拓扑目标当作“已删除”移除。
-   与仪表盘相同 IP 的目标只保留一条（仪表盘在前，术语沿用仪表盘设置）。 */
-function v2ActiveTopoTargets() {
-  try {
-    const p = JSON.parse(localStorage.getItem('rosCenter.topologyQuality.' + (state.deviceId || '')));
-    const list = p && Array.isArray(p.targets) ? p.targets : [];
-    return list.map((t) => ({ host: String((t && t.host) || '').trim(), label: String((t && t.label) || '').trim() }))
-      .filter((t) => t.host);
-  } catch (e) { return []; }
-}
-function qualityThresholds() {
-  try {
-    const p = JSON.parse(localStorage.getItem(QUALITY_TH_KEY()));
-    if (p && Number(p.warn) > 0 && Number(p.critical) > 0) return { warn: Number(p.warn), critical: Number(p.critical) };
-  } catch (e) { /* ignore */ }
-  return { warn: 180, critical: 260 };
-}
-function v2OpenProbeModal() {
-  if (typeof qualityPrefs !== 'function' || !window.UI) return;
-  if (state.authRole === 'read') { UI.toast('只读账户无法修改链路质量配置', 'warn'); return; }
-  const prefs = qualityPrefs();
-  const th = qualityThresholds();
-  const target = (prefs.targets && prefs.targets[0] && prefs.targets[0].host) || '';
-  const intervalOpts = [
-    { value: '5s', label: '5 秒' }, { value: '10s', label: '10 秒' },
-    { value: '30s', label: '30 秒' }, { value: '1m', label: '60 秒' },
-  ];
-  UI.openForm({
-    title: '链路质量检测',
-    sub: '仪表盘 · WAN 链路健康阈值',
-    submitLabel: '保存阈值',
-    note: '保存后按目标地址持续探测；Netwatch 模式会把目标写入路由器 /tool/netwatch，不会修改其它配置。',
-    fields: [
-      { key: 'warn', label: '延迟告警（ms）', type: 'number', value: String(th.warn), required: true },
-      { key: 'critical', label: '严重阈值（ms）', type: 'number', value: String(th.critical), required: true },
-      { key: 'interval', label: '检测间隔', type: 'select', value: prefs.interval || '10s', options: intervalOpts },
-      { key: 'target', label: '检测目标', type: 'text', value: target, required: true, placeholder: '1.1.1.1 或 dns.example.com' },
-      { key: 'enabled', label: '启用主动探测', type: 'switch', value: prefs.enabled !== false, hint: '关闭后停止探测并移除已同步的 Netwatch 目标' },
-    ],
-    onSubmit: async (values, m) => {
-      const warn = Number(values.warn), critical = Number(values.critical);
-      if (!Number.isFinite(warn) || warn <= 0 || !Number.isFinite(critical) || critical <= 0) {
-        UI.toast('阈值需为正数', 'warn'); return false;
-      }
-      const host = String(values.target || '').trim();
-      if (!/^[a-zA-Z0-9_.:-]+$/.test(host)) { UI.toast('检测目标格式不正确', 'warn'); return false; }
-      const enabled = values.enabled !== false;
-      const targets = enabled ? [{ host, label: '' }] : [];
-      const next = { mode: prefs.mode === 'netwatch' ? 'netwatch' : 'icmp', interval: values.interval || '10s', targets, enabled };
-      const btn = m.querySelector('.ui-btn.primary');
-      if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
-      try {
-        if (next.mode === 'netwatch') {
-          const merged = [], seen = new Set();
-          [...targets, ...v2ActiveTopoTargets()].forEach((t) => {
-            if (!t.host || seen.has(t.host)) return;
-            seen.add(t.host); merged.push(t);
-          });
-          await api('/api/link-quality/netwatch', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ targets: merged, interval: next.interval }) });
-        }
-        localStorage.setItem(QUALITY_TH_KEY(), JSON.stringify({ warn, critical }));
-        localStorage.setItem(QUALITY_KEY(), JSON.stringify(next));
-        state.quality = null; state.qualityAt = 0;
-        UI.closeModal();
-        if (typeof refreshDashExtras === 'function') refreshDashExtras();
-        renderDashboard();
-        UI.toast('链路质量阈值已更新', 'success');
-      } catch (e) {
-        if (btn) { btn.disabled = false; btn.textContent = '保存阈值'; }
-        UI.toast(e.message, 'danger');
-      }
-    },
-  });
-}
-
 /* ---------- 关键链路利用率：就地设置带宽 ---------- */
 /* ---------- 接口行操作：真实复制 / 编辑 / 删除（不跳转页面） ----------
    实时帧的 ifaces 只有 name 没有 .id，编辑/删除前按 name 从 /api/config 取真实 id 与当前值。 */
 async function v2IfaceRow(name) {
   try {
-    const r = await api('/api/config?section=interfaces');
+    const r = await loadInterfacesData(true); // 编辑前强制取最新 .id 与当前值
     return ((r && r.rows) || []).find((x) => x && x.name === name) || null;
   } catch (e) { return null; }
 }
@@ -609,11 +531,10 @@ function renderDashboard() {
           <span class="qloss">${qLoss(r)}</span>
         </div>`).join('')}
       </div>
-      <div class="quality-foot"><span>${qModeLabel} · ${qRows.length} 个目标</span>${state.authRole === 'read' ? '' : `<button class="quality-cfg" id="v2QualityBtn" type="button">配置</button>`}</div>`
+      <div class="quality-foot"><span>${qModeLabel} · ${qRows.length} 个目标 · 配置在网络拓扑页</span></div>`
     : `<div class="probe-empty">
         <svg class="i"><use href="#i-pulse"/></svg>
-        <p>尚未配置探测目标<br><span>${state.quality && state.quality.error ? esc(state.quality.error) : '填写 IP 或域名即可查看延迟、抖动与丢包'}</span></p>
-        ${state.authRole === 'read' ? '' : `<button class="btn-xs" id="v2QualityBtn" type="button">配置</button>`}
+        <p>尚未配置探测目标<br><span>${state.quality && state.quality.error ? esc(state.quality.error) : '请到网络拓扑页配置探测目标后查看延迟、抖动与丢包'}</span></p>
       </div>`;
 
   const isLive = state.mode === 'live';
@@ -860,7 +781,7 @@ function renderDashboard() {
     <section class="card flow-card span7">
       <div class="card-head">
         <div><h2 class="card-title">连接流量 TOP 5</h2><div class="card-sub">按连接累计字节数排序</div></div>
-        <a class="link" href="#" data-nav="connectionStats">全部连接<svg class="i"><use href="#i-chevron"/></svg></a>
+        <a class="link" href="#" data-nav="ipMonitor">全部连接<svg class="i"><use href="#i-chevron"/></svg></a>
       </div>
       <table class="flow-table">
         <colgroup><col style="width:45%"><col style="width:13%"><col style="width:20%"><col style="width:22%"></colgroup>
@@ -917,8 +838,6 @@ function renderDashboard() {
   /* 事件绑定 */
   const ib = $('v2IfaceBtn');
   if (ib) ib.onclick = (e) => { e.stopPropagation(); v2OpenIfaceMenu(ib); };
-  const qb = $('v2QualityBtn');
-  if (qb) qb.onclick = v2OpenProbeModal;
   content.querySelectorAll('.seg [data-range]').forEach(btn => {
     btn.onclick = () => {
       v2Range = btn.dataset.range;
@@ -991,6 +910,59 @@ if (!window._v2ResizeBound) {
 }
 
 /* 布局密度统一由外观设置管理（shell-v2.js 启动时恢复） */
+
+/* ---------- 实时局部刷新：WS 每秒帧只更新数字/图表，不再整页重建 DOM ----------
+   整页 innerHTML 重建（几千字符模板 + 重新绑定所有事件）是仪表盘"卡"的根源。
+   这里只更新高频变化的文本与 SVG；接口排行/链路/TOP5 等结构化区域每 6 秒随全量重建刷新一次。*/
+let v2LastFullAt = 0;
+function v2LivePatch() {
+  const content = $('content');
+  if (!content || !content.classList.contains('dash') || !$('chartV2')) return false;
+  const now = Date.now();
+  if (!v2LastFullAt || now - v2LastFullAt >= 6000) { v2LastFullAt = now; renderDashboard(); return true; }
+  const d = state.latest || {};
+  const r = d.resource || {};
+  const ifaces = d.ifaces || [];
+  const cn = d.connections || { v4: 0, v6: 0, total: 0 };
+  const selRate = dashIfaceRate(d);
+  const rx = v2Mbps(v2Num(selRate.rx)), tx = v2Mbps(v2Num(selRate.tx));
+  const peak = (key) => { let m = 0; for (const p of (state.points || [])) m = Math.max(m, v2Num(p[key])); return v2Mbps(m); };
+  const pkRx = peak('rx'), pkTx = peak('tx');
+  const setText = (sel, val) => { const e = content.querySelector(sel); if (e && e.textContent !== val) e.textContent = val; };
+  const setHtml = (sel, val) => { const e = content.querySelector(sel); if (e && e.innerHTML !== val) e.innerHTML = val; };
+  const kpis = content.querySelectorAll('.kpis .kpi');
+  if (kpis.length >= 4) {
+    setHtml('.kpis .kpi:nth-child(1) .kpi-num', rx.v + '<span class="u">' + rx.u + '</span>');
+    setHtml('.kpis .kpi:nth-child(2) .kpi-num', tx.v + '<span class="u">' + tx.u + '</span>');
+    setText('.kpis .kpi:nth-child(1) .kpi-foot span', '峰值 ' + pkRx.v + ' ' + pkRx.u);
+    setText('.kpis .kpi:nth-child(2) .kpi-foot span', '峰值 ' + pkTx.v + ' ' + pkTx.u);
+    setText('.kpis .kpi:nth-child(3) .kpi-num', v2Int(cn.total));
+    const online = ifaces.filter(i => i.running === 'true' && i.disabled !== 'true').length;
+    setHtml('.kpis .kpi:nth-child(4) .kpi-num', online + '<span class="of">/ ' + ifaces.length + '</span>');
+  }
+  const legendB = content.querySelectorAll('.chart-head .legend b');
+  if (legendB[0]) legendB[0].textContent = rx.v;
+  if (legendB[1]) legendB[1].textContent = tx.v;
+  const totalMem = v2Num(r['total-memory']), freeMem = v2Num(r['free-memory']);
+  const totalDisk = v2Num(r['total-hdd-space']), freeDisk = v2Num(r['free-hdd-space']);
+  const cpu = v2Num(r['cpu-load']);
+  const pctOf = (t, f) => t ? Math.round((1 - f / t) * 100) : 0;
+  [['cpu', cpu], ['mem', pctOf(totalMem, freeMem)], ['disk', pctOf(totalDisk, freeDisk)]].forEach(([k, p]) => {
+    const g = content.querySelector('.gauge.' + k);
+    if (!g) return;
+    const b = g.querySelector('.gauge-num b'); if (b) b.textContent = p;
+    const ring = g.querySelector('.gauge-ring'); if (ring) ring.style.setProperty('--p', Math.max(0, Math.min(100, p)) + '%');
+  });
+  const upEl = content.querySelector('.page-head .meta span:last-child');
+  if (upEl) setText('.page-head .meta span:last-child', '已运行 ' + fmtUptime(d.uptime));
+  content.querySelectorAll('[data-spark]').forEach(el => {
+    const data = (state.points || []).slice(-61).map(p => v2Num(p[el.dataset.spark]) / 1e6);
+    if (data.length >= 2) v2Spark(el, data);
+  });
+  v2Chart();
+  return true;
+}
+window.v2LivePatch = v2LivePatch;
 
 /* 暴露给 app.js 的主题/语言切换重绘：它们调用全局 renderDashboard，已被本函数覆盖 */
 window.renderDashboard = renderDashboard;
