@@ -1,6 +1,6 @@
 # ROS Center WebUI HTTP API
 
-本文档描述 **v2.0.53** WebUI 实际使用的 HTTP 接口，基于后端 `internal/api/*.go` 的 handler 与前端 `data/public/*.js` 的调用点整理。所有响应均为 `application/json; charset=utf-8`（二进制接口除外）。
+本文档描述 **v2.0.11** WebUI 实际使用的 HTTP 接口，基于后端 `internal/api/*.go` 的 handler 与前端 `data/public/*.js` 的调用点整理。所有响应均为 `application/json; charset=utf-8`（二进制接口除外）。
 
 ## 1. 通用约定
 
