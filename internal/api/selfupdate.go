@@ -1,6 +1,6 @@
 package api
 
-/* 应用内更新执行器：Docker 版经 Engine API 拉取镜像并用一次性 helper 容器重建自身；
+/* 应用内更新执行器：Docker 版下载发布包并原子替换容器内的 ros-center 二进制（由 Docker 重启策略拉起新进程）；
    桌面版优先下载 public 前端资源增量包，后端版本变化时再下载对应平台整包替换。
    网络请求复用更新配置里的代理 / 镜像源，因此天然支持「网络与高级选项」。 */
 
@@ -10,7 +10,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -31,7 +30,6 @@ import (
 
 const (
 	dockerSockPath = "/var/run/docker.sock"
-	workerArg      = "--update-worker"
 	dockerPending  = "docker-update-pending.json"
 	dockerResult   = "docker-update-result.json"
 	desktopPending = "app-update-pending.json"
@@ -61,23 +59,6 @@ type dockerInfo struct {
 	InplaceAvailable bool   `json:"inplaceAvailable"`
 	InplaceReason    string `json:"inplaceReason,omitempty"`
 	BinaryPath       string `json:"binaryPath,omitempty"`
-}
-
-type dockerPlan struct {
-	CreatedAt    string         `json:"createdAt"`
-	Name         string         `json:"name"`
-	OldID        string         `json:"oldId"`
-	OldImageRef  string         `json:"oldImageRef"`
-	OldImageTag  string         `json:"oldImageTag"`
-	NewImageRef  string         `json:"newImageRef"`
-	NewDigest    string         `json:"newDigest"`
-	Version      string         `json:"version"`
-	Config       map[string]any `json:"config"`
-	Socket       string         `json:"socket"`
-}
-
-type workerPayload struct {
-	PendingFile string `json:"pendingFile"`
 }
 
 /* ---------- Docker Engine API over unix socket ---------- */
@@ -363,15 +344,6 @@ func probeDockerInplace(info *dockerInfo) {
 	info.InplaceAvailable = true
 }
 
-func splitImageRef(ref string) (repo, tag string) {
-	if at := strings.LastIndex(ref, "@"); at > strings.LastIndex(ref, ":") {
-		return ref[:at], ""
-	}
-	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
-		return ref[:i], ref[i+1:]
-	}
-	return ref, "latest"
-}
 
 func pruneUndefined(m map[string]any) map[string]any {
 	for k, v := range m {
@@ -383,177 +355,7 @@ func pruneUndefined(m map[string]any) map[string]any {
 }
 
 /* 由 inspect 结果构造新容器配置：复用卷、端口、网络、环境变量，剔除身份字段 */
-func containerConfig(inspect map[string]any, imageRef, version, digest string) map[string]any {
-	c, _ := inspect["Config"].(map[string]any)
-	hc, _ := inspect["HostConfig"].(map[string]any)
-	if c == nil {
-		c = map[string]any{}
-	}
-	if hc == nil {
-		hc = map[string]any{}
-	}
-	binds := []string{}
-	if raw, ok := hc["Binds"].([]any); ok {
-		for _, b := range raw {
-			binds = append(binds, anyStr(b))
-		}
-	}
-	if mounts, ok := inspect["Mounts"].([]any); ok {
-		for _, raw := range mounts {
-			m, ok := raw.(map[string]any)
-			if !ok {
-				continue
-			}
-			typ, src, dst := anyStr(m["Type"]), anyStr(m["Source"]), anyStr(m["Destination"])
-			if (typ == "bind" || typ == "volume") && src != "" && dst != "" {
-				spec := src + ":" + dst + ":rw"
-				if m["RW"] == false {
-					spec = src + ":" + dst + ":ro"
-				}
-				dup := false
-				for _, b := range binds {
-					if strings.HasPrefix(b, src+":"+dst) {
-						dup = true
-						break
-					}
-				}
-				if !dup {
-					binds = append(binds, spec)
-				}
-			}
-		}
-	}
-	hostname := anyStr(c["Hostname"])
-	if hexIDRe.MatchString(hostname) {
-		hostname = ""
-	}
-	env := []string{}
-	if raw, ok := c["Env"].([]any); ok {
-		for _, e := range raw {
-			env = append(env, anyStr(e))
-		}
-	}
-	setEnv := func(k, v string) {
-		if v == "" {
-			return
-		}
-		for i := range env {
-			if strings.HasPrefix(env[i], k+"=") {
-				env[i] = k + "=" + v
-				return
-			}
-		}
-		env = append(env, k+"="+v)
-	}
-	setEnv("ROS_CENTER_DIGEST", digest)
-	if semverTagRe.MatchString(strings.TrimPrefix(version, "v")) || semverTagRe.MatchString(version) {
-		setEnv("ROS_CENTER_VERSION", strings.TrimPrefix(version, "v"))
-	}
-	host := pruneUndefined(map[string]any{
-		"Binds":         binds,
-		"PortBindings":  hc["PortBindings"],
-		"RestartPolicy": hc["RestartPolicy"],
-		"NetworkMode":   hc["NetworkMode"],
-		"Dns":           hc["Dns"],
-		"DnsSearch":     hc["DnsSearch"],
-		"ExtraHosts":    hc["ExtraHosts"],
-		"Privileged":    hc["Privileged"],
-		"CapAdd":        hc["CapAdd"],
-		"CapDrop":       hc["CapDrop"],
-		"Devices":       hc["Devices"],
-		"LogConfig":     hc["LogConfig"],
-		"ShmSize":       hc["ShmSize"],
-		"Memory":        hc["Memory"],
-		"NanoCpus":      hc["NanoCpus"],
-		"GroupAdd":      hc["GroupAdd"],
-		"SecurityOpt":   hc["SecurityOpt"],
-		"ReadonlyRootfs": hc["ReadonlyRootfs"],
-		"Tmpfs":         hc["Tmpfs"],
-		"Sysctls":       hc["Sysctls"],
-	})
-	cfg := pruneUndefined(map[string]any{
-		"Image":        imageRef,
-		"Hostname":     hostname,
-		"Domainname":   c["Domainname"],
-		"User":         c["User"],
-		"Env":          env,
-		"Cmd":          c["Cmd"],
-		"Entrypoint":   c["Entrypoint"],
-		"WorkingDir":   c["WorkingDir"],
-		"Labels":       c["Labels"],
-		"ExposedPorts": c["ExposedPorts"],
-		"Healthcheck":  c["Healthcheck"],
-		"StopSignal":   c["StopSignal"],
-		"HostConfig":   host,
-	})
-	if nets, ok := inspect["NetworkSettings"].(map[string]any); ok {
-		if networks, ok := nets["Networks"].(map[string]any); ok {
-			ec := map[string]any{}
-			for name, raw := range networks {
-				if name == "bridge" || name == "host" || name == "none" {
-					continue
-				}
-				if nm, ok := raw.(map[string]any); ok {
-					if aliases, ok := nm["Aliases"].([]any); ok && len(aliases) > 0 {
-						ec[name] = map[string]any{"Aliases": aliases}
-					}
-				}
-			}
-			if len(ec) > 0 {
-				cfg["NetworkingConfig"] = map[string]any{"EndpointsConfig": ec}
-			}
-		}
-	}
-	return cfg
-}
 
-func dockerPullImage(ctx context.Context, repo, tag, apiVersion string, onProgress func(stage, msg string, extra map[string]any)) error {
-	path := "/images/create?fromImage=" + url.QueryEscape(repo) + "&tag=" + url.QueryEscape(tag)
-	if auth := strings.TrimSpace(os.Getenv("DOCKER_REGISTRY_AUTH")); auth != "" {
-		path += "&X-Registry-Auth=" + url.QueryEscape(base64.StdEncoding.EncodeToString([]byte(auth)))
-	}
-	r, err := dockerReq(ctx, "POST", path, nil, apiVersion)
-	if err != nil {
-		return err
-	}
-	if err := assertDockerOK(r, "拉取镜像"); err != nil {
-		return err
-	}
-	for _, line := range strings.Split(r.Text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		var ev map[string]any
-		if json.Unmarshal([]byte(line), &ev) != nil {
-			continue
-		}
-		if msg, ok := ev["error"].(string); ok && msg != "" {
-			return errors.New("拉取镜像失败: " + msg)
-		}
-		if status, ok := ev["status"].(string); ok && onProgress != nil {
-			extra := map[string]any{}
-			if detail, ok := ev["progressDetail"].(map[string]any); ok {
-				cur, cOK := toFloat(detail["current"])
-				tot, tOK := toFloat(detail["total"])
-				if cOK && cur > 0 {
-					extra["loaded"] = int64(cur)
-					extra["layer"] = anyStr(ev["id"])
-					if tOK && tot > 0 {
-						extra["total"] = int64(tot)
-						pct := int(cur * 100 / tot)
-						if pct > 99 {
-							pct = 99
-						}
-						extra["percent"] = pct
-					}
-				}
-			}
-			onProgress("pull", status, extra)
-		}
-	}
-	return nil
-}
 
 func toFloat(v any) (float64, bool) {
 	switch x := v.(type) {
@@ -593,12 +395,6 @@ func writeJSONFile(path string, v any) {
 	}
 }
 
-func (s *Server) clearUpdateIO() {
-	_ = os.Remove(s.updateFilePath(dockerPending))
-	_ = os.Remove(s.updateFilePath(dockerResult))
-	_ = os.Remove(s.updateFilePath(desktopPending))
-	_ = os.Remove(s.updateFilePath(desktopResult))
-}
 
 func (s *Server) readUpdateResult() map[string]any {
 	out := map[string]any{}
@@ -748,126 +544,6 @@ func mustReadFile(path string) []byte {
 
 /* ---------- Docker 更新（旧）：拉镜像 + 生成计划 + 启动 helper ---------- */
 
-func (s *Server) applyDockerUpdate(cfg map[string]any, version string) (map[string]any, error) {
-	info := probeDocker()
-	if !info.Available {
-		return nil, errors.New(info.Reason)
-	}
-	if !info.DataMounted {
-		return nil, errors.New(info.Reason)
-	}
-	imageRef := strings.TrimSpace(anyStr(cfg["image"]))
-	if imageRef == "" {
-		imageRef = info.Image
-	}
-	repo, tag := splitImageRef(imageRef)
-	if cfgTag := strings.TrimSpace(anyStr(cfg["tag"])); cfgTag != "" {
-		tag = cfgTag
-	}
-	if repo == "" {
-		return nil, errors.New("未指定镜像仓库")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	s.setUpdateBusy(true, version, "正在拉取新镜像")
-	if err := dockerPullImage(ctx, repo, tag, info.ApiVersion, func(stage, msg string, extra map[string]any) {
-		p := map[string]any{"stage": stage, "message": msg, "at": time.Now().UTC().Format(time.RFC3339)}
-		for k, v := range extra {
-			p[k] = v
-		}
-		s.setUpdateProgress(p)
-	}); err != nil {
-		s.setUpdateBusy(false, "", "")
-		s.writeDockerResult(map[string]any{"ok": false, "mode": "docker", "error": err.Error(), "finishedAt": time.Now().UTC().Format(time.RFC3339)})
-		return nil, err
-	}
-	ins, err := dockerReq(ctx, "GET", "/containers/"+url.PathEscape(info.ContainerID)+"/json", nil, info.ApiVersion)
-	if err != nil || assertDockerOK(ins, "读取容器配置") != nil {
-		s.setUpdateBusy(false, "", "")
-		return nil, errors.New("重建前读取容器配置失败")
-	}
-	ref := repo + ":" + tag
-	imageID := ref
-	newDigest := ""
-	if img, err := dockerReq(ctx, "GET", "/images/"+url.PathEscape(ref)+"/json", nil, info.ApiVersion); err == nil && img.Status == 200 && img.JSON != nil {
-		imageID = anyStr(img.JSON["Id"])
-		if digests, ok := img.JSON["RepoDigests"].([]any); ok && len(digests) > 0 {
-			parts := strings.SplitN(anyStr(digests[0]), "@", 2)
-			if len(parts) == 2 {
-				newDigest = parts[1]
-			}
-		}
-	}
-	cfgNew := containerConfig(ins.JSON, imageID, version, newDigest)
-	plan := dockerPlan{
-		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
-		Name:        info.ContainerName,
-		OldID:       info.ContainerID,
-		OldImageRef: info.ImageID,
-		OldImageTag: info.Image,
-		NewImageRef: imageID,
-		NewDigest:   newDigest,
-		Version:     version,
-		Config:      cfgNew,
-		Socket:      dockerSockPath,
-	}
-	pendingPath := s.updateFilePath(dockerPending)
-	writeJSONFile(pendingPath, plan)
-	_ = os.Remove(s.updateFilePath(dockerResult))
-
-	workerName := fmt.Sprintf("ros-center-updater-%d", time.Now().Unix())
-	binds := []string{}
-	if hc, ok := cfgNew["HostConfig"].(map[string]any); ok {
-		switch raw := hc["Binds"].(type) {
-		case []string:
-			binds = append(binds, raw...)
-		case []any:
-			for _, b := range raw {
-				binds = append(binds, anyStr(b))
-			}
-		}
-	}
-	// 保险：helper 必须能访问 docker.sock 与数据卷，显式补齐，避免继承时遗漏。
-	hasSock, hasData := false, false
-	for _, b := range binds {
-		if strings.HasPrefix(b, dockerSockPath+":") || b == dockerSockPath {
-			hasSock = true
-		}
-		if strings.Contains(b, ":/app/data") {
-			hasData = true
-		}
-	}
-	if !hasSock {
-		binds = append(binds, dockerSockPath+":"+dockerSockPath)
-	}
-	if !hasData && info.DataMount != "" {
-		binds = append(binds, info.DataMount+":/app/data:rw")
-	}
-	workerCfg := map[string]any{
-		"Image":        imageID,
-		"Entrypoint":   []any{},
-		"Cmd":          []string{"/app/ros-center", workerArg, base64.StdEncoding.EncodeToString([]byte(pendingPath))},
-		"WorkingDir":   "/app",
-		"Env":          []any{},
-		"HostConfig":   map[string]any{"Binds": binds, "AutoRemove": true, "RestartPolicy": map[string]any{"Name": "no"}, "NetworkMode": "none"},
-		"Labels":       map[string]any{"ros-center.updater": "1"},
-	}
-	created, err := dockerReq(ctx, "POST", "/containers/create?name="+url.QueryEscape(workerName), workerCfg, info.ApiVersion)
-	if err != nil || assertDockerOK(created, "创建更新助手容器") != nil {
-		s.setUpdateBusy(false, "", "")
-		s.writeDockerResult(map[string]any{"ok": false, "mode": "docker", "error": "创建更新助手容器失败", "finishedAt": time.Now().UTC().Format(time.RFC3339)})
-		return nil, errors.New("创建更新助手容器失败")
-	}
-	workerID := anyStr(created.JSON["Id"])
-	started, err := dockerReq(ctx, "POST", "/containers/"+url.PathEscape(workerID)+"/start", nil, info.ApiVersion)
-	if err != nil || assertDockerOK(started, "启动更新助手容器") != nil {
-		s.setUpdateBusy(false, "", "")
-		s.writeDockerResult(map[string]any{"ok": false, "mode": "docker", "error": "启动更新助手容器失败", "finishedAt": time.Now().UTC().Format(time.RFC3339)})
-		return nil, errors.New("启动更新助手容器失败")
-	}
-	return map[string]any{"ok": true, "busy": true, "mode": "docker", "version": version,
-		"message": "镜像已拉取，更新助手已接管，服务即将短暂中断"}, nil
-}
 
 func (s *Server) setUpdateProgress(p map[string]any) {
 	state := map[string]any{}
@@ -879,118 +555,6 @@ func (s *Server) setUpdateProgress(p map[string]any) {
 	st["progress"] = p
 	state["status"] = st
 	writeJSONFile(s.updateFilePath("update-state.json"), state)
-}
-
-func (s *Server) writeDockerResult(result map[string]any) {
-	writeJSONFile(s.updateFilePath(dockerResult), result)
-}
-
-/* 助手容器内执行：等待响应发出后停旧建新，失败用旧镜像 ID 回滚 */
-func RunUpdateWorker(payloadB64 string) {
-	// 早期失败也要落盘：否则 helper 静默退出，UI 永远卡在 pull 且没有结果可查。
-	fail := func(msg string) {
-		fmt.Fprintln(os.Stderr, msg)
-	}
-
-	raw, err := base64.StdEncoding.DecodeString(payloadB64)
-	if err != nil {
-		fail("decode worker payload: " + err.Error())
-		return
-	}
-	var p workerPayload
-	if json.Unmarshal(raw, &p) != nil {
-		fail("parse worker payload failed")
-		return
-	}
-	var plan dockerPlan
-	if !readJSONFile(p.PendingFile, &plan) {
-		fail("read pending plan failed: " + p.PendingFile)
-		// 尽量把错误写到 pending 同目录，让 UI 能看到失败原因并解除 busy
-		dir := filepath.Dir(p.PendingFile)
-		writeJSONFile(filepath.Join(dir, dockerResult), map[string]any{
-			"ok": false, "mode": "docker", "error": "更新助手读不到计划文件（数据卷未挂载？）",
-			"finishedAt": time.Now().UTC().Format(time.RFC3339),
-		})
-		writeUpdateStateIdle(dir)
-		return
-	}
-	resultDir := filepath.Dir(p.PendingFile)
-	resultFile := filepath.Join(resultDir, dockerResult)
-	writeResult := func(r map[string]any) {
-		writeJSONFile(resultFile, r)
-		_ = os.Remove(p.PendingFile)
-		// 重建已结束：无论成败都清除 busy，避免数据卷里的陈旧状态被新容器继承
-		writeUpdateStateIdle(resultDir)
-	}
-
-	time.Sleep(3500 * time.Millisecond)
-	ctx := context.Background()
-	apiVer := ""
-	if v, err := dockerReq(ctx, "GET", "/version", nil, ""); err == nil && v.JSON != nil {
-		apiVer = anyStr(v.JSON["ApiVersion"])
-	} else {
-		writeResult(map[string]any{"ok": false, "mode": "docker", "error": "更新助手无法访问 docker.sock，请确认容器已映射 /var/run/docker.sock", "finishedAt": time.Now().UTC().Format(time.RFC3339)})
-		return
-	}
-	call := func(method, path string, body any) dockerResp {
-		r, _ := dockerReq(ctx, method, path, body, apiVer)
-		return r
-	}
-	stop := call("POST", "/containers/"+url.PathEscape(plan.OldID)+"/stop?t=15", nil)
-	if stop.Status >= 400 && stop.Status != 304 && stop.Status != 404 {
-		writeResult(map[string]any{"ok": false, "error": "停止旧容器失败", "finishedAt": time.Now().UTC().Format(time.RFC3339)})
-		return
-	}
-	rm := call("DELETE", "/containers/"+url.PathEscape(plan.OldID)+"?force=1", nil)
-	if rm.Status != 204 && rm.Status != 404 {
-		writeResult(map[string]any{"ok": false, "error": "删除旧容器失败", "finishedAt": time.Now().UTC().Format(time.RFC3339)})
-		return
-	}
-	create := call("POST", "/containers/create?name="+url.QueryEscape(plan.Name), plan.Config)
-	if create.Status >= 400 || create.JSON == nil || anyStr(create.JSON["Id"]) == "" {
-		for _, ref := range []string{plan.OldImageRef, plan.OldImageTag} {
-			if ref == "" {
-				continue
-			}
-			cfg := plan.Config
-			cfg["Image"] = ref
-			rb := call("POST", "/containers/create?name="+url.QueryEscape(plan.Name), cfg)
-			if rb.Status < 400 && rb.JSON != nil {
-				id := anyStr(rb.JSON["Id"])
-				if call("POST", "/containers/"+url.PathEscape(id)+"/start", nil).Status < 400 {
-					writeResult(map[string]any{"ok": false, "rolledBack": true, "error": "新容器创建失败，已回滚到旧镜像", "finishedAt": time.Now().UTC().Format(time.RFC3339)})
-					return
-				}
-			}
-		}
-		writeResult(map[string]any{"ok": false, "error": "新容器创建失败且回滚失败", "finishedAt": time.Now().UTC().Format(time.RFC3339)})
-		return
-	}
-	newID := anyStr(create.JSON["Id"])
-	start := call("POST", "/containers/"+url.PathEscape(newID)+"/start", nil)
-	if start.Status >= 400 {
-		_ = call("DELETE", "/containers/"+url.PathEscape(newID)+"?force=1", nil)
-		for _, ref := range []string{plan.OldImageRef, plan.OldImageTag} {
-			if ref == "" {
-				continue
-			}
-			cfg := plan.Config
-			cfg["Image"] = ref
-			rb := call("POST", "/containers/create?name="+url.QueryEscape(plan.Name), cfg)
-			if rb.Status < 400 && rb.JSON != nil {
-				id := anyStr(rb.JSON["Id"])
-				if call("POST", "/containers/"+url.PathEscape(id)+"/start", nil).Status < 400 {
-					writeResult(map[string]any{"ok": false, "rolledBack": true, "error": "新容器启动失败，已回滚到旧镜像", "finishedAt": time.Now().UTC().Format(time.RFC3339)})
-					return
-				}
-			}
-		}
-		writeResult(map[string]any{"ok": false, "error": "新容器启动失败且回滚失败", "finishedAt": time.Now().UTC().Format(time.RFC3339)})
-		return
-	}
-	writeResult(map[string]any{"ok": true, "mode": "docker", "version": plan.Version,
-		"image": plan.NewImageRef, "digest": plan.NewDigest,
-		"finishedAt": time.Now().UTC().Format(time.RFC3339)})
 }
 
 /* ---------- 桌面更新：前端资源增量 + 整包兜底 ---------- */
@@ -1307,23 +871,13 @@ func spawnDesktopSwapper(info desktopInfo, stage string) error {
 	return cmd.Start()
 }
 
-/* ---------- 启动参数：helper 模式 ---------- */
-
-func HandleCLI(args []string) bool {
-	if len(args) >= 2 && args[0] == workerArg {
-		RunUpdateWorker(args[1])
-		return true
-	}
-	return false
-}
-
 /* ---------- 自动更新调度：服务端定时检查并应用，不依赖浏览器 ---------- */
 
 var lastAutoApplyKey = ""
 
 /* 启动自愈：清理数据卷中遗留的“假更新中”状态。
    判定为陈旧的条件：busy=true 且没有任何未完成的 pending 计划文件。
-   （正常更新进行中一定存在 docker/app update-pending.json；helper 完成后会删除它。） */
+   （兼容旧版本遗留的 docker/app update-pending.json；当前二进制替换路径不写 pending。） */
 func (s *Server) recoverStaleUpdateState() {
 	state := map[string]any{}
 	if !readJSONFile(s.updateFilePath("update-state.json"), &state) {

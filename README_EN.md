@@ -28,6 +28,10 @@ More screenshots: [docs/screenshots](docs/screenshots).
 - **Bilingual & themes**: Chinese/English toggle, multiple colour schemes and light/dark/system modes
 - **Security**: first-run administrator registration (no default account), session login, credentials encrypted with AES-256-GCM, SQLite storage
 
+## WebUI API
+
+Endpoints, authentication, parameters and response examples: [docs/API.md](docs/API.md).
+
 ## Quick start
 
 ```bash

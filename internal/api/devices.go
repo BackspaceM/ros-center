@@ -631,37 +631,6 @@ func sectionPath(section string) string {
 	return m[section]
 }
 
-func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
-	target := r.URL.Query().Get("device")
-	reg := s.loadDevices()
-	for _, d := range reg.devices {
-		if d.ID != target || !d.Enabled {
-			continue
-		}
-		c, err := s.cfg.Pool.Get(d.ID, routeros.Config{
-			Host: d.Host, Port: d.Port, User: d.User, Password: d.Password, TLS: d.TLS,
-			Timeout: 2500 * time.Millisecond, CmdTimeout: 4 * time.Second,
-		})
-		if err != nil {
-			s.err(w, 400, err.Error())
-			return
-		}
-		reply, err := c.Exec("/export")
-		if err != nil || reply.Type == "trap" {
-			s.err(w, 400, "export failed")
-			return
-		}
-		lines := []string{}
-		for _, item := range reply.Items {
-			if v, ok := item["output"]; ok {
-				lines = append(lines, v)
-			}
-		}
-		s.json(w, 200, map[string]any{"output": strings.Join(lines, "\n"), "go": true})
-		return
-	}
-	s.err(w, 400, "设备不可用 / device unavailable")
-}
 
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	files := map[string]string{}

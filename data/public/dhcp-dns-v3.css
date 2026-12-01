@@ -52,17 +52,12 @@
 .ui-v2 .content.pg-dhcp .table-foot .dh-pager .btn.dh-prev .i { transform: rotate(180deg); }
 .ui-v2 .content.pg-dhcp .table-foot .dh-pager .btn[disabled] { opacity: .4; cursor: default; }
 .ui-v2 .content.pg-dhcp .table-foot .dh-pager .mono { font-size: 10.5px; color: var(--v2-muted); font-variant-numeric: tabular-nums; }
-/* IP 流量监控 / 连接统计复用同一套翻页按钮 */
-.ui-v2 .content.pg-ipmonitor .table-foot .dh-pager,
-.ui-v2 .content.pg-connstats .table-foot .dh-pager { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
-.ui-v2 .content.pg-ipmonitor .table-foot .dh-pager .btn.icon-only,
-.ui-v2 .content.pg-connstats .table-foot .dh-pager .btn.icon-only { width: 24px; height: 24px; padding: 0; }
-.ui-v2 .content.pg-ipmonitor .table-foot .dh-pager .btn.dh-prev .i,
-.ui-v2 .content.pg-connstats .table-foot .dh-pager .btn.dh-prev .i { transform: rotate(180deg); }
-.ui-v2 .content.pg-ipmonitor .table-foot .dh-pager .btn[disabled],
-.ui-v2 .content.pg-connstats .table-foot .dh-pager .btn[disabled] { opacity: .4; cursor: default; }
-.ui-v2 .content.pg-ipmonitor .table-foot .dh-pager .mono,
-.ui-v2 .content.pg-connstats .table-foot .dh-pager .mono { font-size: 10.5px; color: var(--v2-muted); font-variant-numeric: tabular-nums; }
+/* IP 流量监控复用同一套翻页按钮 */
+.ui-v2 .content.pg-ipmonitor .table-foot .dh-pager { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.ui-v2 .content.pg-ipmonitor .table-foot .dh-pager .btn.icon-only { width: 24px; height: 24px; padding: 0; }
+.ui-v2 .content.pg-ipmonitor .table-foot .dh-pager .btn.dh-prev .i { transform: rotate(180deg); }
+.ui-v2 .content.pg-ipmonitor .table-foot .dh-pager .btn[disabled] { opacity: .4; cursor: default; }
+.ui-v2 .content.pg-ipmonitor .table-foot .dh-pager .mono { font-size: 10.5px; color: var(--v2-muted); font-variant-numeric: tabular-nums; }
 
 /* KPI 地址池迷你条 */
 .ui-v2 .content.pg-dhcp .kpis .mini-bar { flex: none; width: 104px; }

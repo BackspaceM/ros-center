@@ -17,6 +17,43 @@ import (
 
 // ---- /api/action ----
 
+/* RouterOS 的 /system/package/update/check-for-updates 只是触发后台查询，
+   命令本身立即返回；此时 latest-version 为空、status 形如
+   "finding out latest version..." / "checking for updates..."。
+   若立刻读表会把「正在检查」当成「已是最新」。这里轮询等结果落库，
+   直到 latest-version 有值、或 status 进入终态（含 up to date / new version /
+   failed 等），最多等 15 秒；超时则返回最后一次读到的行，由调用方按空值处理。 */
+func waitFirmwareUpdate(c *routeros.Client) map[string]string {
+	var row map[string]string
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		rows, err := execRows(c, "/system/package/update")
+		if err == nil && len(rows) > 0 {
+			row = rows[0]
+			latest := strV(row, "latest-version")
+			status := strings.ToLower(strV(row, "status"))
+			pending := strings.Contains(status, "finding out") ||
+				strings.Contains(status, "checking") ||
+				strings.Contains(status, "updating")
+			if latest != "" && !pending {
+				return row
+			}
+			/* status 明确报错也是终态，无需继续等待 */
+			if status != "" && !pending && (strings.Contains(status, "fail") ||
+				strings.Contains(status, "error") || strings.Contains(status, "unable")) {
+				return row
+			}
+		}
+		if time.Now().After(deadline) {
+			if row == nil {
+				row = map[string]string{}
+			}
+			return row
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
 var actionRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
@@ -64,22 +101,26 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		s.json(w, 200, map[string]any{"ok": true, "action": action})
 
 	case "fwCheck":
-		_, _ = c.Exec("/system/package/update/check-for-updates")
-		rows, err := execRows(c, "/system/package/update")
-		if err != nil {
-			s.err(w, 400, err.Error())
+		/* check-for-updates 只触发后台查询；命令返回时 latest-version 可能仍为空、
+		   status 还是 "finding out latest version..."。必须轮询等结果落库再读，
+		   否则会把「正在检查」误判为「已是最新」（见 issue: 7.23.3 显示 up to date）。 */
+		/* check-for-updates 会阻塞等待 MikroTik 更新服务器响应，慢速网络下
+		   可超过默认 15 秒命令超时，这里放宽到 60 秒。 */
+		if reply, e := c.ExecWithTimeout(60*time.Second, "/system/package/update/check-for-updates"); e != nil {
+			s.err(w, 400, e.Error())
+			return
+		} else if reply.Type == "trap" {
+			s.err(w, 400, reply.Message)
 			return
 		}
-		if len(rows) == 0 {
-			s.json(w, 200, map[string]any{"ok": true, "status": "", "available": false})
-			return
-		}
-		row := rows[0]
+		row := waitFirmwareUpdate(c)
 		installed := strV(row, "installed-version")
 		latest := strV(row, "latest-version")
+		status := strV(row, "status")
 		s.json(w, 200, map[string]any{
 			"ok": true, "installedVersion": installed, "latestVersion": latest,
-			"status": strV(row, "status"), "available": installed != "" && latest != "" && installed != latest,
+			"status": status, "available": installed != "" && latest != "" && installed != latest,
+			"checking": latest == "",
 		})
 
 	case "fwInstall":
@@ -201,61 +242,7 @@ func (s *Server) handleDemoAction(w http.ResponseWriter, d *device, action strin
 	}
 }
 
-// ---- /api/routeros/export|import ----
 
-func (s *Server) handleRouterOSExport(w http.ResponseWriter, r *http.Request) {
-	d := s.selectedDevice(r)
-	if d == nil {
-		s.err(w, 400, "没有可用设备 / No device")
-		return
-	}
-	name := regexp.MustCompile(`[^a-zA-Z0-9_-]`).ReplaceAllString(r.URL.Query().Get("name"), "")
-	if name == "" {
-		name = "routeros-full-" + time.Now().Format("2006-01-02")
-	}
-	if d.Demo {
-		s.json(w, 200, map[string]any{
-			"name": name, "demo": true,
-			"text": "# ROS Center DEMO - RouterOS full export\n/interface print\n", "go": true,
-		})
-		return
-	}
-	c, err := s.deviceClient(d)
-	if err != nil {
-		s.err(w, 400, err.Error())
-		return
-	}
-	/* RouterOS v7 的 /export 经 API 只回空 !done；标准做法是导出到文件后用 FTP 读回全文。 */
-	fileName := "ros-center-export-" + strconv.FormatInt(time.Now().UnixMilli(), 36)
-	reply, err := c.Exec("/export", "=file="+fileName, "=show-sensitive=yes")
-	if err != nil {
-		s.err(w, 400, err.Error())
-		return
-	}
-	if reply.Type == "trap" {
-		reply, err = c.Exec("/export", "=file="+fileName, "=hide-sensitive=no")
-		if err != nil {
-			s.err(w, 400, err.Error())
-			return
-		}
-		if reply.Type == "trap" {
-			s.err(w, 400, reply.Message)
-			return
-		}
-	}
-	buf, err := ftpRetrieveBuffer(d.Host, 21, d.User, d.Password, fileName+".rsc", 30*time.Second, false)
-	if err != nil {
-		s.err(w, 400, "读取导出文件失败: "+err.Error())
-		return
-	}
-	text := strings.TrimRight(string(buf), "\n")
-	if strings.TrimSpace(text) == "" {
-		s.err(w, 400, "路由器未返回配置内容（检查 read 权限及 FTP 服务是否开启）")
-		return
-	}
-	s.writeBackupStatus(d.ID, name, false, "完整导出 / Full export · "+name+".rsc")
-	s.json(w, 200, map[string]any{"name": name, "text": text + "\n", "sensitive": true, "go": true})
-}
 
 func splitCommandWords(line string) []string {
 	line = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line), ";"))
@@ -292,55 +279,6 @@ func (s *Server) rollbackName() string {
 	return "ros-center-before-import-" + time.Now().Format("20060102-150405")
 }
 
-func (s *Server) handleRouterOSImport(w http.ResponseWriter, r *http.Request) {
-	if r.Method != "POST" {
-		s.err(w, 405, "method not allowed")
-		return
-	}
-	b, _ := s.readBody(r, 8<<20)
-	text := s.str(b["text"])
-	if strings.TrimSpace(text) == "" {
-		s.err(w, 400, "配置内容为空")
-		return
-	}
-	d := s.deviceFromBody(r, b)
-	if d == nil {
-		s.err(w, 400, "没有可用设备")
-		return
-	}
-	if d.Demo {
-		s.json(w, 200, map[string]any{"ok": true, "demo": true, "simulated": true, "lines": len(strings.Split(text, "\n"))})
-		return
-	}
-	c, err := s.deviceClient(d)
-	if err != nil {
-		s.err(w, 400, err.Error())
-		return
-	}
-	roll := s.rollbackName()
-	_, _ = c.Exec("/system/backup/save", "=name="+roll)
-	executed := 0
-	failed := []map[string]string{}
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	for _, line := range lines {
-		words := splitCommandWords(line)
-		if len(words) == 0 || !strings.HasPrefix(words[0], "/") {
-			continue
-		}
-		reply, err := c.Exec(words...)
-		if err != nil {
-			failed = append(failed, map[string]string{"line": line, "error": err.Error()})
-		} else if reply.Type == "trap" {
-			failed = append(failed, map[string]string{"line": line, "error": reply.Message})
-		} else {
-			executed++
-		}
-	}
-	s.json(w, 200, map[string]any{
-		"ok": len(failed) == 0, "executed": executed, "failed": failed,
-		"rollback": roll, "total": len(lines),
-	})
-}
 
 func (s *Server) handleRouterOSImportFile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
@@ -539,82 +477,7 @@ func (s *Server) handleQuickSetup(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// ---- /api/ping/stream (SSE) ----
 
-func (s *Server) handlePingStream(w http.ResponseWriter, r *http.Request) {
-	address := strings.TrimSpace(r.URL.Query().Get("address"))
-	if address == "" {
-		s.err(w, 400, "请填写目标地址 / Address is required")
-		return
-	}
-	if !reHost.MatchString(address) {
-		s.err(w, 400, "地址格式不正确")
-		return
-	}
-	count := int(toInt(r.URL.Query().Get("count")))
-	if count < 1 {
-		count = 5
-	}
-	d := s.selectedDevice(r)
-	if d == nil {
-		s.err(w, 400, "没有可用设备 / No device")
-		return
-	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		s.err(w, 500, "streaming unsupported")
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(200)
-	send := func(v any) {
-		b, _ := json.Marshal(v)
-		fmt.Fprintf(w, "data: %s\n\n", b)
-		flusher.Flush()
-	}
-	if d.Demo {
-		for i := 1; i <= count; i++ {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-time.After(650 * time.Millisecond):
-			}
-			send(map[string]any{"row": map[string]string{
-				"seq": strconv.Itoa(i), "host": address,
-				"time": fmt.Sprintf("%.2fms", 1+rand.Float64()*3),
-				"ttl":  "64", "size": "56",
-			}})
-		}
-		send(map[string]any{"done": true, "demo": true})
-		return
-	}
-	cl, err := routeros.Dial(routeros.Config{
-		Host: d.Host, Port: d.Port, User: d.User, Password: d.Password, TLS: d.TLS,
-		Timeout: 2500 * time.Millisecond, CmdTimeout: time.Duration(count+10) * time.Second,
-	})
-	if err != nil {
-		send(map[string]any{"error": "路由器未连接，无法执行真实 ping / Router offline"})
-		return
-	}
-	defer cl.Close()
-	reply, err := cl.ExecStream(func(item map[string]string) {
-		if item["seq"] != "" || item["time"] != "" {
-			send(map[string]any{"row": item})
-		}
-	}, "/ping", "=address="+address, "=count="+strconv.Itoa(count))
-	if err != nil {
-		send(map[string]any{"error": err.Error()})
-		return
-	}
-	if reply.Type == "trap" {
-		send(map[string]any{"error": reply.Message})
-		return
-	}
-	send(map[string]any{"done": true})
-}
 
 // ---- /api/wifi/scan ----
 

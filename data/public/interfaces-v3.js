@@ -61,15 +61,16 @@
     /* 接口单独优先，且立刻并发发起其余请求，不串行等待 */
     const prio = req('interfaces');
     const rest = Promise.all(ALL_SECTIONS.slice(1).map(req));
-    const ipr = api('/api/ip-rates').catch(() => null);
+    /* 与拓扑/IP监控共用全局速率源，不再单独请求 /api/ip-rates */
+    const ipr = typeof window.loadRateData === 'function' ? window.loadRateData().then(() => null) : Promise.resolve(null);
     try {
       const r = await prio;
       if (r && Array.isArray(r.rows)) { IV.data.interfaces = r.rows; IV.ifLoadedAt = Date.now(); }
       IV.err = '';
       if (firstLoad && state.section === 'interfacesCenter') paint(); /* 接口数据先渲染 */
-      const [results, ipd] = await Promise.all([rest, ipr]);
+      const [results] = await Promise.all([rest, ipr]);
       ALL_SECTIONS.slice(1).forEach((s, i) => { IV.data[s] = (results[i] && results[i].rows) || []; });
-      if (ipd && Array.isArray(ipd.rows)) IV.ipRates = ipd.rows;
+      IV.ipRates = (state.ipRatesRows || []).slice();
       IV.loadedAt = Date.now();
       if (state.section === 'interfacesCenter') paint();
     } catch (e) { IV.err = (e && e.message) || '加载失败'; }
@@ -140,7 +141,7 @@
       || /^fe[89ab]/i.test(String(ip || '')) || /^(::1|fc|fd)/i.test(String(ip || ''));
   }
 
-  /* 实时速率：下方所有接口 rx/tx 之和；snapshot 无数据时回退 /api/ip-rates 汇总 */
+  /* 实时速率：下方所有接口 rx/tx 之和；共享速率源无数据时回退到测速主机汇总 */
   function rateSources() {
     const ifaces = liveIfaces();
     if (ifaces.length) {

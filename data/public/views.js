@@ -97,8 +97,6 @@ function renderDashboard() {
   applyDashboardLayout();
   const lb = $('linkCfgBtn');
   if (lb) lb.onclick = (e) => { e.stopPropagation(); openLinkSettings(d); };
-  const qb = $('qualityCfgBtn');
-  if (qb) qb.onclick = (e) => { e.stopPropagation(); if (typeof v2OpenProbeModal === 'function') v2OpenProbeModal(); };
   if (window.paintDashIfacePop) window.paintDashIfacePop();
   refreshDashExtras();
 }
@@ -201,7 +199,7 @@ function dashQualityBlock() {
     }).join('') || `<tr><td colspan="5" class="empty">${t('no_data')}</td></tr>`}</tbody></table></div>`;
   return `<div class="panel" data-block="quality">
     <div class="panel-head"><div><h2>${t('link_quality_title')}</h2><p class="sub">${t('link_quality_sub')}</p></div>
-      <div style="display:flex;align-items:center;gap:8px">${modeTag}<button class="btn btn-sm" id="qualityCfgBtn" type="button">⚙ ${t('quality_targets')}</button></div></div>
+      <div style="display:flex;align-items:center;gap:8px">${modeTag}</div></div>
     <div class="panel-body dash-mini-body">${body}</div></div>`;
 }
 async function refreshDashExtras() {
@@ -210,7 +208,7 @@ async function refreshDashExtras() {
     state.qualityLoading = true;
     const p = qualityPrefs();
     const qs = p.targets.map((r) => encodeURIComponent(r.host + '|' + r.label)).join(',');
-    try { state.quality = await api('/api/link-quality?mode=' + encodeURIComponent(p.mode) + (qs ? '&targets=' + qs : '')); }
+    try { state.quality = await loadQualityData({ mode: p.mode, targets: qs }); }
     catch (e) { state.quality = { error: e.message, rows: [] }; }
     state.qualityAt = Date.now(); state.qualityLoading = false;
     if (state.section === 'dashboard') renderDashboard();
@@ -357,6 +355,7 @@ const STATS_RANGES = {
   today: { label: () => t('stats_range_today'), series: () => t('stats_series_today') },
   week: { label: () => t('stats_range_week'), series: () => t('stats_series_week') },
   month: { label: () => t('stats_range_month'), series: () => t('stats_series_month') },
+  year: { label: () => t('stats_range_year'), series: () => t('stats_series_year') },
   total: { label: () => t('stats_range_total'), series: () => t('stats_series_total') },
 };
 function renderTrafficStats(range) {

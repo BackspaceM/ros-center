@@ -54,7 +54,6 @@
     { id: 'dashboard', group: 'overview', icon: 'i-gauge' },
     { id: 'topology', group: 'overview', icon: 'i-nodes' },
     { id: 'ipMonitor', group: 'overview', icon: 'i-pulse' },
-    { id: 'connectionStats', group: 'overview', icon: 'i-conn' },
     { id: 'logsCenter', group: 'system', icon: 'i-log' },
     { id: 'quickSetup', group: 'system', icon: 'i-sliders' },
   ];
@@ -65,7 +64,6 @@
       { kind: 'hub', id: 'trafficHub' },
       { kind: 'section', id: 'topology' },
       { kind: 'section', id: 'ipMonitor' },
-      { kind: 'section', id: 'connectionStats' },
     ] },
     { group: NAV_GROUPS[1], items: [
       { kind: 'hub', id: 'ifHub' },

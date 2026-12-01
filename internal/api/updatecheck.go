@@ -724,8 +724,8 @@ func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 	base := map[string]any{"kind": kind, "go": true,
 		"runtime": map[string]any{"runtime": kind, "version": s.cfg.Version}}
 
-	/* status / result：只读返回能力、进度与上次结果 */
-	if r.URL.Path == "/api/update/self/status" || r.URL.Path == "/api/update/self/result" {
+	/* status：只读返回能力、进度与上次结果 */
+	if r.URL.Path == "/api/update/self/status" {
 		available, reason := false, ""
 		if kind == "docker" {
 			// 应用内替换更新不依赖 docker.sock，只看二进制可写 + 自动重启策略
@@ -750,13 +750,7 @@ func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	/* apply：真正执行更新。clear：清除上次结果与标记 */
-	if r.URL.Path == "/api/update/self/clear" {
-		s.clearUpdateIO()
-		s.setUpdateBusy(false, "", "")
-		s.json(w, 200, map[string]any{"ok": true, "cleared": true, "go": true})
-		return
-	}
+	/* apply：真正执行更新 */
 	if kind == "source" {
 		s.err(w, 400, "源码运行不支持应用内更新")
 		return

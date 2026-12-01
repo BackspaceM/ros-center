@@ -152,7 +152,7 @@
     let names = [], live = false;
     try {
       /* api() 自动带当前 state.deviceId：接口列表只来自当前选中的路由器，不会串到别的设备 */
-      const d = await api('/api/config?section=interfaces');
+      const d = await loadInterfacesData();
       if (!d.offline) { names = (d.rows || []).map((r) => r.name).filter(Boolean); live = names.length > 0; }
     } catch (e) { /* 离线/未连接：用默认接口列表 */ }
     const cur = (state.devices || []).find((x) => x.id === state.deviceId) || {};
@@ -174,6 +174,56 @@
   /* ================= 扩展模块 6/7/8/9/10/11/12/13/15/17/18（数据驱动） =================
      每个模块独立开关、独立生成 .rsc、独立撤销注释标记；统一支持「下发前备份 + 回滚提示」。 */
   const TL = (s) => { const p = String(s).split('|'); return L(p[0], p[1] || p[0]); };
+  /* ---- fake-ip + 静态路由（置于进阶配置第一位）----
+     原理：ROS 把指定域名的 DNS 查询 FWD 到网关上的 fake-ip DNS（如 198.18.0.2）→
+     客户端拿到假 IP → 主表静态路由把整个假 IP 段交给旁路由 → srcnat masquerade 保证回包。 */
+  const TGW_MODULE = {
+    id: 'tgw', icon: 'i-route', tag: 'webui-tgw',
+    title: 'fake-ip + 静态路由|fake-ip + static route',
+    sub: '域名交给网关 fake-ip DNS，假 IP 段走静态路由|Forward domains to gateway fake-ip DNS, route the fake-IP range via a static route',
+    fields: [
+      { id: 'tgwOn', t: 'check', l: '启用此模块|Enable module', d: true },
+      { id: 'tgwDomains', t: 'area', l: '分流域名（一行一个，自动覆盖子域）|Domains (one per line, subdomains included)', d: 'google.com', rows: 6, ph: 'google.com\nyoutube.com' },
+      { id: 'tgwDns', t: 'text', l: 'fake-ip DNS 地址（网关监听）|fake-ip DNS address (listening on gateway)', d: '198.18.0.2', ph: '198.18.0.2' },
+      { id: 'tgwGateway', t: 'text', l: '旁路网关 IP（静态路由下一跳）|Bypass gateway IP (static route next hop)', d: '192.168.88.66', ph: '192.168.88.66' },
+      { id: 'tgwFakeCidr', t: 'text', l: 'fake-ip 地址段|fake-ip address range', d: '198.18.0.0/15', ph: '198.18.0.0/15' },
+    ],
+    note: '生成 /ip dns static FWD（match-subdomain=yes）+ 假 IP 段静态路由 + srcnat masquerade。网关需运行 Clash/Mihomo 等支持 fake-ip 的程序并监听该 DNS 地址；ROS 需开启 allow-remote-requests（脚本内给提示）。客户端 DoH/DoT 会绕过 DNS 转发，本方案对其不生效。规则统一注释 #webui-tgw，可精准撤销。',
+    gen: (g) => {
+      const { v, c, rq, L, lines, warns, lineList } = g;
+      if (!c('tgwOn')) return { skip: true };
+      const fakeDns = String(v('tgwDns') || '').trim();
+      const gw = String(v('tgwGateway') || '').trim();
+      const cidr = String(v('tgwFakeCidr') || '').trim();
+      const domains = lineList('tgwDomains')
+        .map((d) => d.replace(/^\*\./, ''))
+        .filter((d) => /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(d));
+      if (!isIpv4(fakeDns)) { warns.push('# ⚠ ' + L('fake-ip DNS 地址无效，已跳过', 'Invalid fake-ip DNS address — skipped')); return { skip: true }; }
+      if (!isIpv4(gw)) { warns.push('# ⚠ ' + L('旁路网关 IP 无效，已跳过', 'Invalid bypass gateway IP — skipped')); return { skip: true }; }
+      const cparts = cidr.split('/');
+      if (cparts.length !== 2 || !isIpv4(cparts[0]) || !/^\d{1,2}$/.test(cparts[1]) || Number(cparts[1]) > 32) {
+        warns.push('# ⚠ ' + L('fake-ip 地址段无效（示例 198.18.0.0/15），已跳过', 'Invalid fake-ip range (e.g. 198.18.0.0/15) — skipped')); return { skip: true };
+      }
+      if (!domains.length) { warns.push('# ⚠ ' + L('未填写合法域名，已跳过', 'No valid domains — skipped')); return { skip: true }; }
+      const TAG = '#webui-tgw';
+      lines.push('# ' + L('fake-ip + 静态路由：域名 DNS → ' + fakeDns + '，假 IP 段 ' + cidr + ' → 网关 ' + gw, 'fake-ip + static route: domains → ' + fakeDns + ', range ' + cidr + ' via ' + gw));
+      lines.push('# ' + L('前提：网关 ' + gw + ' 上运行 Clash/Mihomo 等 fake-ip DNS，并监听 ' + fakeDns + ':53。', 'Prerequisite: gateway ' + gw + ' runs a fake-ip DNS (Clash/Mihomo) listening on ' + fakeDns + ':53.'));
+      lines.push('# ' + L('ROS 需允许局域网 DNS 查询：/ip dns set allow-remote-requests=yes（已开启可忽略）。', 'ROS must allow LAN DNS queries: /ip dns set allow-remote-requests=yes (skip if already set).'));
+      lines.push('# ' + L('客户端 DoH/DoT 会绕过 DNS 转发，本方案对其不生效。', 'Client DoH/DoT bypasses DNS forwarding and is not covered by this split.'));
+      /* 清理旧规则（幂等） */
+      lines.push('/ip dns static remove [find comment~"' + TAG + '"]');
+      lines.push('/ip route remove [find comment~"' + TAG + '"]');
+      lines.push('/ip firewall nat remove [find comment~"' + TAG + '"]');
+      /* 域名 → fake-ip DNS；match-subdomain=yes 覆盖所有子域 */
+      lines.push('# ' + L('域名 DNS 转发到 fake-ip DNS（子域自动覆盖）', 'Forward domain DNS to fake-ip DNS (subdomains included)'));
+      domains.forEach((d) => lines.push('/ip dns static add name=' + rq(d) + ' type=FWD forward-to=' + rq(fakeDns) + ' match-subdomain=yes comment="' + TAG + ' openwrt ' + d + '"'));
+      /* 假 IP 段 → 旁路网关 */
+      lines.push('/ip route add dst-address=' + rq(cidr) + ' gateway=' + rq(gw) + ' distance=10 comment="' + TAG + ' openwrt route"');
+      lines.push('/ip firewall nat add chain=srcnat dst-address=' + rq(cidr) + ' action=masquerade comment="' + TAG + ' openwrt nat"');
+      lines.push('# ' + L('撤销：按 comment~"' + TAG + '" 清理 dns static / route / nat。', 'Undo: remove dns static / route / nat by comment~"' + TAG + '".'));
+      return {};
+    },
+  };
   const EXTRA_MODULES = [
     /* ---- 6. DDNS 动态域名 ---- */
     {
@@ -609,9 +659,10 @@
       return {};
     },
   };
-  const ALL_EXTRA = [EXTRA_BASELINE].concat(EXTRA_MODULES);
+  const ALL_EXTRA = [TGW_MODULE, EXTRA_BASELINE].concat(EXTRA_MODULES);
   /* 模板分类与色标：与左侧图标同色系，便于在网格中区分用途 */
   const ADV_META = {
+    tgw: { tone: 'blue', cat: '出口 · fake-ip|Egress · fake-ip' },
     baseline: { tone: 'green', cat: '安全 · 基线|Security · baseline' },
     ddns: { tone: 'violet', cat: 'DNS · 域名|DNS · domains' },
     acl: { tone: 'red', cat: '安全 · 访问控制|Security · access control' },
@@ -625,7 +676,7 @@
     mac: { tone: 'red', cat: '安全 · MAC|Security · MAC' },
     qos: { tone: 'amber', cat: '优化 · QoS|Optimize · QoS' },
   };
-  const extraCardsHtml = () => ALL_EXTRA.map((m) => {
+  const extraCardsHtml = (list) => (list || ALL_EXTRA).map((m) => {
     const meta = ADV_META[m.id] || { tone: 'blue', cat: '进阶模板|Advanced' };
     const fld = (f) => {
       const sh = f.show ? ` data-sh-id="${f.show.id}" data-sh-in="${f.show.in.join(',')}"` : '';
@@ -704,6 +755,37 @@
   }
   /* ---------- 进阶设置：四个工作室专用模板（客户端生成 RouterOS 脚本，不直接写路由器） ---------- */
   function bindAdvancedTools() {
+    /* 展开卡片占满整行（grid-column:1/-1）时，右列卡片若留在原位会被挤到下一行。
+       这里在每次折叠状态变化后重排 DOM：展开项挪到它原本所在行的行首（同行左卡顺延），
+       关闭时全部恢复原始顺序。两张同排卡片都展开时第二张自然顺延到下一行。 */
+    const advStack = document.querySelector('.pg-quickset .qs-adv-stack');
+    let advOrder = [];
+    if (advStack) {
+      advOrder = Array.prototype.slice.call(advStack.querySelectorAll('.qs-adv-item'));
+      advOrder.forEach((el, i) => { el.dataset.qsOrder = String(i); });
+    }
+    const arrangeAdv = () => {
+      if (!advStack || !advOrder.length) return;
+      const openSet = advOrder.filter((el) => {
+        const b = el.querySelector('.qs-adv-toggle');
+        return b && b.getAttribute('aria-expanded') === 'true';
+      });
+      if (!openSet.length) {
+        advOrder.forEach((el) => advStack.appendChild(el));
+        return;
+      }
+      const opened = {}, result = [];
+      openSet.forEach((el) => { opened[el.dataset.qsOrder] = true; });
+      advOrder.forEach((el, i) => {
+        if (opened[String(i)]) {
+          if (result.indexOf(el) < 0) {
+            const rowHead = i % 2 === 0 ? i : i - 1;
+            result.splice(Math.min(rowHead, result.length), 0, el);
+          }
+        } else result.push(el);
+      });
+      result.forEach((el) => advStack.appendChild(el));
+    };
     const finish = (outId, copyId, dlId, title, lines, warns, secret, filename) => {
       const warnings = (warns || []).filter(Boolean);
       const cmds = (lines || []).filter(Boolean);
@@ -1276,6 +1358,7 @@
         btn.setAttribute('aria-expanded', open ? 'true' : 'false');
         body.hidden = !open;
         if (tool) tool.classList.toggle('open', open);
+        arrangeAdv();
       };
       const gen = $(m.id + 'Gen');
       if (!gen) return;
@@ -1315,8 +1398,6 @@
 
   /* ---------- 向导步骤 ---------- */
   let currentStep = 1;
-  /* 首次渲染不滚动：否则会把顶部 hub 标签栏滚出视口 */
-  let currentStepRendered = false;
   const TOTAL_STEPS = 5;
   function goStep(n) {
     currentStep = Math.max(1, Math.min(TOTAL_STEPS, n));
@@ -1336,12 +1417,9 @@
     if (bar) bar.style.width = (currentStep / TOTAL_STEPS * 100) + '%';
     const cnt = $('qsStepCount'); if (cnt) cnt.textContent = currentStep + ' / ' + TOTAL_STEPS;
     if (currentStep === TOTAL_STEPS) refreshPreview();
-    const box = $('qsForm'); if (box && currentStepRendered) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    currentStepRendered = true;
   }
 
   window.renderQuickSetupPage = function renderQuickSetupPage() {
-    currentStepRendered = false;
     /* 组合控件：输入框可手填 + ▾ 按钮展开接口菜单（菜单由 loadInterfaces 填充，确保点一下就有反应） */
     const ifaceInput = (inputId, def, help) => `<div class="qs-combo" data-combo="${inputId}">
       <input type="text" id="${inputId}" value="${def}" aria-label="${esc(L('接口名', 'Interface'))}"
@@ -1531,7 +1609,7 @@
       <section class="card qs-adv-card" id="qsAdvFold">
         <div class="card-head qs-adv-card-head">
           <div><h2 class="card-title">${esc(L('进阶配置', 'Advanced config'))}</h2>
-            <div class="card-sub">${esc(L('多 WAN · VLAN · 源 NAT · 重拨 · 分组出口 · DDNS · DNS · 安全加固 · NTP · QoS 等 17 个模块', 'Multi-WAN · VLAN · NAT · redial · group exit · DDNS · DNS · security · NTP · QoS and more'))}</div></div>
+            <div class="card-sub">${esc(L('fake-ip + 静态路由 · 多 WAN · VLAN · 源 NAT · 重拨 · 分组出口 · DDNS · DNS · 安全加固 · NTP · QoS 等 18 个模块', 'fake-ip + static route · multi-WAN · VLAN · NAT · redial · group exit · DDNS · DNS · security · NTP · QoS and more'))}</div></div>
           <span class="badge neutral">ADVANCED</span>
         </div>
         <div class="qs-adv-risk" role="alert">
@@ -1544,6 +1622,7 @@
         </div>
         <div class="qs-adv-body" id="qsAdvBody">
           <div class="qs-adv-stack">
+            ${extraCardsHtml([TGW_MODULE])}
             <article class="qs-adv-item" id="mwanTool" data-tone="blue">
               <button class="qs-adv-toggle" id="mwanToggle" type="button" aria-expanded="false" aria-controls="mwanBody">
                 <span class="qs-adv-ico"><svg class="i" aria-hidden="true"><use href="#i-route"/></svg></span>
@@ -1707,7 +1786,7 @@
                 <div class="qs-adv-note">${esc(L('⚠ 风险：原生 socksify 主要支持 TCP，UDP 游戏（模拟器/手游）需 redsocks 旁挂；独立 LAN 口模式会把该网口从原 LAN 划走，其下设备会断网重连。所有规则统一注释 #webui-studio-group-socks，可精准删除单组。', 'Warning: native socksify mainly handles TCP; UDP games need a redsocks sidecar. Dedicated LAN port mode removes that port from the original LAN. All rules carry #webui-studio-group-socks for precise per-group removal.'))}</div>
               </div>
             </article>
-            ${extraCardsHtml()}
+            ${extraCardsHtml(ALL_EXTRA.filter((m) => m.id !== 'tgw'))}
           </div>
         </div>
       </section>`;
@@ -1783,6 +1862,7 @@
         btn.setAttribute('aria-expanded', open ? 'true' : 'false');
         body.hidden = !open;
         if (tool) tool.classList.toggle('open', open);
+        arrangeAdv();
       };
     });
     /* 步骤导航 */

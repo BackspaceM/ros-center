@@ -11,12 +11,14 @@
   let rows = [];                 // /api/ip-rates 的主机行，按总速率降序
   const HOST_PAGE_SIZE = 12;     // 实时流量表格每页 12 行（与 DHCP/DNS 租约·解析一致）
   let hostPage = 1;
+  const CONN_PAGE_SIZE = 12;     // 连接表每页 12 行
+  let connPage = 1;
   let connRows = [];             // conntrack 连接行
   let quality = null;            // /api/link-quality
   let history = new Map();       // ip -> 总速率历史（用于 mini-spark）
   let sumHistory = [], rxHistory = [], txHistory = []; // 下方测速主机合计的历史（总速率卡与表格同口径）
   let iconById = new Map(), iconByIp = new Map();
-  let activeTab = 'hosts', activeChip = 'all', query = '';
+  let activeTab = 'hosts', activeChip = 'all', activeConnFamily = 'all', query = '';
 
   const n2 = (v) => Number(v) || 0;
   const el = (id) => document.getElementById(id);
@@ -28,9 +30,18 @@
   }
   function startTimers() {
     stopTimers();
-    rateTimer = setInterval(refreshRates, 1000);
+    /* 速率数据由全局共享源驱动：WS 实时帧写入 state.ipRatesRows，HTTP 仅作兜底。
+       本页不再单独请求 /api/ip-rates（与拓扑卡片/统计侧栏/DHCP租约/接口页共用同一份）。 */
+    renderRates(state.rateMeta);
+    if (typeof window.loadRateData === 'function') window.loadRateData();
     connTimer = setInterval(loadConns, 5000);
     qualityTimer = setInterval(loadQuality, 30000);
+  }
+  if (!window.__ipmRateBound) {
+    window.__ipmRateBound = true;
+    window.addEventListener('rate-data', () => {
+      if (state.section === 'ipMonitor') renderRates(state.rateMeta);
+    });
   }
 
   /* ---------- 格式化 ---------- */
@@ -119,6 +130,10 @@
 
   /* ---------- 连接行工具 ---------- */
   function connBytes(r) { return n2(r && (r.bytes != null ? r.bytes : (n2(r['orig-bytes']) + n2(r['repl-bytes'])))); }
+  function connIsV6(r) {
+    const addr = String((r && (r['src-address'] || r['dst-address'])) || '');
+    return addr.includes(':') || addr.includes('[');
+  }
   function hostOf(addr) {
     const s = String(addr || '').trim();
     if (s.startsWith('[')) { const i = s.indexOf(']'); return i > 0 ? s.slice(1, i) : s.slice(1); }
@@ -196,38 +211,41 @@
     if (state.section !== 'ipMonitor') { stopTimers(); return true; }
     return false;
   }
-  async function refreshRates() {
+  /* 速率行来自共享源（WS 实时帧 + HTTP 兜底），本页不再发 /api/ip-rates 请求 */
+  function renderRates(meta) {
     if (offPage()) return;
-    let d;
-    try { d = await api('/api/ip-rates'); }
-    catch (e) {
-      const st = el('ipmConnStatus');
-      if (st) st.innerHTML = '<span class="dot is-red"></span>' + esc(e.message || L('获取失败', 'Failed'));
-      return;
-    }
-    if (offPage()) return;
-    rows = sortRows((d && d.rows) || []);
+    rows = sortRows(state.ipRatesRows || []);
     pushHistory(rows);
-    paintKpis(d);
-    paintMeta(d);
+    paintKpis(meta);
+    paintMeta(meta);
     paintHosts();
     paintRail();
   }
   async function loadConns() {
     if (offPage()) return;
     try {
-      const d = await api('/api/config?section=connections');
-      connRows = (d && Array.isArray(d.rows)) ? d.rows : [];
+      /* 共享连接数据：与配置页/仪表盘 TOP 共用一次请求，不再单独拉 */
+      await loadConnData();
+      /* 连接表合并 IPv4 + IPv6 conntrack（共享源分别存 connRows / connRows6） */
+      connRows = (state.connRows || []).concat(state.connRows6 || []);
     } catch (e) { connRows = []; }
     if (offPage()) return;
     paintConns();
     paintApps();
     paintRail();
   }
+  /* 共享源更新（WS 帧或其它页面触发）时同步本地引用并重绘 */
+  window.addEventListener('conn-data', () => {
+    if (offPage()) return;
+    connRows = (state.connRows || []).concat(state.connRows6 || []);
+    paintConns();
+    paintApps();
+    paintRail();
+  });
   async function loadQuality() {
     if (offPage()) return;
     try {
-      const d = (state.quality && state.quality.rows) ? state.quality : await api('/api/link-quality?mode=netwatch');
+      const d = await loadQualityData({ mode: 'netwatch' });
       quality = d || null;
     } catch (e) { quality = null; }
     if (!offPage()) paintKpis();
@@ -256,7 +274,7 @@
         <section class="card span8">
           <div class="card-head">
             <div><h2 class="card-title">${esc(L('实时流量', 'Live traffic'))}</h2>
-              <div class="card-sub">${esc(L('连接跟踪 · 主机聚合 · 5 秒采样', 'Conntrack · host aggregation · 5s sampling'))}</div></div>
+              <div class="card-sub">${esc(L('连接跟踪 · 主机聚合', 'Conntrack · host aggregation'))}</div></div>
             <div style="display:flex;align-items:center;gap:10px"><span class="status" id="ipmConnStatus"><span class="dot is-green"></span>conntrack ${esc(L('正常', 'OK'))}</span><button class="btn icon-only" id="ipmMenu" type="button" title="${esc(L('表格选项', 'Table options'))}" aria-label="${esc(L('表格选项', 'Table options'))}"><svg class="i"><use href="#i-more"/></svg></button></div>
           </div>
           <div class="panel-tabs" data-tabs>
@@ -266,13 +284,16 @@
           </div>
           <div class="toolbar">
             <label class="field"><svg class="i"><use href="#i-search"/></svg><input id="ipmSearch" type="search" placeholder="${esc(L('搜索主机、IP 或目标…', 'Search host, IP or destination…'))}" aria-label="${esc(L('搜索流量', 'Search traffic'))}"></label>
-            <div class="chips">
-              <button class="chip on" data-chip="all" type="button">${esc(L('全部', 'All'))} <b id="ipmChipAll">0</b></button>
-              <button class="chip" data-chip="high" type="button">${esc(L('高流量', 'Heavy'))} <b id="ipmChipHigh">0</b></button>
-              <button class="chip" data-chip="idle" type="button">${esc(L('空闲', 'Idle'))} <b id="ipmChipIdle">0</b></button>
+            <div class="chips" data-chip-set="hosts">
+              <button class="chip on" data-chip-scope="hosts" data-chip="all" type="button">${esc(L('全部', 'All'))} <b id="ipmChipAll">0</b></button>
+              <button class="chip" data-chip-scope="hosts" data-chip="high" type="button">${esc(L('高流量', 'Heavy'))} <b id="ipmChipHigh">0</b></button>
+              <button class="chip" data-chip-scope="hosts" data-chip="idle" type="button">${esc(L('空闲', 'Idle'))} <b id="ipmChipIdle">0</b></button>
             </div>
-            <span class="spacer"></span>
-            <span class="toolbar-note">${esc(L('采样 5 秒 · 仅统计已建立会话', '5s sampling · established sessions only'))}</span>
+            <div class="chips" data-chip-set="conns" style="display:none">
+              <button class="chip on" data-chip-scope="conns" data-chip="all" type="button">${esc(L('全部', 'All'))} <b id="ipmConnChipAll">0</b></button>
+              <button class="chip" data-chip-scope="conns" data-chip="v4" type="button">IPv4 <b id="ipmConnChipV4">0</b></button>
+              <button class="chip" data-chip-scope="conns" data-chip="v6" type="button">IPv6 <b id="ipmConnChipV6">0</b></button>
+            </div>
           </div>
 
           <div class="tab-panel on" data-panel="hosts">
@@ -309,7 +330,9 @@
         <div class="span4 rail" id="ipmRail"></div>
       </div>`;
     bindShell();
-    loadIcons().then(refreshRates);
+    /* 图标异步加载完成后重绘主机表以显示图标；回调不能用旧的 refreshRates（已改名 renderRates）。
+       首屏数据不依赖图标：下面立即拉共享源，WS 帧到达后也会经事件重绘。 */
+    loadIcons().then(() => renderRates(state.rateMeta));
     loadConns();
     loadQuality();
     startTimers();
@@ -323,6 +346,8 @@
         if (state.section !== 'ipMonitor') return;
         const pg = e.target.closest('[data-act="ipm-page"]');
         if (pg) { e.preventDefault(); hostPage = Math.max(1, n2(pg.dataset.page) || 1); paintHosts(); return; }
+        const cp = e.target.closest('[data-act="ipm-conn-page"]');
+        if (cp) { e.preventDefault(); connPage = Math.max(1, n2(cp.dataset.page) || 1); paintConns(); return; }
         const a = e.target.closest('[data-nav]');
         if (!a || !c.contains(a)) return;
         e.preventDefault();
@@ -335,13 +360,22 @@
         activeTab = b.dataset.tab;
         tabs.forEach((x) => x.classList.toggle('on', x === b));
         document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('on', p.dataset.panel === activeTab));
+        /* 筛选按钮与 DHCP/DNS 租约分栏一致：搜索框右侧、随分页切换 */
+        document.querySelectorAll('[data-chip-set]').forEach((c) => { c.style.display = c.dataset.chipSet === activeTab ? '' : 'none'; });
       };
     });
-    document.querySelectorAll('.chip').forEach((b) => {
+    document.querySelectorAll('.chip[data-chip-scope]').forEach((b) => {
       b.onclick = () => {
-        activeChip = b.dataset.chip;
+        const scope = b.dataset.chipScope;
+        b.closest('.chips').querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === b));
+        if (scope === 'conns') {
+          activeConnFamily = b.dataset.chip || 'all';
+          connPage = 1;
+          paintConns();
+          return;
+        }
+        activeChip = b.dataset.chip || 'all';
         hostPage = 1;
-        document.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === b));
         paintHosts();
       };
     });
@@ -398,7 +432,7 @@
       <article class="card kpi">
         <div class="kpi-top"><span class="kpi-ico blue"><svg class="i"><use href="#i-conn"/></svg></span>${esc(L('活跃连接', 'Active connections'))}</div>
         <div class="kpi-main"><div class="kpi-num">${int(totalConn)}</div><span class="status"><span class="dot ${totalConn ? 'is-green' : 'is-muted'}"></span>${esc(totalConn ? L('实时', 'Live') : L('无数据', 'No data'))}</span></div>
-        <div class="kpi-foot"><span>${esc(L('TCP', 'TCP'))} ${int(conn.tcp)} · ${esc(L('UDP', 'UDP'))} ${int(conn.udp)}</span><span>${esc(L('IPv4', 'IPv4'))} ${int(conn.v4)}</span></div>
+        <div class="kpi-foot"><span>${esc(L('TCP', 'TCP'))} ${int(conn.tcp)} · ${esc(L('UDP', 'UDP'))} ${int(conn.udp)}</span><span>${esc(L('IPv4', 'IPv4'))} ${int(conn.v4)} · ${esc(L('IPv6', 'IPv6'))} ${int(conn.v6)}</span></div>
       </article>
       <article class="card kpi">
         <div class="kpi-top"><span class="kpi-ico teal"><svg class="i"><use href="#i-users"/></svg></span>${esc(L('在线主机', 'Online hosts'))}</div>
@@ -475,7 +509,7 @@
       ? `<span class="dh-pager"><button class="btn icon-only dh-prev" type="button" data-act="ipm-page" data-page="${hostPage - 1}" ${hostPage <= 1 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}"><svg class="i"><use href="#i-chevron"/></svg></button><span class="mono">${hostPage} / ${pages}</span><button class="btn icon-only" type="button" data-act="ipm-page" data-page="${hostPage + 1}" ${hostPage >= pages ? 'disabled' : ''} title="${esc(L('下一页', 'Next'))}"><svg class="i"><use href="#i-chevron"/></svg></button></span>`
       : '';
     const foot = el('ipmHostFoot');
-    if (foot) foot.innerHTML = `<span>${esc(L('显示', 'Showing'))} ${filtered.length ? start + 1 : 0}–${Math.min(start + HOST_PAGE_SIZE, filtered.length)} / ${esc(L('共', 'Total'))} ${filtered.length} ${esc(L('台', 'hosts'))}</span>${pager}<span class="mono">${esc(L('按总速率排序', 'Sorted by total rate'))}</span>`;
+    if (foot) foot.innerHTML = `<span>${esc(L('显示', 'Showing'))} ${filtered.length ? start + 1 : 0}–${Math.min(start + HOST_PAGE_SIZE, filtered.length)} / ${esc(L('共', 'Total'))} ${filtered.length} ${esc(L('台', 'hosts'))}</span>${pager}`;
   }
 
   /* ---------- 绘制：连接表 ---------- */
@@ -483,9 +517,28 @@
     const body = el('ipmConnBody'); if (!body) return;
     const conn = (state.latest && state.latest.connections) || {};
     const tab = el('ipmTabConns'); if (tab) tab.textContent = int(conn.total || connRows.length);
-    const list = connRows.slice().sort((a, b) => connBytes(b) - connBytes(a)).slice(0, 12);
+    const v4Count = connRows.filter((r) => !connIsV6(r)).length;
+    const v6Count = connRows.length - v4Count;
+    const cAll = el('ipmConnChipAll'), c4 = el('ipmConnChipV4'), c6 = el('ipmConnChipV6');
+    if (cAll) cAll.textContent = String(connRows.length);
+    if (c4) c4.textContent = String(v4Count);
+    if (c6) c6.textContent = String(v6Count);
+    const filtered = connRows.filter((r) => {
+      if (activeConnFamily === 'v4' && connIsV6(r)) return false;
+      if (activeConnFamily === 'v6' && !connIsV6(r)) return false;
+      return true;
+    });
+    const sorted = filtered.slice().sort((a, b) => connBytes(b) - connBytes(a));
+    const pages = Math.max(1, Math.ceil(sorted.length / CONN_PAGE_SIZE));
+    connPage = Math.max(1, Math.min(connPage, pages));
+    const start = (connPage - 1) * CONN_PAGE_SIZE;
+    const list = sorted.slice(start, start + CONN_PAGE_SIZE);
+    /* 连接表翻页与 DHCP/DNS 租约·解析同款 */
+    const connPager = pages > 1
+      ? `<span class="dh-pager"><button class="btn icon-only dh-prev" type="button" data-act="ipm-conn-page" data-page="${connPage - 1}" ${connPage <= 1 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}"><svg class="i"><use href="#i-chevron"/></svg></button><span class="mono">${connPage} / ${pages}</span><button class="btn icon-only" type="button" data-act="ipm-conn-page" data-page="${connPage + 1}" ${connPage >= pages ? 'disabled' : ''} title="${esc(L('下一页', 'Next'))}"><svg class="i"><use href="#i-chevron"/></svg></button></span>`
+      : '';
     if (!list.length) {
-      body.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--v2-faint);height:56px">${esc(L('暂无连接数据（/api/config?section=connections）', 'No connection data (/api/config?section=connections)'))}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--v2-faint);height:56px">${esc(connRows.length ? L('没有匹配的连接', 'No matching connection') : L('暂无连接数据（/api/config?section=connections）', 'No connection data (/api/config?section=connections)'))}</td></tr>`;
     } else {
       body.innerHTML = list.map((r) => {
         const src = String(r['src-address'] || ''), dst = String(r['dst-address'] || '');
@@ -502,7 +555,11 @@
       }).join('');
     }
     const foot = el('ipmConnFoot');
-    if (foot) foot.innerHTML = `<span>${esc(L('显示', 'Showing'))} ${list.length} / ${int(conn.total || connRows.length)} ${esc(L('条连接', 'connections'))} · ${esc(L('TCP', 'TCP'))} ${int(conn.tcp)} · ${esc(L('UDP', 'UDP'))} ${int(conn.udp)}</span><span class="mono">${esc(L('实时', 'Live'))}</span>`;
+    const tcpCount = sorted.filter((r) => protoKey(r.protocol) === 'tcp').length;
+    const udpCount = sorted.filter((r) => protoKey(r.protocol) === 'udp').length;
+    const footV4 = sorted.filter((r) => !connIsV6(r)).length;
+    const footV6 = sorted.length - footV4;
+    if (foot) foot.innerHTML = `<span>${esc(L('显示', 'Showing'))} ${list.length ? start + 1 : 0}–${Math.min(start + CONN_PAGE_SIZE, sorted.length)} / ${esc(L('共', 'Total'))} ${sorted.length} ${esc(L('条连接', 'connections'))} · ${esc(L('TCP', 'TCP'))} ${int(tcpCount)} · ${esc(L('UDP', 'UDP'))} ${int(udpCount)} · ${esc(L('IPv4', 'IPv4'))} ${int(footV4)} · ${esc(L('IPv6', 'IPv6'))} ${int(footV6)}</span>${connPager}`;
   }
 
   /* ---------- 绘制：应用表（按 conntrack 端口归类） ---------- */
@@ -635,7 +692,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopTimers();
     else if (state.section === 'ipMonitor') {
-      refreshRates(); loadConns(); loadQuality(); startTimers();
+      renderRates(state.rateMeta); loadConns(); loadQuality(); startTimers();
     }
   });
 })();

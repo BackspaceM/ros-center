@@ -9,7 +9,9 @@ COPY internal ./internal
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/ros-center ./cmd/ros-center
 
 FROM alpine:3.21
-RUN apk add --no-cache ca-certificates su-exec tzdata \
+# 构建现场访问 dl-cdn.alpinelinux.org 偶发 Permission denied，改用可达的镜像源
+RUN sed -i 's|https://dl-cdn.alpinelinux.org|https://mirrors.aliyun.com|g' /etc/apk/repositories \
+ && apk add --no-cache ca-certificates su-exec tzdata \
  && mkdir -p /app/data /app/public
 COPY --from=builder /out/ros-center /app/ros-center
 COPY data/catalog.json /app/catalog.json

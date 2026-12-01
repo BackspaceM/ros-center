@@ -18,10 +18,13 @@ const (
 	resourceEvery = 4 * time.Second
 	connEvery     = 3 * time.Second
 	ipRateEvery   = 1500 * time.Millisecond
+	ifaceMetaEvery = 60 * time.Second // 接口不变元数据（type/comment/speed/mac）刷新周期
 	historyCap    = 720
 	resourceCap   = 900
-	ifaceProplist = "name,type,comment,disabled,running,speed,mac-address,mtu,rx-byte,tx-byte,rx-packet,tx-packet,rx-error,tx-error,rx-drop,tx-drop"
-	connProplist  = ".id,protocol,src-address,src-port,dst-address,dst-port,orig-bytes,repl-bytes,orig-rate,repl-rate,orig-fasttrack-bytes,repl-fasttrack-bytes"
+	/* 高频（每秒）只取计数器与易变状态；不变字段走 ifaceMetaProplist 每 60 秒一次，降低传输量。 */
+	ifaceProplist     = "name,disabled,running,rx-byte,tx-byte,rx-packet,tx-packet,rx-error,tx-error,rx-drop,tx-drop"
+	ifaceMetaProplist = "name,type,comment,speed,mac-address,mtu"
+	connProplist      = ".id,protocol,src-address,src-port,dst-address,dst-port,orig-bytes,repl-bytes,orig-rate,repl-rate,orig-fasttrack-bytes,repl-fasttrack-bytes"
 )
 
 type ifaceMeta struct {
@@ -76,6 +79,7 @@ type devRuntime struct {
 	mode            string
 	lastError       string
 	meta            map[string]*ifaceMeta
+	metaAt          time.Time // 上次拉取不变元数据的时间，60 秒一次
 	rates           map[string]ifaceRates
 	counters        map[string]ifaceCounters
 	countersAt      time.Time
@@ -278,13 +282,46 @@ func (p *poller) liveCycle(d device, rt *devRuntime) time.Duration {
 	elapsed := time.Since(start).Seconds() * 1000
 	rows := reply.Items
 
+	/* 接口不变元数据（type/comment/speed/mac/mtu）每 60 秒单独拉一次并缓存；
+	   高频帧只读缓存，避免每秒传输这些几乎不变的字段。首次或上次失败时立即补拉。 */
+	now := time.Now()
+	var metaRows []map[string]string
+	needMeta := rt.metaAt.IsZero() || now.Sub(rt.metaAt) >= ifaceMetaEvery
+	if needMeta {
+		if mr, me := c.Exec("/interface/print", "=.proplist="+ifaceMetaProplist); me == nil && mr.Type == "done" {
+			metaRows = mr.Items
+			rt.metaAt = now
+		}
+	}
+
 	rt.mu.Lock()
+	/* type/comment/mac/linkBps 只在元数据拉取成功时整体替换，失败则沿用缓存，帧里不出现空值 */
+	if len(metaRows) > 0 {
+		fresh := map[string]*ifaceMeta{}
+		for _, row := range metaRows {
+			name := strV(row, "name")
+			if name == "" {
+				continue
+			}
+			fresh[name] = &ifaceMeta{
+				Type: strV(row, "type"), Comment: strV(row, "comment"),
+				Mac: strV(row, "mac-address"), LinkBps: linkSpeedBps(strV(row, "speed")),
+			}
+		}
+		for name, m := range fresh {
+			old := rt.meta[name]
+			if old == nil {
+				old = &ifaceMeta{}
+				rt.meta[name] = old
+			}
+			old.Type, old.Comment, old.Mac, old.LinkBps = m.Type, m.Comment, m.Mac, m.LinkBps
+		}
+	}
 	if rt.latencyEWMA == 0 {
 		rt.latencyEWMA = elapsed
 	} else {
 		rt.latencyEWMA = rt.latencyEWMA*0.8 + elapsed*0.2
 	}
-	now := time.Now()
 	secs := now.Sub(rt.countersAt).Seconds()
 	gapOK := secs > 0.2 && secs < 600
 	nextCounters := map[string]ifaceCounters{}
@@ -300,12 +337,9 @@ func (p *poller) liveCycle(d device, rt *devRuntime) time.Duration {
 			meta = &ifaceMeta{}
 			rt.meta[name] = meta
 		}
-		meta.Type = strV(row, "type")
-		meta.Comment = strV(row, "comment")
+		/* type/comment/mac/linkBps 由 60 秒任务写入缓存，这里只读；running/disabled/错误计数仍高频更新 */
 		meta.Running = strV(row, "running")
 		meta.Disabled = strV(row, "disabled")
-		meta.Mac = strV(row, "mac-address")
-		meta.LinkBps = linkSpeedBps(strV(row, "speed"))
 		meta.RxErr = numF(row["rx-error"])
 		meta.TxErr = numF(row["tx-error"])
 		meta.RxDrop = numF(row["rx-drop"])
