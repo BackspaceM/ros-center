@@ -166,9 +166,25 @@ func socketModeHint(gid, uid, pgid, puid int, mode os.FileMode) string {
 		gid, uid, gid, mode.Perm(), puid, pgid)
 }
 
+func envInplaceRestartPolicy() string {
+	for _, key := range []string{"ROS_RESTART_POLICY", "ROS_DOCKER_RESTART_POLICY"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func probeDocker() dockerInfo {
 	st, err := os.Stat(dockerSockPath)
 	info := dockerInfo{Socket: dockerSockPath, ProcessUid: os.Getuid(), ProcessGid: os.Getgid()}
+	/* 应用内替换二进制不依赖 docker.sock，但必须知道容器有自动重启策略。
+	   先用 compose 显式声明的策略探测，即使没映射 socket 也能显示更新按钮；
+	   后面若 socket 可用，再用 Docker 实际返回的策略覆盖复核。 */
+	if rp := envInplaceRestartPolicy(); rp != "" {
+		info.RestartPolicy = rp
+	}
+	probeDockerInplace(&info)
 	if err != nil {
 		info.Reason = "容器内找不到 " + dockerSockPath + "，请在 compose 的 volumes 里映射 - /var/run/docker.sock:/var/run/docker.sock 后重建容器"
 		return info
@@ -303,12 +319,15 @@ func probeDocker() dockerInfo {
 	}
 	// 应用内替换能力（MoviePilot 式，不依赖 docker.sock）：
 	// 只要程序文件可写且容器带自动重启策略，就能替换二进制后靠 restart policy 拉起新版本。
+	// 这里用 Docker 实际返回的策略覆盖 compose 环境变量，避免声明与实际不一致时误判。
 	probeDockerInplace(&info)
 	return info
 }
 
 /* 探测“应用内替换二进制”能力，写入 dockerInfo 的 Inplace* 字段。 */
 func probeDockerInplace(info *dockerInfo) {
+	info.InplaceAvailable = false
+	info.InplaceReason = ""
 	exe, err := os.Executable()
 	if err != nil {
 		info.InplaceReason = "无法定位当前程序文件"
@@ -337,6 +356,10 @@ func probeDockerInplace(info *dockerInfo) {
 	}
 	// restart policy 需为 unless-stopped / always，否则进程退出后容器不会自动拉起
 	rp := info.RestartPolicy
+	if rp == "" {
+		info.InplaceReason = "无法读取容器 restart 策略；请在 compose 设置 ROS_RESTART_POLICY=unless-stopped，或映射 /var/run/docker.sock"
+		return
+	}
 	if rp != "unless-stopped" && rp != "always" {
 		info.InplaceReason = "容器未设置 restart: unless-stopped/always，替换后无法自动重启"
 		return

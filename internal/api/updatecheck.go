@@ -730,6 +730,9 @@ func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 		if kind == "docker" {
 			// 应用内替换更新不依赖 docker.sock，只看二进制可写 + 自动重启策略
 			available, reason = dk.InplaceAvailable, dk.InplaceReason
+			if reason == "" {
+				reason = dk.Reason
+			}
 		} else if kind == "desktop" {
 			available, reason = dt.Available, dt.Reason
 		} else {
