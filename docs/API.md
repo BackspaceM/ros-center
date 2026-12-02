@@ -144,6 +144,8 @@ curl -b cookies.txt 'http://127.0.0.1:10086/api/status'
 | `POST /api/update/self/apply` | `force` | `ok`,`busy`,`mode`,`version`,`message`；无更新 400，busy 409 | `update:apply` |
 | `POST /api/update/download` | 无 | 固定 400：Docker 部署请直接拉取新镜像 | 仅登录 |
 
+Docker 版 `available` 由「程序目录可写 + 容器自动重启策略」决定，**不需要**映射 `docker.sock`；未映射 socket 时需在 compose 里设置 `ROS_RESTART_POLICY: unless-stopped`（或 `always`），否则 `self/apply` 会因无法确认重启策略而拒绝。
+
 ### 用户 / 组 / 审计 / 令牌 / 头像
 
 | 方法 / 路径 | 参数 | 响应关键字段 | 能力 |

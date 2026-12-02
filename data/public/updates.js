@@ -281,6 +281,8 @@
     const status = cache.status || {};
     const hasUpdate = !!status.hasUpdate;
     const canUpdate = can('update:apply') && kind !== 'source' && !!d.available;
+    /* 后端旧版本可能只返回 docker.reason，顶层 reason 为空时在这里兜底，避免提示成泛化的“不支持” */
+    const reasonText = (d.reason || (kind === 'docker' && (dk.inplaceReason || dk.reason)) || '').split('\n')[0];
 
     /* 主按钮：能力可用即常驻显示（升级到最新版后仍可手动拉取重建）；未映射 socket / 无权限时隐藏，忙时禁用 */
     const cta = $('updCta');
@@ -289,7 +291,7 @@
       cta.disabled = !d.available || !!d.busy;
       cta.textContent = kind === 'docker' ? L('下载并更新', 'Download & update') : L('立即更新', 'Update now');
       const why = !d.available
-        ? ((d.reason || '').split('\n')[0] || L('当前环境不支持一键更新', 'Auto-update unavailable here'))
+        ? (reasonText || L('当前环境不支持一键更新', 'Auto-update unavailable here'))
         : (d.busy ? L('正在更新…', 'Updating…')
           : kind === 'docker' ? L('下载新版本程序，替换后自动重启，配置与数据保留', 'Download the new build, replace and restart; config and data kept')
           : L('下载更新并替换程序文件，配置与数据保留', 'Download and replace program files; config and data kept'));
@@ -303,11 +305,11 @@
     if (autoRow) autoRow.style.display = kind === 'source' ? 'none' : '';
     if (autoChk) {
       autoChk.disabled = !canUpdate;
-      autoChk.title = canUpdate ? '' : (d.reason || L('当前环境不支持自动更新', 'Auto-update unavailable here')).split('\n')[0];
+      autoChk.title = canUpdate ? '' : (reasonText || L('当前环境不支持自动更新', 'Auto-update unavailable here'));
     }
     if (autoHint) {
       autoHint.textContent = !canUpdate && kind === 'docker'
-        ? ((d.reason || L('当前环境不支持自动更新', 'Auto-update unavailable here')).split('\n')[0])
+        ? (reasonText || L('当前环境不支持自动更新', 'Auto-update unavailable here'))
         : L('服务端定时检查，发现新版本自动更新（无需人工操作）', 'Server-side check; apply new versions automatically');
     }
 
@@ -316,7 +318,7 @@
     if (note) {
       let html = '';
       if (!d.available) {
-        const reason = (d.reason || '').split('\n')[0] || L('当前环境不支持一键更新', 'Auto-update unavailable here');
+        const reason = reasonText || L('当前环境不支持一键更新', 'Auto-update unavailable here');
         html = `<div class="notice">${ic('alert')}<div><b>${esc(L('一键更新不可用', 'Auto-update unavailable'))}</b>：${esc(reason)}</div></div>`;
       } else if (r) {
         html = r.ok
