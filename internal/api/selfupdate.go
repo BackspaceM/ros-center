@@ -469,10 +469,10 @@ func writeUpdateStateIdle(dataDir string) {
 	writeJSONFile(path, state)
 }
 
-/* ---------- Docker 更新（MoviePilot 式）：容器内替换二进制 + 进程重启 ----------
+/* ---------- Docker 更新（MoviePilot 式）：容器内替换二进制与前端资源 + 进程重启 ----------
    不重建容器、不依赖 docker.sock / helper：
-   1) 从 GitHub Release 下载 linux 服务端二进制包并校验 sha256；
-   2) 原子替换容器可写层的 /app/ros-center；
+   1) 从 GitHub Release 下载 linux 服务端二进制包与 public-bundle.zip，分别校验 sha256；
+   2) 原子替换容器可写层的 /app/ros-center，并把前端资源覆盖到 cfg.PublicDir（通常为 /app/public）；
    3) 主进程延迟优雅退出，由 Docker restart: unless-stopped 重新执行新二进制。
    配置/数据都在挂载的 /app/data，替换过程不受影响。 */
 
@@ -535,6 +535,37 @@ func (s *Server) applyDockerInplaceUpdate(cfg map[string]any, version string) (m
 		}
 	}
 
+	// 前端资源：与二进制同版本的 public-bundle.zip 覆盖到容器可写层。
+	// 旧逻辑只替换二进制，导致版本号已更新但页面仍是镜像里打包的旧 JS/CSS。
+	pubAsset := "public-bundle.zip"
+	pubURL := "https://github.com/" + updateRepo + "/releases/download/" + version + "/" + pubAsset
+	pubPath := filepath.Join(workDir, pubAsset)
+	s.setUpdateProgress(map[string]any{"stage": "download", "message": "正在下载 " + version + " 前端资源", "at": time.Now().UTC().Format(time.RFC3339)})
+	if err := httpDownload(pubURL, proxy, pubPath); err != nil {
+		return nil, err
+	}
+	pubSHAURL, pubSHAPath := pubURL+".sha256", filepath.Join(workDir, pubAsset+".sha256")
+	if err := httpDownload(pubSHAURL, proxy, pubSHAPath); err == nil {
+		if b, e := os.ReadFile(pubSHAPath); e == nil {
+			fields := strings.Fields(string(b))
+			if len(fields) > 0 {
+				want := strings.TrimSpace(fields[0])
+				if got, e := sha256File(pubPath); e == nil && want != "" && !strings.EqualFold(got, want) {
+					return nil, errors.New("前端资源包校验失败（SHA256 不匹配）")
+				}
+			}
+		}
+	}
+	publicStage := filepath.Join(workDir, "public-stage")
+	_ = os.RemoveAll(publicStage)
+	if err := unzipTo(pubPath, publicStage); err != nil {
+		return nil, err
+	}
+	s.setUpdateProgress(map[string]any{"stage": "apply", "message": "正在替换前端资源", "at": time.Now().UTC().Format(time.RFC3339)})
+	if err := copyStaticAssets(filepath.Join(publicStage, "public"), s.cfg.PublicDir); err != nil {
+		return nil, fmt.Errorf("替换前端资源失败: %v", err)
+	}
+
 	// 原子替换：写同目录临时文件后 rename，保证跨文件系统也安全
 	_ = os.Chmod(newBin, 0755)
 	tmp := exe + ".new"
@@ -547,8 +578,8 @@ func (s *Server) applyDockerInplaceUpdate(cfg map[string]any, version string) (m
 		return nil, fmt.Errorf("替换程序文件失败: %v", err)
 	}
 	writeJSONFile(s.updateFilePath(dockerResult), map[string]any{
-		"ok": true, "mode": "docker-inplace", "version": version,
-		"message": "程序已替换，进程正在重启", "finishedAt": time.Now().UTC().Format(time.RFC3339),
+		"ok": true, "mode": "docker-inplace", "version": version, "assets": true,
+		"message": "程序与前端资源已替换，进程正在重启", "finishedAt": time.Now().UTC().Format(time.RFC3339),
 	})
 	// 清 busy（写入结果即代表已就绪），随后让进程退出由 restart policy 拉起
 	writeUpdateStateIdle(s.cfg.DataDir)
@@ -557,7 +588,50 @@ func (s *Server) applyDockerInplaceUpdate(cfg map[string]any, version string) (m
 		os.Exit(restartCode)
 	}()
 	return map[string]any{"ok": true, "busy": false, "mode": "docker-inplace", "version": version,
-		"message": "程序已更新，正在重启生效"}, nil
+		"assets": true, "message": "程序与前端资源已更新，正在重启生效"}, nil
+}
+
+/* 把更新包中的 public 目录覆盖到运行中的静态资源目录；逐文件原子替换。 */
+func copyStaticAssets(src, dst string) error {
+	st, err := os.Stat(src)
+	if err != nil || !st.IsDir() {
+		return errors.New("更新包内未找到 public 目录")
+	}
+	if err := os.MkdirAll(dst, 0755); err != nil {
+		return err
+	}
+	return filepath.Walk(src, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." || strings.HasPrefix(rel, "..") {
+			return errors.New("更新包包含非法路径: " + path)
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0755)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+			return err
+		}
+		mode := info.Mode().Perm()
+		if mode == 0 {
+			mode = 0644
+		}
+		tmp := target + ".new"
+		if err := os.WriteFile(tmp, b, mode); err != nil {
+			return err
+		}
+		return os.Rename(tmp, target)
+	})
 }
 
 func mustReadFile(path string) []byte {
