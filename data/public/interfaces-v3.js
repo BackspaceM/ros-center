@@ -49,7 +49,6 @@
   const IV = {
     tab: 'ifaces', addrTab: 'addrs', q: '', aq: '', filter: 'all',
     data: {}, loadedAt: 0, ifLoadedAt: 0, loading: false, pending: false, err: '', ipRates: [],
-    errOpen: false, /* 错误与丢包明细：展开状态跨轮询重绘保留 */
   };
 
   /* ---------- 加载：接口优先出，其余 section 并行 ---------- */
@@ -542,7 +541,8 @@
     const bad = rxErr + txErr + drops + coll;
     const rows = Object.keys(perIf).map((k) => perIf[k])
       .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-    const detail = !IV.errOpen ? '' : `<div class="iv-err-detail">
+    const badRows = rows.filter((r) => r.total > 0);
+    const detail = `<div class="iv-err-detail">
       <div class="iv-err-table-wrap"><table class="iv-err-table">
         <thead><tr>
           <th>${esc(L('接口', 'Interface'))}</th>
@@ -553,22 +553,18 @@
           <th>${esc(L('冲突', 'Coll'))}</th>
           <th>${esc(L('合计', 'Total'))}</th>
         </tr></thead>
-        <tbody>${rows.length ? rows.map((r) => `<tr class="${r.total ? 'has-err' : ''}">
+        <tbody>${badRows.length ? badRows.map((r) => `<tr class="has-err">
           <td class="iv-err-name" title="${ex(r.name)}">${ex(r.name)}</td>
           <td class="mono">${r.rxErr}</td><td class="mono">${r.txErr}</td>
           <td class="mono">${r.rxDrop}</td><td class="mono">${r.txDrop}</td><td class="mono">${r.coll}</td>
           <td class="mono iv-err-total">${r.total}</td>
-        </tr>`).join('') : `<tr><td colspan="7" class="iv-err-empty">${esc(L('暂无接口数据', 'No interface data'))}</td></tr>`}</tbody>
+        </tr>`).join('') : `<tr><td colspan="7" class="iv-err-empty">${esc(L('暂无异常接口', 'No interfaces with errors'))}</td></tr>`}</tbody>
       </table></div>
-      <div class="iv-err-note">${esc(L('按接口名合并两路数据 · 逐字段取最大值 · 自上次启动', 'Merged per interface · max per field · since boot'))}</div>
     </div>`;
     return `<section class="card iv-card-errors">
       <div class="card-head"><div><h2 class="card-title">${esc(L('错误与丢包', 'Errors & drops'))}</h2>
         <div class="card-sub">${esc(L('所有接口 · 自上次启动', 'All interfaces · since boot'))}</div></div>
-        <div class="iv-err-actions">
-          <button class="link" type="button" data-act="iv-err-toggle" aria-expanded="${IV.errOpen ? 'true' : 'false'}">${esc(IV.errOpen ? L('收起明细', 'Hide details') : L('按接口查看', 'By interface'))}${ic('chevron')}</button>
-          <span class="status"><span class="dot ${bad ? 'is-amber' : 'is-green'}"></span>${esc(bad ? L('有异常', 'Attention') : L('正常', 'OK'))}</span>
-        </div></div>
+        <span class="status"><span class="dot ${bad ? 'is-amber' : 'is-green'}"></span>${esc(bad ? L('有异常', 'Attention') : L('正常', 'OK'))}</span></div>
       <div class="rail-body"><div class="mini-stats">
         <div class="mini-stat"><small>${esc(L('RX 错误', 'RX errors'))}</small><b>${rxErr}</b></div>
         <div class="mini-stat"><small>${esc(L('TX 错误', 'TX errors'))}</small><b>${txErr}</b></div>
@@ -662,12 +658,6 @@
     c.innerHTML = html();
     bindSearch();
     if (fid) { const n = $(fid); if (n) { try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } n.focus(); } }
-  }
-  function repaintErrCard() {
-    const card = document.querySelector('.pg-interfaces .iv-card-errors'); if (!card) return;
-    const box = document.createElement('div');
-    box.innerHTML = errCard().trim();
-    if (box.firstElementChild) card.replaceWith(box.firstElementChild);
   }
   function repaintCard(cls) {
     const card = document.querySelector('.pg-interfaces ' + cls); if (!card) return;
@@ -995,7 +985,6 @@
     if (a === 'iv-wan') { openWanSettings(); return; }
     if (a === 'iv-more') { rowMenu(el.dataset.id, el.dataset.name, el, el.dataset.tab || IV.tab); return; }
     if (a === 'iv-filter') { IV.filter = el.dataset.filter; repaintCard('.iv-card-ifaces'); return; }
-    if (a === 'iv-err-toggle') { IV.errOpen = !IV.errOpen; repaintErrCard(); return; }
   }
   function onInput(e) { /* 搜索在 paint 中通过 oninput 绑定 */ }
 
