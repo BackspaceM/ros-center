@@ -325,6 +325,25 @@
 @keyframes iv-shimmer { from { background-position: 220% 0; } to { background-position: -220% 0; } }
 @media (prefers-reduced-motion: reduce) { .ui-v2 .content.dash.pg-interfaces .iv-skel .sk { animation: none; } }
 
+/* 错误与丢包：可展开的按接口明细表（与汇总卡同一套取数口径） */
+.ui-v2 .content.dash.pg-interfaces .iv-err-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+.ui-v2 .content.dash.pg-interfaces .iv-err-detail { margin-top: 12px; }
+.ui-v2 .content.dash.pg-interfaces .iv-err-table-wrap { max-height: 300px; overflow: auto; border: 1px solid var(--v2-line-soft); border-radius: 8px; }
+.ui-v2 .content.dash.pg-interfaces .iv-err-table { width: 100%; border-collapse: collapse; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.ui-v2 .content.dash.pg-interfaces .iv-err-table th {
+  position: sticky; top: 0; z-index: 1; padding: 7px 5px; text-align: right; white-space: nowrap;
+  background: var(--v2-surface-2); color: var(--v2-faint); font-weight: 500;
+  border-bottom: 1px solid var(--v2-line-soft);
+}
+.ui-v2 .content.dash.pg-interfaces .iv-err-table th:first-child { text-align: left; padding-left: 10px; }
+.ui-v2 .content.dash.pg-interfaces .iv-err-table td { padding: 6px 5px; text-align: right; color: var(--v2-muted); border-bottom: 1px solid var(--v2-line-soft); }
+.ui-v2 .content.dash.pg-interfaces .iv-err-table tbody tr:last-child td { border-bottom: 0; }
+.ui-v2 .content.dash.pg-interfaces .iv-err-table td.iv-err-name { text-align: left; padding-left: 10px; max-width: 110px; color: var(--v2-ink); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-v2 .content.dash.pg-interfaces .iv-err-table td.iv-err-total { color: var(--v2-ink); font-weight: 600; }
+.ui-v2 .content.dash.pg-interfaces .iv-err-table tr.has-err td.iv-err-total { color: var(--v2-amber); }
+.ui-v2 .content.dash.pg-interfaces .iv-err-table td.iv-err-empty { text-align: center; color: var(--v2-faint); padding: 14px 8px; }
+.ui-v2 .content.dash.pg-interfaces .iv-err-note { margin-top: 7px; font-size: 10px; color: var(--v2-faint); }
+
 /* IP 流量监控页（仅 .pg-ipmonitor 作用域） */
 /* 总速率：下行 / 上行 / 峰值同行稳定显示，避免拉高卡片 */
 .ui-v2 .content.dash.pg-ipmonitor #ipmKpis .kpi-foot { flex-wrap: nowrap; gap: 4px; }
