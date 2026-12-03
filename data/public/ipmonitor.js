@@ -94,7 +94,7 @@
     </svg>`;
   }
 
-  /* ---------- 拓扑图标 ---------- */
+  /* ---------- 拓扑设备图标 ---------- */
   async function loadIcons() {
     try {
       const d = await api('/api/topology');
@@ -110,23 +110,6 @@
     } catch (e) { iconById = new Map(); iconByIp = new Map(); }
   }
   function iconFor(r) { return iconById.get(r.id) || iconByIp.get(r.ip) || ''; }
-
-  /* ---------- 主机徽标（按名称归类，仅做视觉分组） ---------- */
-  const BADGES = [
-    [/nas|ugreen|syno|ds\d/i, 'wg', 'nas'],
-    [/macbook|mbp|imac/i, 'eth', 'mbp'],
-    [/tv|电视|google.?tv|apple.?tv/i, 'br', 'tv'],
-    [/laptop|notebook|work|台式/i, 'eth', 'wlp'],
-    [/iphone|phone/i, 'br', 'iph'],
-    [/ipad|pad|tablet/i, 'br', 'ipd'],
-    [/printer|print|打印机/i, 'prn', 'prn'],
-    [/esp|sensor|iot|cam|摄像头/i, 'iot', 'iot'],
-  ];
-  function badgeFor(name) {
-    for (const [re, cls, txt] of BADGES) if (re.test(String(name || ''))) return { cls, txt };
-    const txt = String(name || '').replace(/[^A-Za-z0-9\u4e00-\u9fa5]/g, '').slice(0, 3).toLowerCase() || 'dev';
-    return { cls: 'ap', txt };
-  }
 
   /* ---------- 连接行工具 ---------- */
   function connBytes(r) { return n2(r && (r.bytes != null ? r.bytes : (n2(r['orig-bytes']) + n2(r['repl-bytes'])))); }
@@ -330,8 +313,7 @@
         <div class="span4 rail" id="ipmRail"></div>
       </div>`;
     bindShell();
-    /* 图标异步加载完成后重绘主机表以显示图标；回调不能用旧的 refreshRates（已改名 renderRates）。
-       首屏数据不依赖图标：下面立即拉共享源，WS 帧到达后也会经事件重绘。 */
+    /* 图标异步加载完成后重绘主机表；首屏数据不依赖图标，WS 帧到达后也会经事件重绘 */
     loadIcons().then(() => renderRates(state.rateMeta));
     loadConns();
     loadQuality();
@@ -490,11 +472,10 @@
     body.innerHTML = shown.map((r) => {
       const totalBps = n2(r.rxBps) + n2(r.txBps);
       const pct = Math.min(100, (totalBps / sum) * 100);
-      const badge = badgeFor(r.name || r.ip);
       const icon = iconFor(r);
       const h = history.get(r.ip) || [];
       return `<tr>
-        <td><div class="if-name"><span class="if-badge ${badge.cls}">${esc(badge.txt)}</span><span><b>${icon ? `<img class="ipm-icon" src="${esc(icon)}" alt="" loading="lazy">` : ''}${esc(r.name || r.ip)}</b><small class="mono">${esc(r.ip)}</small></span></div></td>
+        <td><div class="if-name"><span><b>${icon ? `<img class="ipm-icon" src="${esc(icon)}" alt="" loading="lazy">` : ''}${esc(r.name || r.ip)}</b><small class="mono">${esc(r.ip)}</small></span></div></td>
         <td class="r"><span class="num">${int(r.connections)}</span></td>
         <td class="r"><span class="cell-num"><b>${mbps(r.rxBps)} Mbps</b><small>${esc(L('下行', 'Down'))}</small></span></td>
         <td class="r"><span class="cell-num"><b>${mbps(r.txBps)} Mbps</b><small>${esc(L('上行', 'Up'))}</small></span></td>
