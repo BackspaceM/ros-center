@@ -59,23 +59,45 @@ function v2BytePair(used, total) {
   return a.u === b.u ? `${a.v} / ${b.v} ${b.u}` : `${a.v} ${a.u} / ${b.v} ${b.u}`;
 }
 
-/* ---------- SVG 迷你趋势 ---------- */
+/* ---------- SVG 迷你趋势 ----------
+   量程用 5%/95% 分位数而不是 min/max：
+   - 历史偶发尖峰（如 62 Mbps）不会把正常采样压成贴底平线；
+   - 波动极小时按中位数给出最小跨度，不会把噪声放大成满屏方波。
+   超出量程的点裁剪到上下边界，仍能看到「有过尖峰」但不破坏整体趋势。 */
 function v2Spark(el, data) {
   if (!el || !data || data.length < 2) return;
   const w = 96, h = 34, pad = 3, n = data.length;
-  const lo = Math.min(...data), hi = Math.max(...data);
-  const span = Math.max(0.001, hi - lo);
+  const vals = data.map(v => v2Num(v));
+  const sorted = vals.slice().sort((a, b) => a - b);
+  const q = p => sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))];
+  let lo = q(0.05), hi = q(0.95);
+  const mid = q(0.5);
+  const minSpan = Math.max(Math.abs(mid) * 0.25, 0.02);
+  if (hi - lo < minSpan) {
+    const c = (hi + lo) / 2;
+    lo = c - minSpan / 2; hi = c + minSpan / 2;
+  }
+  const span = Math.max(hi - lo, 0.0001);
+  const clampY = v => Math.max(pad, Math.min(h - pad, v));
   const x = i => pad + i * (w - pad * 2) / (n - 1);
-  const y = v => h - pad - ((v - lo + span * 0.18) / (span * 1.36)) * (h - pad * 2);
-  let line = '';
-  data.forEach((v, i) => { line += (i ? 'L' : 'M') + x(i).toFixed(2) + ' ' + y(v).toFixed(2) + ' '; });
+  const y = v => h - pad - Math.max(0, Math.min(1, (v - lo) / span)) * (h - pad * 2);
+  const pts = vals.map((v, i) => [x(i), y(v)]);
+  /* Catmull-Rom 转三次贝塞尔，避免离散采样点连成直角台阶 */
+  let line = `M${pts[0][0].toFixed(2)} ${pts[0][1].toFixed(2)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = clampY(p1[1] + (p2[1] - p0[1]) / 6);
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = clampY(p2[1] - (p3[1] - p1[1]) / 6);
+    line += `C${c1x.toFixed(2)} ${c1y.toFixed(2)} ${c2x.toFixed(2)} ${c2y.toFixed(2)} ${p2[0].toFixed(2)} ${p2[1].toFixed(2)}`;
+  }
   const area = line + `L${x(n - 1).toFixed(2)} ${h - pad} L${pad} ${h - pad} Z`;
   const fill = document.createElementNS(V2NS, 'path');
   fill.setAttribute('d', area); fill.setAttribute('fill', 'currentColor'); fill.setAttribute('opacity', '0.10');
   const path = document.createElementNS(V2NS, 'path');
   path.setAttribute('d', line); path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'currentColor');
   path.setAttribute('stroke-width', '1.6'); path.setAttribute('stroke-linejoin', 'round'); path.setAttribute('stroke-linecap', 'round');
-  el.appendChild(fill); el.appendChild(path);
+  /* 重绘时先清空，避免同一 SVG 内路径反复叠加 */
+  el.replaceChildren(fill, path);
 }
 
 /* ---------- 实时流量折线图 ---------- */
