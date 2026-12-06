@@ -1179,21 +1179,42 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(depts, func(i, j int) bool { return depts[i]["name"].(string) < depts[j]["name"].(string) })
 
 	unassigned := make([]map[string]interface{}, 0)
-	seenHost := map[string]bool{}
+	seenHost := map[string]bool{} // 已加入列表的 DPI key
+	seenMAC := map[string]bool{}  // DPI 终端的 MAC 指纹（小写）
+	seenIP := map[string]bool{}   // DPI 终端的 IP 指纹
+	norm := func(v string) string {
+		v = strings.TrimSpace(strings.ToLower(v))
+		return strings.TrimPrefix(v, "ip:")
+	}
 	for _, h := range s.Eng.AllHosts() {
 		key, _ := h["key"].(string)
 		if _, bound := snap.Dev[key]; bound {
 			seenHost[key] = true
+			// 已绑定的设备同样登记指纹，避免 DHCP 侧再列出同一台
+			if mac, _ := h["mac"].(string); mac != "" {
+				seenMAC[norm(mac)] = true
+			}
+			if ip, _ := h["ip"].(string); ip != "" {
+				seenIP[norm(ip)] = true
+			}
 			continue
 		}
 		seenHost[key] = true
+		if mac, _ := h["mac"].(string); mac != "" {
+			seenMAC[norm(mac)] = true
+		}
+		if ip, _ := h["ip"].(string); ip != "" {
+			seenIP[norm(ip)] = true
+		}
 		unassigned = append(unassigned, h)
 		if len(unassigned) >= 500 {
 			break
 		}
 	}
 	/* 补充 RouterOS 同步的 DHCP / ARP / IPv6 邻居终端：这些设备可能还没有 DPI 流量，
-	   不在 hosts 表里，但同样需要能绑定到家庭成员。用 MAC 作为 key（与 dpisync 一致）。 */
+	   不在 hosts 表里，但同样需要能绑定到家庭成员。用 MAC 作为 key（与 dpisync 一致）。
+	   同一台设备可能既有 DPI 流量（key=IP:x / MAC）又有 DHCP 租约（key=MAC），
+	   因此按 MAC + IP 双向交叉去重，避免重复出现。 */
 	if len(unassigned) < 500 {
 		for _, rh := range s.DB.LoadRouterHosts() {
 			key := strings.TrimSpace(rh.Host)
@@ -1203,7 +1224,27 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 			if _, bound := snap.Dev[key]; bound {
 				continue
 			}
+			/* 跨源去重：DHCP 的 MAC 或任一 IP 命中 DPI 已知设备则跳过 */
+			if seenMAC[norm(key)] {
+				continue
+			}
+			dupIP := false
+			for _, a := range rh.Addrs {
+				if a = strings.TrimSpace(a); a != "" && seenIP[norm(a)] {
+					dupIP = true
+					break
+				}
+			}
+			if dupIP {
+				continue
+			}
 			seenHost[key] = true
+			seenMAC[norm(key)] = true
+			for _, a := range rh.Addrs {
+				if a = strings.TrimSpace(a); a != "" {
+					seenIP[norm(a)] = true
+				}
+			}
 			ip := ""
 			if len(rh.Addrs) > 0 {
 				ip = rh.Addrs[0]

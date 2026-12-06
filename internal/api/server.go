@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/backspacem/ros-center-go/internal/authdb"
+	"github.com/backspacem/ros-center-go/internal/datapath"
 	"github.com/backspacem/ros-center-go/internal/dpi"
 	"github.com/backspacem/ros-center-go/internal/metrics"
 	"github.com/backspacem/ros-center-go/internal/routeros"
@@ -145,9 +146,8 @@ func (s *Server) getRuntime(id string) *devRuntime {
 }
 
 func loadSecret(dataDir string) []byte {
-	fp := filepath.Join(dataDir, "session.secret")
-	if b, err := os.ReadFile(fp); err == nil {
-		if s := strings.TrimSpace(string(b)); s != "" {
+	if raw, err := datapath.Read(dataDir, "session.secret"); err == nil {
+		if s := strings.TrimSpace(string(raw)); s != "" {
 			if decoded, err := hex.DecodeString(s); err == nil {
 				return decoded
 			}
@@ -155,7 +155,7 @@ func loadSecret(dataDir string) []byte {
 	}
 	b := make([]byte, 32)
 	rand.Read(b)
-	os.WriteFile(fp, []byte(hex.EncodeToString(b)+"\n"), 0600)
+	_ = datapath.Write(dataDir, "session.secret", []byte(hex.EncodeToString(b)+"\n"), 0600)
 	return b
 }
 

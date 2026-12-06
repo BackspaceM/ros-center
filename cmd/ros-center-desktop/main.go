@@ -17,6 +17,7 @@ import (
 
 	"github.com/backspacem/ros-center-go/internal/api"
 	"github.com/backspacem/ros-center-go/internal/authdb"
+	"github.com/backspacem/ros-center-go/internal/datapath"
 	"github.com/backspacem/ros-center-go/internal/dpi"
 	"github.com/backspacem/ros-center-go/internal/metrics"
 	"github.com/backspacem/ros-center-go/internal/routeros"
@@ -58,6 +59,11 @@ func startServer(onStarted func(string)) {
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "10086"
+	}
+
+	/* 把历史散放在数据目录根目录的 JSON / 密钥归入分类子目录（幂等、不覆盖）。 */
+	if moved := datapath.Migrate(dataDir); len(moved) > 0 {
+		log.Printf("[datapath] organized %d file(s) into subfolders: %v", len(moved), moved)
 	}
 
 	db, err := authdb.Open(authdb.Config{DataDir: dataDir})

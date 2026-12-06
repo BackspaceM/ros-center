@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/backspacem/ros-center-go/internal/datapath"
 	"io"
 	"net"
 	"net/http"
@@ -84,7 +85,7 @@ func anyStr(v any) string {
 }
 
 func (s *Server) updateStateFile() string {
-	return filepath.Join(s.cfg.DataDir, "update-state.json")
+	return datapath.Path(s.cfg.DataDir, "update-state.json")
 }
 
 func (s *Server) loadUpdateState() map[string]any {
@@ -100,6 +101,7 @@ func (s *Server) saveUpdateState(state map[string]any) {
 	if err != nil {
 		return
 	}
+	_ = os.MkdirAll(filepath.Dir(s.updateStateFile()), 0o700)
 	_ = os.WriteFile(s.updateStateFile(), raw, 0600)
 }
 
@@ -742,8 +744,8 @@ func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{
 			"ok": true, "available": available, "reason": reason,
 			"docker": dk, "desktop": dt,
-			"busy": toBoolVal(st["busy"], false),
-			"result": s.readUpdateResult(),
+			"busy":     toBoolVal(st["busy"], false),
+			"result":   s.readUpdateResult(),
 			"progress": st["progress"],
 		}
 		for k, v := range base {

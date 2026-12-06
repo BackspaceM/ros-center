@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/backspacem/ros-center-go/internal/datapath"
 	"github.com/backspacem/ros-center-go/internal/metrics"
 )
 
@@ -120,7 +121,7 @@ type dataPolicyDoc struct {
 	Policy string `json:"policy"`
 }
 
-func (s *Server) policyFile() string { return filepath.Join(s.cfg.DataDir, "data-policy.json") }
+func (s *Server) policyFile() string { return datapath.Path(s.cfg.DataDir, "data-policy.json") }
 
 // loadPolicy 兼容旧版 keepDays（整数）配置，自动换算为档位。
 // 旧版 devices 设备级策略已废弃，加载时直接忽略。
@@ -215,6 +216,7 @@ func (s *Server) handleDataPolicy(w http.ResponseWriter, r *http.Request) {
 		p.Policy = policy
 	}
 	out, _ := json.MarshalIndent(p, "", "  ")
+	_ = os.MkdirAll(filepath.Dir(s.policyFile()), 0o700)
 	if err := os.WriteFile(s.policyFile(), out, 0600); err != nil {
 		s.err(w, 400, "策略已应用，但写入失败: "+err.Error())
 		return
@@ -238,7 +240,7 @@ type topoDevice struct {
 	UpdatedAt int64            `json:"updatedAt"`
 }
 
-func (s *Server) topoFile() string { return filepath.Join(s.cfg.DataDir, "topology.json") }
+func (s *Server) topoFile() string { return datapath.Path(s.cfg.DataDir, "topology.json") }
 
 func (s *Server) loadTopo() topoDoc {
 	doc := topoDoc{Devices: map[string]topoDevice{}, Icons: []string{}}
@@ -256,6 +258,9 @@ func (s *Server) loadTopo() topoDoc {
 func (s *Server) saveTopo(doc topoDoc) error {
 	doc.V = 1
 	b, _ := json.MarshalIndent(doc, "", "  ")
+	if err := os.MkdirAll(filepath.Dir(s.topoFile()), 0o700); err != nil {
+		return err
+	}
 	return os.WriteFile(s.topoFile(), b, 0600)
 }
 
@@ -722,7 +727,7 @@ func (s *Server) serveTopologyIcon(w http.ResponseWriter, r *http.Request) {
 
 // ---- /api/backup/* ----
 
-func (s *Server) backupConfigFile() string { return filepath.Join(s.cfg.DataDir, "backup-config.json") }
+func (s *Server) backupConfigFile() string { return datapath.Path(s.cfg.DataDir, "backup-config.json") }
 
 func (s *Server) loadBackupConfig() map[string]any {
 	b, err := os.ReadFile(s.backupConfigFile())
@@ -779,8 +784,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	safeDir := filepath.Join(s.cfg.DataDir, "pre-restore-"+stamp)
 	_ = os.MkdirAll(safeDir, 0700)
 	for name := range allowed {
-		fp := filepath.Join(s.cfg.DataDir, name)
-		if raw, err := os.ReadFile(fp); err == nil {
+		if raw, err := datapath.Read(s.cfg.DataDir, name); err == nil {
 			_ = os.WriteFile(filepath.Join(safeDir, name), raw, 0600)
 		}
 	}
@@ -808,7 +812,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		if err := os.WriteFile(filepath.Join(s.cfg.DataDir, name), raw, 0600); err == nil {
+		if err := datapath.Write(s.cfg.DataDir, name, raw, 0600); err == nil {
 			written++
 		}
 	}
@@ -1028,14 +1032,13 @@ func (s *Server) handleBackupCreate(w http.ResponseWriter, r *http.Request) {
 
 // writeBackupStatus 记录最近一次成功备份；前端读取 location 字段显示位置。
 func (s *Server) writeBackupStatus(devID, name string, demo bool, location string) {
-	statusFile := filepath.Join(s.cfg.DataDir, "backup-status.json")
 	status := map[string]any{}
-	if raw, err := os.ReadFile(statusFile); err == nil {
+	if raw, err := datapath.Read(s.cfg.DataDir, "backup-status.json"); err == nil {
 		_ = json.Unmarshal(raw, &status)
 	}
 	status[devID] = map[string]any{"name": name, "at": time.Now().UnixMilli(), "location": location, "demo": demo}
 	raw, _ := json.MarshalIndent(status, "", "  ")
-	_ = os.WriteFile(statusFile, raw, 0600)
+	_ = datapath.Write(s.cfg.DataDir, "backup-status.json", raw, 0600)
 }
 
 func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
@@ -1134,7 +1137,7 @@ func (s *Server) handleBackupRemove(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleBackupStatus(w http.ResponseWriter, r *http.Request) {
 	d := s.selectedDevice(r)
 	status := map[string]any{}
-	if raw, err := os.ReadFile(filepath.Join(s.cfg.DataDir, "backup-status.json")); err == nil {
+	if raw, err := datapath.Read(s.cfg.DataDir, "backup-status.json"); err == nil {
 		_ = json.Unmarshal(raw, &status)
 	}
 	var devStatus any

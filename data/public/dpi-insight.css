@@ -187,7 +187,7 @@
 .ui-v2 #modal .dpi-form { display: flex; flex-direction: column; gap: 10px; }
 .ui-v2 #modal .dpi-fld { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--v2-muted); }
 .ui-v2 #modal .dpi-fld > span { font-weight: 550; }
-.ui-v2 #modal .dpi-fld input, .ui-v2 #modal .dpi-fld select { height: 32px; padding: 0 10px; border: 1px solid var(--v2-line); border-radius: 7px; background: var(--v2-surface); color: var(--v2-ink); font-size: 11.5px; outline: none; }
+.ui-v2 #modal .dpi-fld input, .ui-v2 #modal .dpi-fld select { width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border: 1px solid var(--v2-line); border-radius: 7px; background: var(--v2-surface); color: var(--v2-ink); font-size: 11.5px; outline: none; }
 .ui-v2 #modal .dpi-fld input:focus, .ui-v2 #modal .dpi-fld select:focus { border-color: var(--v2-accent); }
 .ui-v2 #modal .dpi-check { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--v2-muted); }
 .ui-v2 #modal .dpi-check input { width: 14px; height: 14px; accent-color: var(--v2-accent); }
@@ -371,14 +371,16 @@
 .ui-v2 .content.pg-dpi .dpi-rulegrid { margin-top: 14px; }
 .ui-v2 .content.pg-dpi .dpi-rulecol { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
-/* 优先级排序弹窗 */
+/* 优先级排序弹窗（拖拽排序，顺序即优先级） */
 .ui-v2 #modal .dpi-prio-rows { display: flex; flex-direction: column; gap: 6px; }
-.ui-v2 #modal .dpi-prio-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 9px; border: 1px solid var(--v2-line); border-radius: 8px; background: var(--v2-surface); }
-.ui-v2 #modal .dpi-prio-row.is-fixed { background: var(--v2-surface-2); }
+.ui-v2 #modal .dpi-prio-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 10px; border: 1px solid var(--v2-line); border-radius: 8px; background: var(--v2-surface); cursor: grab; user-select: none; transition: border-color .15s, background .15s, box-shadow .15s; }
+.ui-v2 #modal .dpi-prio-row:active { cursor: grabbing; }
 .ui-v2 #modal .dpi-prio-row b { font-size: 11.5px; font-weight: 550; color: var(--v2-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ui-v2 #modal .dpi-prio-idx { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--v2-surface-3); color: var(--v2-muted); font-size: 10px; font-weight: 650; }
-.ui-v2 #modal .dpi-prio-row .spacer { flex: 1; }
-.ui-v2 #modal .dpi-prio-row .btn.icon-only { width: 26px; height: 26px; padding: 0; flex: none; }
+.ui-v2 #modal .dpi-prio-grip { font-size: 16px; line-height: 1; color: var(--v2-faint); flex: none; letter-spacing: -2px; cursor: grab; }
+.ui-v2 #modal .dpi-prio-row:hover .dpi-prio-grip { color: var(--v2-ink-2); }
+.ui-v2 #modal .dpi-prio-row.dragging { opacity: .45; }
+.ui-v2 #modal .dpi-prio-row.drag-over { border-color: var(--v2-accent); box-shadow: inset 0 2px 0 var(--v2-accent); }
 
 /* ≤720px：识别库行整行换行 + 操作按钮沉底，避免横向滚动 */
 @media (max-width: 720px) {

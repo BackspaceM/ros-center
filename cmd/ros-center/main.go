@@ -8,6 +8,7 @@ import (
 
 	"github.com/backspacem/ros-center-go/internal/api"
 	"github.com/backspacem/ros-center-go/internal/authdb"
+	"github.com/backspacem/ros-center-go/internal/datapath"
 	"github.com/backspacem/ros-center-go/internal/dpi"
 	"github.com/backspacem/ros-center-go/internal/metrics"
 	"github.com/backspacem/ros-center-go/internal/routeros"
@@ -23,6 +24,13 @@ func main() {
 		port = "10086"
 	}
 
+	/* 一次性整理数据目录：把历史上散放在根目录的 JSON / 密钥按用途归入
+	   config/ state/ secret/ 子目录，避免宿主机上一大堆文件难以分辨。
+	   必须在任何组件读取这些文件之前执行；幂等且不覆盖已有文件。 */
+	if moved := datapath.Migrate(dataDir); len(moved) > 0 {
+		log.Printf("[datapath] organized %d file(s) into subfolders: %v", len(moved), moved)
+	}
+
 	db, err := authdb.Open(authdb.Config{DataDir: dataDir})
 	if err != nil {
 		log.Fatalf("[authdb] open failed: %v", err)
@@ -30,7 +38,7 @@ func main() {
 	defer db.Close()
 
 	// 旧 auth.json 迁移（仅在 DB 空且文件存在时）
-	authFile := dataDir + "/auth.json"
+	authFile := datapath.Path(dataDir, "auth.json")
 	if len(listUsers(db)) == 0 {
 		if _, err := os.Stat(authFile); err == nil {
 			if n, err := db.MigrateFromAuthJSON(authFile); err == nil && n > 0 {
@@ -61,7 +69,7 @@ func main() {
 			log.Printf("[metrics] migrated interface selection for %d device(s)", n)
 		}
 		// 旧文件已完成导入，改名归档，之后用量只写 metrics.db。
-		usageFile := dataDir + "/usage.json"
+		usageFile := datapath.Path(dataDir, "usage.json")
 		if _, err := os.Stat(usageFile); err == nil {
 			if os.Rename(usageFile, usageFile+".migrated") == nil {
 				log.Printf("[metrics] legacy usage.json archived as usage.json.migrated")

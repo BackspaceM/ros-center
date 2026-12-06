@@ -1444,7 +1444,7 @@
     const cur = String((R.lib && R.lib.asn_url) || '');
     const body = `<div class="dpi-form">
       <p class="muted dpi-hint">${esc(L('默认从 iptoasn.com 下载 ip2asn-combined.tsv.gz。若不可达，可在此填入任意可访问的下载地址（.tsv.gz）；留空恢复默认。保存后自动更新也会使用该地址。', 'By default it downloads ip2asn-combined.tsv.gz from iptoasn.com. If unreachable, set any accessible .tsv.gz URL here; leave empty to restore default. Auto-update will use it too.'))}</p>
-      <label class="field"><span>${esc(L('下载源地址', 'Source URL'))}</span><input id="dpiAsnUrl" class="dpi-input" placeholder="https://iptoasn.com/data/ip2asn-combined.tsv.gz" value="${esc(cur)}"></label>
+      <label class="dpi-fld"><span>${esc(L('下载源地址', 'Source URL'))}</span><input id="dpiAsnUrl" type="url" spellcheck="false" placeholder="https://iptoasn.com/data/ip2asn-combined.tsv.gz" value="${esc(cur)}"></label>
     </div>`;
     openModal(L('IP 归属库下载源', 'IP ownership source'), body,
       `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
@@ -1639,7 +1639,7 @@
     if (!R.lib) return;
     const { order, names } = prioOrder();
     const body = `<div class="dpi-form">
-      <p class="muted dpi-hint">${esc(L('越靠前越优先；自定义规则、内置规则库和各识别库都可用 ↑ ↓ 自由调整顺序。', 'Earlier wins; custom rules, built-in catalog and all libraries can be freely reordered with ↑ ↓.'))}</p>
+      <p class="muted dpi-hint">${esc(L('越靠前越优先；按住左侧 ⠿ 拖动即可调整自定义规则、内置规则库和各识别库的先后。', 'Earlier wins; drag the ⠿ handle to reorder custom rules, the built-in catalog and all libraries.'))}</p>
       <div id="dpiPrioList" class="dpi-prio-rows"></div>
     </div>`;
     openModal(L('规则优先级', 'Rule priority'), body,
@@ -1651,23 +1651,44 @@
           host.innerHTML = order.map((tok, i) => {
             const isCustom = tok === 'custom';
             const isBuiltin = tok === 'builtin';
-            return `<div class="dpi-prio-row${isCustom ? ' is-custom' : ''}${isBuiltin ? ' is-builtin' : ''}">
+            return `<div class="dpi-prio-row${isCustom ? ' is-custom' : ''}${isBuiltin ? ' is-builtin' : ''}" draggable="true" data-i="${i}">
+              <span class="dpi-prio-grip" title="${esc(L('拖动排序', 'Drag to reorder'))}">⠿</span>
               <span class="dpi-prio-idx">${i + 1}</span>
               <b>${esc(prioLabel(tok, names))}</b>
-              <span class="spacer"></span>
-              <button class="btn icon-only" type="button" data-mv="up" data-i="${i}" ${i <= 0 ? 'disabled' : ''} title="${esc(L('上移', 'Move up'))}">↑</button>
-              <button class="btn icon-only" type="button" data-mv="down" data-i="${i}" ${i >= order.length - 1 ? 'disabled' : ''} title="${esc(L('下移', 'Move down'))}">↓</button>
             </div>`;
           }).join('');
         }
-        host.addEventListener('click', (ev) => {
-          const btn = ev.target.closest('button[data-mv]');
-          if (!btn) return;
-          const i = Number(btn.dataset.i);
-          const j = btn.dataset.mv === 'up' ? i - 1 : i + 1;
-          if (j < 0 || j >= order.length) return;
-          const t = order[i]; order[i] = order[j]; order[j] = t;
+        let dragI = -1;
+        host.addEventListener('dragstart', (ev) => {
+          const row = ev.target.closest('.dpi-prio-row');
+          if (!row) return;
+          dragI = Number(row.dataset.i);
+          row.classList.add('dragging');
+          if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(dragI)); }
+        });
+        host.addEventListener('dragover', (ev) => {
+          if (dragI < 0) return;
+          ev.preventDefault();
+          const row = ev.target.closest('.dpi-prio-row');
+          host.querySelectorAll('.dpi-prio-row').forEach((r) => r.classList.remove('drag-over'));
+          if (row && Number(row.dataset.i) !== dragI) row.classList.add('drag-over');
+        });
+        host.addEventListener('drop', (ev) => {
+          if (dragI < 0) return;
+          ev.preventDefault();
+          const row = ev.target.closest('.dpi-prio-row');
+          if (!row) return;
+          const j = Number(row.dataset.i);
+          if (j !== dragI) {
+            const [t] = order.splice(dragI, 1);
+            order.splice(j, 0, t);
+          }
+          dragI = -1;
           renderRows();
+        });
+        host.addEventListener('dragend', () => {
+          dragI = -1;
+          host.querySelectorAll('.dpi-prio-row').forEach((r) => r.classList.remove('dragging', 'drag-over'));
         });
         renderRows();
         const save = m.querySelector('#dpiPrioSave');
