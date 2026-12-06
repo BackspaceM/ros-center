@@ -112,6 +112,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.apiRulesTest(w, r)
 	case p == "/admin/rules/unknown-domains" && r.Method == http.MethodGet:
 		s.apiRulesUnknown(w, r)
+	case p == "/admin/rules/stats" && r.Method == http.MethodGet:
+		s.apiRulesStats(w)
+	case p == "/admin/app/rename" && r.Method == http.MethodPut:
+		s.apiAppRename(w, r)
 	case p == "/admin/library" && r.Method == http.MethodGet:
 		s.apiLibList(w, r)
 	case p == "/admin/icons" && r.Method == http.MethodGet:
@@ -131,6 +135,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/admin/library/check" && r.Method == http.MethodPost:
 		s.libAutoCheck(true)
 		writeJSON(w, 200, map[string]interface{}{"ok": true})
+	case p == "/admin/asn/download" && r.Method == http.MethodPost:
+		s.apiAsnDownload(w, r)
+	case p == "/admin/asn/source" && r.Method == http.MethodPut:
+		s.apiAsnSource(w, r)
 	case strings.HasPrefix(p, "/admin/library/") && strings.HasSuffix(p, "/refresh") && r.Method == http.MethodPost:
 		s.apiLibRefresh(w, r, p)
 	case strings.HasPrefix(p, "/admin/library/") && r.Method == http.MethodPut:
@@ -1171,11 +1179,51 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(depts, func(i, j int) bool { return depts[i]["name"].(string) < depts[j]["name"].(string) })
 
 	unassigned := make([]map[string]interface{}, 0)
+	seenHost := map[string]bool{}
 	for _, h := range s.Eng.AllHosts() {
 		key, _ := h["key"].(string)
-		if _, bound := snap.Dev[key]; !bound {
-			unassigned = append(unassigned, h)
-			if len(unassigned) >= 300 {
+		if _, bound := snap.Dev[key]; bound {
+			seenHost[key] = true
+			continue
+		}
+		seenHost[key] = true
+		unassigned = append(unassigned, h)
+		if len(unassigned) >= 500 {
+			break
+		}
+	}
+	/* 补充 RouterOS 同步的 DHCP / ARP / IPv6 邻居终端：这些设备可能还没有 DPI 流量，
+	   不在 hosts 表里，但同样需要能绑定到家庭成员。用 MAC 作为 key（与 dpisync 一致）。 */
+	if len(unassigned) < 500 {
+		for _, rh := range s.DB.LoadRouterHosts() {
+			key := strings.TrimSpace(rh.Host)
+			if key == "" || seenHost[key] {
+				continue
+			}
+			if _, bound := snap.Dev[key]; bound {
+				continue
+			}
+			seenHost[key] = true
+			ip := ""
+			if len(rh.Addrs) > 0 {
+				ip = rh.Addrs[0]
+			}
+			name := strings.TrimSpace(rh.Hostname)
+			if name == "" {
+				name = ip
+			}
+			if name == "" {
+				name = key
+			}
+			unassigned = append(unassigned, map[string]interface{}{
+				"key": key, "name": name, "hostname": nullStrOf(rh.Hostname),
+				"ip": nullStrOf(ip), "mac": nullStrOf(key),
+				"online": false, "dtype": "unknown",
+				"today": map[string]interface{}{"up": int64(0), "down": int64(0), "total": int64(0)},
+				"week":  map[string]interface{}{"up": int64(0), "down": int64(0), "total": int64(0)},
+				"month": map[string]interface{}{"up": int64(0), "down": int64(0), "total": int64(0)},
+			})
+			if len(unassigned) >= 500 {
 				break
 			}
 		}

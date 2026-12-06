@@ -324,25 +324,28 @@ func (c *Classifier) loadCustom(custom []CustomRule, libs []LibEntry, order []st
 		}
 	}
 	orderDone := false
-	lastLib := int64(-1)
+	builtinDone := false
 	for _, tok := range order {
 		switch {
 		case tok == "custom":
 			orderDone = true
 			loadCustomRules()
+			if _, ok := c.srcSuffix["custom"]; ok {
+				c.srcOrder = append(c.srcOrder, tok)
+			}
+		case tok == "builtin":
+			builtinDone = true
+			c.srcOrder = append(c.srcOrder, tok)
 		case strings.HasPrefix(tok, "lib:"):
 			id, err := strconv.ParseInt(strings.TrimPrefix(tok, "lib:"), 10, 64)
 			if err != nil {
 				continue
 			}
-			if id > lastLib {
-				lastLib = id
-			}
 			c.srcOrder = append(c.srcOrder, tok)
 			loadLib(tok, id)
 		}
 	}
-	// 保底：顺序表里漏掉的（理论上 normalize 已补齐）仍加载，不影响启动
+	// 保底：顺序表里漏掉的仍加载，不影响启动
 	if !orderDone {
 		loadCustomRules()
 		if _, ok := c.srcSuffix["custom"]; ok {
@@ -366,8 +369,9 @@ func (c *Classifier) loadCustom(custom []CustomRule, libs []LibEntry, order []st
 			loadLib(tok, id)
 		}
 	}
-	_ = lastLib
-	c.srcOrder = append(c.srcOrder, "builtin")
+	if !builtinDone {
+		c.srcOrder = append(c.srcOrder, "builtin")
+	}
 
 	// 自定义 cidr / port 规则放最前，优先匹配（与域名优先级无关）
 	c.nets = append(customNets, c.nets...)

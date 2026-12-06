@@ -1,6 +1,7 @@
 package dpi
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"net"
@@ -67,6 +68,7 @@ func Open(dataDir string) (*Service, error) {
 		st.Close()
 		return nil, err
 	}
+	s.applyAppAliases(cl)
 	s.cls.Store(cl)
 	s.Eng = NewEngine(s)
 	s.Proxy = NewProxyPoller(s.Eng)
@@ -107,6 +109,28 @@ func (s *Service) SetWANExclude(ips []string) {
 
 func (s *Service) Classifier() *Classifier { return s.cls.Load() }
 
+// applyAppAliases 应用用户自定义应用名（app_aliases: {"app_id":"显示名"}），
+// 直接覆盖识别器内应用的 Name，支持中文改名；为空则跳过。
+func (s *Service) applyAppAliases(cl *Classifier) {
+	raw := s.settingOr("app_aliases", "")
+	if raw == "" || cl == nil {
+		return
+	}
+	var aliases map[string]string
+	if err := json.Unmarshal([]byte(raw), &aliases); err != nil || len(aliases) == 0 {
+		return
+	}
+	for id, name := range aliases {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if a, ok := cl.apps[id]; ok {
+			a.Name = name
+		}
+	}
+}
+
 // Bounds 返回统计区间 [start, end)；未知区间按今天处理
 func (s *Service) Bounds(rng string) (int64, int64) {
 	if !s.TU.ValidRange(rng) {
@@ -130,6 +154,7 @@ func (s *Service) ReloadClassifier() error {
 	if err != nil {
 		return err
 	}
+	s.applyAppAliases(cl)
 	s.cls.Store(cl)
 	ClearInsightCache()
 	return nil
@@ -151,34 +176,39 @@ func (s *Service) libPriorityOrder() ([]string, map[string]string) {
 	return normalizeLibPriority(s.settingOr("lib_priority", ""), ids), names
 }
 
-// normalizeLibPriority 规范化优先级列表：保留合法 token 的原顺序，
-// custom 始终最先（设计稿约定），缺失的库按 id 从新到旧插在 custom 之后。
+// normalizeLibPriority 规范化优先级列表：custom / builtin / 各识别库都参与排序，
+// 全部可自由调整。保留已保存顺序中合法的 token；缺失的按默认补齐：
+// 自定义规则第 1、内置规则库第 2、其余识别库按下载先后（id 升序 = 先下载的在前）。
 func normalizeLibPriority(raw string, ids []int64) []string {
-	valid := map[string]bool{"custom": true}
+	valid := map[string]bool{"custom": true, "builtin": true}
 	for _, id := range ids {
 		valid["lib:"+strconv.FormatInt(id, 10)] = true
 	}
-	seen := map[string]bool{"custom": true}
-	out := []string{"custom"}
-	var rest []string
+	seen := map[string]bool{}
+	var out []string
 	for _, tok := range strings.Split(raw, ",") {
 		tok = strings.TrimSpace(tok)
-		if tok == "" || tok == "custom" || tok == "builtin" || seen[tok] || !valid[tok] {
+		if tok == "" || seen[tok] || !valid[tok] {
 			continue
 		}
 		seen[tok] = true
-		rest = append(rest, tok)
+		out = append(out, tok)
 	}
+	// 默认：custom → builtin → 识别库（按下载先后，id 升序）
+	defaults := []string{"custom", "builtin"}
 	sorted := append([]int64(nil), ids...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i] > sorted[j] })
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
 	for _, id := range sorted {
-		tok := "lib:" + strconv.FormatInt(id, 10)
+		defaults = append(defaults, "lib:"+strconv.FormatInt(id, 10))
+	}
+	for _, tok := range defaults {
 		if !seen[tok] {
 			seen[tok] = true
 			out = append(out, tok)
 		}
 	}
-	return append(out, rest...)
+	// 已停用/删除的历史 token 已在 valid 过滤时丢弃，这里 out 即最终顺序
+	return out
 }
 
 // ---------------------------------------------------------------- 设置
@@ -382,7 +412,7 @@ func (s *Service) asnLoop() {
 		return
 	case <-time.After(time.Minute):
 	}
-	s.Asn.Update(s.DataDir, false)
+	s.Asn.UpdateFrom(s.DataDir, false, s.settingOr("asn_url", ""))
 	t := time.NewTicker(6 * time.Hour)
 	defer t.Stop()
 	for {
@@ -390,7 +420,7 @@ func (s *Service) asnLoop() {
 		case <-s.stop:
 			return
 		case <-t.C:
-			s.Asn.Update(s.DataDir, false)
+			s.Asn.UpdateFrom(s.DataDir, false, s.settingOr("asn_url", ""))
 		}
 	}
 }

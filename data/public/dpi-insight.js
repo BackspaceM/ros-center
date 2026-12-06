@@ -32,8 +32,8 @@
     dest: null, dkind: 'all', dmerge: false, dq: '', dqTimer: null, focus: '', dpage: 1,
     dcc: '', world: undefined, worldErr: false, worldRings: null, mapStruct: '', mapCache: '',
     proxy: null, proxyTest: null, rypage: 1,
-    rules: null, rq: '', rq2: '', rpage: 1, rkind: 'all', rqTimer: null, unknown: null, unknownSel: new Set(), upage: 1, testRes: null,
-    lib: null, libBusy: {}, libBusyAll: false,
+    rules: null, ruleStats: null, rq: '', rq2: '', rpage: 1, rkind: 'all', rqTimer: null, unknown: null, unknownSel: new Set(), upage: 1, testRes: null,
+    lib: null, libBusy: {}, libBusyAll: false, libBusyAsn: false,
     settings: null, meta: null, hosts: null, hostsAt: 0,
     appIcons: null, appIconsAt: 0, appIconLib: null,
     routerSetupAt: 0,
@@ -473,7 +473,35 @@
         <div class="dpi-trend">${spark(d.trend || [], 'big')}</div>
         <div class="dpi-kv-title">${esc(L('主要终端', 'Top hosts'))}</div>
         ${hosts || `<div class="muted" style="padding:6px 0">${esc(L('暂无终端数据', 'No host data'))}</div>`}`;
-      openModal(title, body, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+      const foot = `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`
+        + (canWrite() ? `<button class="btn" type="button" id="dpiAppRename">${ic('gear')}${esc(L('改名', 'Rename'))}</button>` : '');
+      openModal(title, body, foot, (m) => {
+        bindModalClose(m);
+        const btn = m.querySelector('#dpiAppRename');
+        if (!btn) return;
+        btn.onclick = () => {
+          const name = String(d.name || d.id || '');
+          const rb = `<div class="dpi-form">
+            <p class="muted dpi-hint">${esc(L('修改后所有页面都会显示新名称（支持中文），不影响识别规则。', 'The new name shows everywhere (Chinese supported) without changing match rules.'))}</p>
+            <label class="field"><span>${esc(L('应用名称', 'App name'))}</span><input id="dpiAppNewName" class="dpi-input" value="${esc(name)}"></label>
+          </div>`;
+          openModal(L('修改应用名称', 'Rename app'), rb,
+            `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+             <button class="btn primary" id="dpiAppRenameSave">${esc(L('保存', 'Save'))}</button>`, (m2) => {
+              bindModalClose(m2);
+              m2.querySelector('#dpiAppRenameSave').onclick = async () => {
+                const nn = m2.querySelector('#dpiAppNewName').value.trim();
+                if (!nn) { say(L('名称不能为空', 'Name required'), 'warn'); return; }
+                try {
+                  await dpiSend('/admin/app/rename', 'PUT', { id: d.id, name: nn });
+                  closeModal(); say(L('应用名称已更新', 'App name updated'), 'ok');
+                  R.meta = null; R.apps = null;
+                  await Promise.all([loadApps(), loadLibrary()]);
+                } catch (e) { say(errText(e), 'warn'); }
+              };
+            });
+        };
+      });
     } catch (e) {
       openModal(title, `<div class="dpi-modal-load err">${esc(errText(e))}</div>`, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
     }
@@ -1302,9 +1330,9 @@
   }
 
   /* ============================================================
-     页面 5 · 识别规则（识别库分组 + 自定义规则 + 关于优先顺序）
+     页面 5 · 识别规则（识别库分组 + 自定义规则 + 规则优先级）
      识别库 = 订阅链接（GitHub 仓库 / 列表文件）自动下载并应用；
-     优先级顺序：自定义规则（始终最先）> 识别库（可调）> 内置规则库（固定垫底）
+     规则优先级：自定义规则 / 内置规则库 / 各识别库全部可自由排序，默认自定义 1、内置 2、其余按下载先后
      ============================================================ */
   async function loadRules() {
     if (R.inflight.dpiRules) return;
@@ -1312,12 +1340,14 @@
     R.loading.dpiRules = true;
     if (mayRepaint() && !R.rules) repaint();
     try {
-      const [rules, unknown, meta] = await Promise.all([
+      const [rules, unknown, meta, stats] = await Promise.all([
         dpiGet('/admin/rules'),
         dpiGet('/admin/rules/unknown-domains?range=week').catch(() => null),
         R.meta ? Promise.resolve(null) : dpiGet('/admin/meta').catch(() => null),
+        dpiGet('/admin/rules/stats').catch(() => null),
       ]);
       R.rules = rules;
+      if (stats) R.ruleStats = stats;
       if (unknown) R.unknown = unknown;
       if (meta) R.meta = meta;
       R.err.dpiRules = '';
@@ -1382,7 +1412,7 @@
       <div class="dpi-librow-main">
         <div class="dpi-librow-title"><b>${esc(L('内置规则库', 'Built-in catalog'))}</b>
           <span class="badge neutral">${esc(L('随版本发布', 'With releases'))}</span></div>
-        <small class="dpi-librow-desc">${esc(L('手工维护常用应用，带中文名和细分类 · 优先级固定垫底', 'Curated common apps with Chinese names and fine categories · fixed lowest priority'))}</small>
+        <small class="dpi-librow-desc">${esc(L('手工维护常用应用，带中文名和细分类 · 优先级可在「规则优先级」中调整', 'Curated common apps with Chinese names and fine categories · reorderable in Rule priority'))}</small>
       </div>
       <div class="dpi-librow-meta">
         <span class="chip tiny">${esc(fmtN(b.apps || 0))} ${esc(L('应用', 'apps'))}</span>
@@ -1406,8 +1436,46 @@
         <span class="chip tiny">PDDL v1.0</span>
         ${a.updated ? `<span class="muted dpi-librow-upd">${esc(relTime(num(a.updated) * 1000))}</span>` : ''}
         ${a.error ? `<span class="badge warn" title="${esc(a.error)}">${esc(L('失败', 'Failed'))}</span>` : ''}
+        ${canWrite() ? `<span class="dpi-librow-actions"><button class="btn tiny" type="button" data-act="dpi-asn-source">${ic('gear')}${esc(L('下载源', 'Source'))}</button><button class="btn tiny primary" type="button" data-act="dpi-asn-download" ${R.libBusyAsn ? 'disabled' : ''}>${ic('download')}${esc(R.libBusyAsn ? L('下载中…', 'Downloading…') : (loaded ? L('重新下载', 'Re-download') : L('下载', 'Download')))}</button></span>` : ''}
       </div>
     </div>`;
+  }
+  function openAsnSource() {
+    const cur = String((R.lib && R.lib.asn_url) || '');
+    const body = `<div class="dpi-form">
+      <p class="muted dpi-hint">${esc(L('默认从 iptoasn.com 下载 ip2asn-combined.tsv.gz。若不可达，可在此填入任意可访问的下载地址（.tsv.gz）；留空恢复默认。保存后自动更新也会使用该地址。', 'By default it downloads ip2asn-combined.tsv.gz from iptoasn.com. If unreachable, set any accessible .tsv.gz URL here; leave empty to restore default. Auto-update will use it too.'))}</p>
+      <label class="field"><span>${esc(L('下载源地址', 'Source URL'))}</span><input id="dpiAsnUrl" class="dpi-input" placeholder="https://iptoasn.com/data/ip2asn-combined.tsv.gz" value="${esc(cur)}"></label>
+    </div>`;
+    openModal(L('IP 归属库下载源', 'IP ownership source'), body,
+      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+       <button class="btn" id="dpiAsnSave">${esc(L('保存', 'Save'))}</button>
+       <button class="btn primary" id="dpiAsnSaveDownload">${esc(L('保存并下载', 'Save & download'))}</button>`, (m) => {
+        bindModalClose(m);
+        const url = () => m.querySelector('#dpiAsnUrl').value.trim();
+        const save = async (thenDownload) => {
+          try {
+            await dpiSend('/admin/asn/source', 'PUT', { url: url() });
+            closeModal();
+            R.lib = null; await loadLibrary();
+            if (thenDownload) downloadAsn(url());
+            else say(L('下载源已保存', 'Source saved'), 'ok');
+          } catch (e) { say(errText(e), 'warn'); }
+        };
+        m.querySelector('#dpiAsnSave').onclick = () => save(false);
+        m.querySelector('#dpiAsnSaveDownload').onclick = () => save(true);
+      });
+  }
+  async function downloadAsn(urlOverride) {
+    if (R.libBusyAsn) return;
+    R.libBusyAsn = true; repaint();
+    say(L('正在下载 IP 归属库（约 100MB，需要几分钟）…', 'Downloading IP ownership DB (~100MB, may take a few minutes)…'));
+    try {
+      const res = await dpiSend('/admin/asn/download', 'POST', urlOverride ? { url: urlOverride } : {});
+      if (res && res.ok) say(L('IP 归属库已下载并生效', 'IP ownership DB downloaded and active'), 'ok');
+      else say(L('下载失败，请检查下载源地址或网络', 'Download failed; check the source URL or network'), 'warn');
+    } catch (e) { say(errText(e), 'warn'); }
+    R.libBusyAsn = false;
+    R.lib = null; await loadLibrary(); loadDest();
   }
   function libGroupHtml(no, title, sub, rows) {
     if (!rows) return '';
@@ -1535,10 +1603,11 @@
     const lib = R.lib || {};
     const names = {};
     ((lib.sources) || []).forEach((s) => { names['lib:' + s.id] = s.name; });
-    let order = Array.isArray(lib.priority) ? lib.priority.slice() : [];
-    order = order.filter((tok) => (tok === 'custom' ? true : !!names[tok]));
-    if (order.indexOf('custom') < 0) order.unshift('custom');
-    ((lib.sources) || []).forEach((s) => { const tok = 'lib:' + s.id; if (order.indexOf(tok) < 0) order.push(tok); });
+    const valid = (tok) => tok === 'custom' || tok === 'builtin' || !!names[tok];
+    let order = Array.isArray(lib.priority) ? lib.priority.filter(valid) : [];
+    /* 默认：自定义 1、内置 2、其余按下载先后（id 升序）；全部可排序 */
+    const def = ['custom', 'builtin'].concat(((lib.sources) || []).slice().sort((a, b) => num(a.id) - num(b.id)).map((s) => 'lib:' + s.id));
+    def.forEach((tok) => { if (order.indexOf(tok) < 0) order.push(tok); });
     return { order, names };
   }
   function prioLabel(tok, names) {
@@ -1549,18 +1618,18 @@
   function prioCard() {
     if (!R.lib) return '';
     const { order, names } = prioOrder();
-    const chain = order.map((tok, i) => `${i ? '<span class="dpi-prio-gt">›</span>' : ''}<span class="chip${tok === 'custom' ? ' on' : ''}">${esc(prioLabel(tok, names))}</span>`).join('')
-      + `<span class="dpi-prio-gt">›</span><span class="chip ghost">${esc(L('内置规则库', 'Built-in catalog'))}</span>`;
+    const chain = order.map((tok, i) => `${i ? '<span class="dpi-prio-gt">›</span>' : ''}<span class="chip${tok === 'custom' ? ' on' : ''}${tok === 'builtin' ? ' ghost' : ''}">${esc(prioLabel(tok, names))}</span>`).join('');
     return `<section class="card">
-      <div class="card-head"><div><h2 class="card-title">${esc(L('关于优先顺序', 'Priority order'))}</h2>
-        <div class="card-sub">${esc(L('前一级命中即结束', 'First matching tier wins'))}</div></div>
+      <div class="card-head"><div><h2 class="card-title">${esc(L('规则优先级', 'Rule priority'))}</h2>
+        <div class="card-sub">${esc(L('越靠前越优先', 'Earlier wins'))}</div></div>
         ${canWrite() ? `<button class="btn tiny" type="button" data-act="dpi-prio-edit">${ic('sliders')}${esc(L('调整', 'Adjust'))}</button>` : ''}</div>
       <div class="rail-body">
         <div class="dpi-prio-chain">${chain}</div>
         <ul class="dpi-prio-list">
           <li>${esc(L('同一级内，匹配得越具体越优先（v.qq.com 先于 qq.com）', 'Within a tier the most specific match wins (v.qq.com before qq.com)'))}</li>
           <li>${esc(L('一样具体时，按上面的先后顺序，越靠前越优先', 'Same specificity: earlier in the order wins'))}</li>
-          <li>${esc(L('自定义规则始终最先，内置规则库固定垫底', 'Custom rules always come first; the built-in catalog is always last'))}</li>
+          <li>${esc(L('自定义规则、内置规则库、各识别库都可自由调整先后', 'Custom rules, built-in catalog and all libraries can be freely reordered'))}</li>
+          <li>${esc(L('默认：自定义规则第 1、内置规则库第 2，其余按下载先后', 'Default: custom 1st, built-in 2nd, the rest by download order'))}</li>
           <li>${esc(L('顺序改动立即生效，今天的流量会在后台重新识别', 'Changes apply immediately; today\'s traffic is re-classified in the background'))}</li>
         </ul>
       </div></section>`;
@@ -1570,35 +1639,33 @@
     if (!R.lib) return;
     const { order, names } = prioOrder();
     const body = `<div class="dpi-form">
-      <p class="muted dpi-hint">${esc(L('前一级命中即结束；自定义规则始终最先，内置规则库固定垫底。用 ↑ ↓ 调整识别库之间的先后。', 'First matching tier wins; custom rules stay first and the built-in catalog stays last. Use ↑ ↓ to reorder libraries.'))}</p>
+      <p class="muted dpi-hint">${esc(L('越靠前越优先；自定义规则、内置规则库和各识别库都可用 ↑ ↓ 自由调整顺序。', 'Earlier wins; custom rules, built-in catalog and all libraries can be freely reordered with ↑ ↓.'))}</p>
       <div id="dpiPrioList" class="dpi-prio-rows"></div>
     </div>`;
-    openModal(L('优先级排序', 'Priority order'), body,
+    openModal(L('规则优先级', 'Rule priority'), body,
       `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
        <button class="btn primary" id="dpiPrioSave">${esc(L('保存', 'Save'))}</button>`, (m) => {
         bindModalClose(m);
         const host = m.querySelector('#dpiPrioList');
         function renderRows() {
           host.innerHTML = order.map((tok, i) => {
-            const fixed = tok === 'custom';
-            return `<div class="dpi-prio-row${fixed ? ' is-fixed' : ''}">
+            const isCustom = tok === 'custom';
+            const isBuiltin = tok === 'builtin';
+            return `<div class="dpi-prio-row${isCustom ? ' is-custom' : ''}${isBuiltin ? ' is-builtin' : ''}">
               <span class="dpi-prio-idx">${i + 1}</span>
               <b>${esc(prioLabel(tok, names))}</b>
-              ${fixed ? `<span class="badge allow">${esc(L('始终最先', 'Always first'))}</span>` : ''}
               <span class="spacer"></span>
-              ${fixed ? '' : `<button class="btn icon-only" type="button" data-mv="up" data-i="${i}" ${i <= 1 ? 'disabled' : ''} title="${esc(L('上移', 'Move up'))}">↑</button>
-              <button class="btn icon-only" type="button" data-mv="down" data-i="${i}" ${i >= order.length - 1 ? 'disabled' : ''} title="${esc(L('下移', 'Move down'))}">↓</button>`}
+              <button class="btn icon-only" type="button" data-mv="up" data-i="${i}" ${i <= 0 ? 'disabled' : ''} title="${esc(L('上移', 'Move up'))}">↑</button>
+              <button class="btn icon-only" type="button" data-mv="down" data-i="${i}" ${i >= order.length - 1 ? 'disabled' : ''} title="${esc(L('下移', 'Move down'))}">↓</button>
             </div>`;
-          }).join('') + `<div class="dpi-prio-row is-fixed">
-              <span class="dpi-prio-idx">${order.length + 1}</span><b>${esc(L('内置规则库', 'Built-in catalog'))}</b>
-              <span class="badge neutral">${esc(L('固定垫底', 'Always last'))}</span></div>`;
+          }).join('');
         }
         host.addEventListener('click', (ev) => {
           const btn = ev.target.closest('button[data-mv]');
           if (!btn) return;
           const i = Number(btn.dataset.i);
           const j = btn.dataset.mv === 'up' ? i - 1 : i + 1;
-          if (j < 1 || j >= order.length) return;
+          if (j < 0 || j >= order.length) return;
           const t = order[i]; order[i] = order[j]; order[j] = t;
           renderRows();
         });
@@ -1683,9 +1750,12 @@
 
   function rulesKpis() {
     const RL = R.rules || [];
-    const n = (k) => RL.filter((r) => r.kind === k).length;
+    const st = R.ruleStats;
+    /* 顶部统计口径 = 全部生效规则（内置 + 识别库 + 自定义）；接口未就绪时回退到自定义规则 */
+    const n = (k) => st ? num(st[k]) : RL.filter((r) => r.kind === k).length;
+    const total = st ? num(st.total) : RL.length;
     return [
-      kpi('filter', 'blue', L('规则总数', 'Rules'), esc(fmtN(RL.length)), esc(L('自定义识别规则', 'custom rules')), ''),
+      kpi('filter', 'blue', L('规则总数', 'Rules'), esc(fmtN(total)), esc(L('内置 + 识别库 + 自定义', 'built-in + libraries + custom')), ''),
       kpi('dns', 'teal', L('域名规则', 'Domain rules'), esc(fmtN(n('domain'))), esc(L('按域名匹配', 'by domain')), ''),
       kpi('globe', 'violet', L('IP 段规则', 'CIDR rules'), esc(fmtN(n('cidr'))), esc(L('按网段匹配', 'by CIDR')), ''),
       kpi('conn', 'amber', L('端口规则', 'Port rules'), esc(fmtN(n('port'))), esc(L('按端口匹配', 'by port')), ''),
@@ -2232,6 +2302,8 @@
     }
     if (a === 'dpi-rpage') { R.rpage = Math.max(1, Number(el.dataset.page) || 1); repaint(); return; }
     if (a === 'dpi-lib-check') { checkLibUpdates(); return; }
+    if (a === 'dpi-asn-download') { downloadAsn(); return; }
+    if (a === 'dpi-asn-source') { openAsnSource(); return; }
     if (a === 'dpi-lib-auto') { toggleLibAuto(); return; }
     if (a === 'dpi-prio-edit') { openPrioModal(); return; }
     if (a === 'dpi-apps-page') { R.apage = Math.max(1, Number(el.dataset.page) || 1); repaint(); return; }
