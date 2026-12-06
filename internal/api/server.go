@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/backspacem/ros-center-go/internal/authdb"
+	"github.com/backspacem/ros-center-go/internal/dpi"
 	"github.com/backspacem/ros-center-go/internal/metrics"
 	"github.com/backspacem/ros-center-go/internal/routeros"
 )
@@ -31,6 +32,7 @@ type Config struct {
 	DB        *authdb.DB
 	Pool      *routeros.Pool
 	Metrics   *metrics.Store
+	DPI       *dpi.Service
 	DataDir   string
 	PublicDir string
 	Version   string
@@ -116,6 +118,11 @@ func NewServer(cfg Config) *Server {
 	s.poll = newPoller(s)
 	s.mon.onWake = s.poll.wakeNow
 	s.poll.start()
+	// DPI 终端信息同步：DHCP 主机名 / ARP / IPv6 邻居 → 流量识别的终端库
+	if s.cfg.DPI != nil {
+		s.cfg.DPI.EnsureRouter = s.applyRouterDPIConfig
+	}
+	s.startDPIHostSync()
 	// 应用内自动更新调度（仅在 autoApply 开启且有可用更新时动作）
 	s.startAutoUpdate()
 	// 启动即应用数据保留策略（自然周期），避免重启后回落到默认 30 天。

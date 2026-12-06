@@ -53,6 +53,12 @@
       "zh": "日志中心",
       "en": "Logs",
       "icon": "log"
+    },
+    {
+      "id": "insight",
+      "zh": "流量洞察",
+      "en": "Traffic insight",
+      "icon": "chart"
     }
   ],
   "sections": [
@@ -111,6 +117,76 @@
       "writable": false,
       "columns": [],
       "virtual": true
+    },
+    {
+      "id": "dpiApps",
+      "group": "insight",
+      "title": {
+        "zh": "流量识别",
+        "en": "Traffic identification"
+      },
+      "path": null,
+      "virtual": true,
+      "fields": [],
+      "toggle": false,
+      "writable": false,
+      "columns": []
+    },
+    {
+      "id": "dpiPeople",
+      "group": "insight",
+      "title": {
+        "zh": "家庭成员",
+        "en": "Family members"
+      },
+      "path": null,
+      "virtual": true,
+      "fields": [],
+      "toggle": false,
+      "writable": false,
+      "columns": []
+    },
+    {
+      "id": "dpiDestinations",
+      "group": "insight",
+      "title": {
+        "zh": "访问目标排行",
+        "en": "Destination ranking"
+      },
+      "path": null,
+      "virtual": true,
+      "fields": [],
+      "toggle": false,
+      "writable": false,
+      "columns": []
+    },
+    {
+      "id": "dpiProxy",
+      "group": "insight",
+      "title": {
+        "zh": "代理分流",
+        "en": "Proxy split"
+      },
+      "path": null,
+      "virtual": true,
+      "fields": [],
+      "toggle": false,
+      "writable": false,
+      "columns": []
+    },
+    {
+      "id": "dpiRules",
+      "group": "insight",
+      "title": {
+        "zh": "识别规则",
+        "en": "Identification rules"
+      },
+      "path": null,
+      "virtual": true,
+      "fields": [],
+      "toggle": false,
+      "writable": false,
+      "columns": []
     },
     {
       "id": "devices",

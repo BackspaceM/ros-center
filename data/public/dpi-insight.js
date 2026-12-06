@@ -1,0 +1,2360 @@
+'use strict';
+/* ============================================================
+   流量洞察 v3 · ros-center 内置 DPI（5 页 · 左侧菜单独立入口）
+   - section：dpiApps / dpiPeople / dpiDestinations / dpiProxy / dpiRules
+   - 数据来自 /api/dpi/*（ros-center 内置 internal/dpi，原生 Go）
+   - 写操作（规则、识别库、成员、mihomo 设置）要求 config:write
+   - 识别库 = 订阅链接（GitHub 仓库 / 列表文件）自动下载并应用（识别规则页内管理）
+   - 结构：page-head + grid（kpis + 卡片流），自动刷新
+   ============================================================ */
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ex = esc;
+  const ic = (id) => `<svg class="i" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+  const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : (d == null ? 0 : d); };
+
+  const SECTIONS = ['dpiApps', 'dpiPeople', 'dpiDestinations', 'dpiProxy', 'dpiRules'];
+  const RANGES = [
+    ['today', '今天', 'Today'], ['yesterday', '昨天', 'Yesterday'],
+    ['last7', '近 7 天', 'Last 7d'], ['week', '本周', 'This week'],
+    ['month', '本月', 'This month'], ['last30', '近 30 天', 'Last 30d'],
+  ];
+  const PALETTE = ['var(--v2-accent)', 'var(--v2-teal)', 'var(--v2-violet)', 'var(--v2-amber)', 'var(--v2-red)', 'var(--v2-green)', '#7c8db5', '#5aa9e6'];
+  const KIND_LABEL = { domain: ['域名', 'Domain'], cidr: ['IP 段', 'CIDR'], port: ['端口', 'Port'] };
+
+  const R = {
+    section: 'dpiApps', range: 'today',
+    loading: {}, err: {}, loadedAt: {}, inflight: {},
+    busy: false, suspendRepaint: false,
+    apps: null, aq: '', acat: 'all', apage: 1,
+    people: null, pdept: 'all', ppage: 1,
+    dest: null, dkind: 'all', dmerge: false, dq: '', dqTimer: null, focus: '', dpage: 1,
+    dcc: '', world: undefined, worldErr: false, worldRings: null, mapStruct: '', mapCache: '',
+    proxy: null, proxyTest: null, rypage: 1,
+    rules: null, rq: '', rq2: '', rpage: 1, rkind: 'all', rqTimer: null, unknown: null, unknownSel: new Set(), upage: 1, testRes: null,
+    lib: null, libBusy: {}, libBusyAll: false,
+    settings: null, meta: null, hosts: null, hostsAt: 0,
+    appIcons: null, appIconsAt: 0, appIconLib: null,
+    routerSetupAt: 0,
+    installed: false,
+  };
+
+  /* ---------- 分页（12 行/页，与 DHCP/DNS、流量监控等页面同款翻页控件） ---------- */
+  const PAGE = 12;
+  function pagerHtml(page, pages, act) {
+    if (pages <= 1) return '';
+    return `<span class="dh-pager">
+      <button class="btn icon-only dh-prev" type="button" data-act="${act}" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}">${ic('chevron')}</button>
+      <span class="mono">${page} / ${pages}</span>
+      <button class="btn icon-only" type="button" data-act="${act}" data-page="${page + 1}" ${page >= pages ? 'disabled' : ''} title="${esc(L('下一页', 'Next'))}">${ic('chevron')}</button>
+    </span>`;
+  }
+  function footRange(start, count, total, unit) {
+    return `${esc(L('显示', 'Showing'))} ${total ? start + 1 : 0}–${Math.min(start + count, total)} / ${esc(L('共', 'Total'))} ${esc(fmtN(total))} ${esc(unit)}`;
+  }
+  function pageSlice(list, page) {
+    const pages = Math.max(1, Math.ceil(list.length / PAGE));
+    const cur = Math.min(Math.max(1, page || 1), pages);
+    const start = (cur - 1) * PAGE;
+    return { pages, cur, start, items: list.slice(start, start + PAGE) };
+  }
+
+  /* ---------- 基础工具 ---------- */
+  function canWrite() { return typeof can === 'function' ? can('config:write') : true; }
+  function say(msg, kind) {
+    const u = window.UI;
+    try {
+      if (u && typeof u.toast === 'function') u.toast(msg, kind || 'ok');
+      else if (typeof toast === 'function') toast(msg, kind || 'ok');
+    } catch (e) { /* ignore */ }
+  }
+  function relTime(ts) {
+    if (!ts) return '—';
+    const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (s < 5) return L('刚刚', 'just now');
+    if (s < 60) return s + L(' 秒前', 's ago');
+    if (s < 3600) return Math.round(s / 60) + L(' 分钟前', 'min ago');
+    if (s < 86400) return Math.round(s / 3600) + L(' 小时前', 'h ago');
+    return Math.round(s / 86400) + L(' 天前', 'd ago');
+  }
+  function fmtDate(ts) {
+    if (!ts) return '—';
+    const d = new Date(Number(ts) * 1000);
+    if (isNaN(d.getTime())) return String(ts);
+    const p = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  function fmtB(v) {
+    v = Number(v) || 0;
+    const neg = v < 0; v = Math.abs(v);
+    const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+    let i = 0;
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    let s;
+    if (i === 0) s = String(Math.round(v));
+    else if (v >= 100) s = String(Math.round(v));
+    else s = v.toFixed(1).replace(/\.0$/, '');
+    return (neg ? '-' : '') + s + ' ' + u[i];
+  }
+  function fmtN(v) { return (Number(v) || 0).toLocaleString(); }
+  function pct(a, b) { return b > 0 ? Math.round((a / b) * 100) : 0; }
+  /* 应用图标：上传过自定义图标（data/dpi-icons/）的应用优先显示图片，否则按 id 生成彩色首字母徽标 */
+  const APP_COLORS = ['#2563eb', '#0d9488', '#7c3aed', '#d97706', '#059669', '#dc2626', '#0891b2', '#c026d3'];
+  function appAvatar(id, name, small) {
+    const s = String(id || name || '?');
+    const url = R.appIcons && R.appIcons[s];
+    if (url) {
+      return `<span class="dpi-app-ava img${small ? ' sm' : ''}" aria-hidden="true"><img src="${esc(url)}" alt="" loading="lazy"></span>`;
+    }
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = ((h * 31) + s.charCodeAt(i)) >>> 0;
+    const bg = APP_COLORS[h % APP_COLORS.length];
+    let ch = (Array.from(String(name || id || '?'))[0] || '?');
+    ch = /[a-z]/.test(ch) ? ch.toUpperCase() : ch;
+    return `<span class="dpi-app-ava${small ? ' sm' : ''}" style="background:${bg}" aria-hidden="true">${esc(ch)}</span>`;
+  }
+  /* 应用排行里的图标 = 可点击的上传入口（逻辑参照拓扑图图标库：缩图 → base64 → 后端按哈希去重） */
+  function appAvatarEdit(a) {
+    if (!canWrite()) return appAvatar(a.id, a.name);
+    const has = !!(R.appIcons && R.appIcons[a.id]);
+    return `<span class="dpi-ava-wrap" data-act="dpi-app-icon" data-app="${esc(a.id)}" role="button" tabindex="0" title="${esc(L('点击上传 / 更换图标', 'Click to upload / change icon'))}">
+      ${appAvatar(a.id, a.name)}<span class="dpi-ava-edit" aria-hidden="true">${ic('plus')}</span>
+      ${has ? `<button type="button" class="dpi-ava-clear" data-act="dpi-app-icon-clear" data-app="${esc(a.id)}" title="${esc(L('移除自定义图标', 'Remove custom icon'))}">×</button>` : ''}</span>`;
+  }
+  function fileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+  }
+  /* 大图先缩到 256px 内再上传：图标显示尺寸很小，缩小后既清晰又省空间 */
+  async function shrinkIcon(file) {
+    if (file.type === 'image/svg+xml' || file.size <= 120 * 1024) return file;
+    try {
+      const url = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = url;
+      });
+      const w = img.naturalWidth, h = img.naturalHeight;
+      URL.revokeObjectURL(url);
+      if (!w || !h) return file;
+      const scale = Math.min(1, 256 / Math.max(w, h));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob || blob.size >= file.size) return file;
+      return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.png', { type: 'image/png' });
+    } catch (e) { return file; }
+  }
+  async function ensureAppIcons(force) {
+    if (R.appIcons && !force && Date.now() - R.appIconsAt < 60000) return R.appIcons;
+    try {
+      const d = await dpiGet('/admin/icons');
+      R.appIcons = d.apps || {};
+      R.appIconLib = d.icons || [];
+      R.appIconsAt = Date.now();
+    } catch (e) { R.appIcons = R.appIcons || {}; }
+    return R.appIcons;
+  }
+  function pickAppIcon(id) {
+    if (!canWrite()) return;
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml';
+    inp.style.display = 'none';
+    document.body.appendChild(inp);
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0];
+      inp.remove();
+      if (!f) return;
+      try {
+        const prepared = await shrinkIcon(f);
+        if (prepared.size > 900 * 1024) { say(L('图片需小于 900KB', 'Image must be under 900KB'), 'warn'); return; }
+        const dataUrl = await fileToDataUrl(prepared);
+        const d = await dpiSend('/admin/icons', 'POST', { data: dataUrl, fileName: f.name, app_id: id });
+        R.appIcons = d.apps || R.appIcons;
+        R.appIconsAt = Date.now();
+        repaint();
+        say(d.reused ? L('内容相同，已复用图标库中的现有图标', 'Identical image — reused the existing icon') : L('图标已更新', 'Icon updated'));
+      } catch (e) { say(errText(e), 'warn'); }
+    };
+    inp.click();
+  }
+  async function clearAppIcon(id) {
+    try {
+      const d = await dpiSend('/admin/icons/delete', 'POST', { app_id: id });
+      R.appIcons = d.apps || {};
+      R.appIconsAt = Date.now();
+      repaint();
+      say(L('已恢复默认图标', 'Reverted to default icon'));
+    } catch (e) { say(errText(e), 'warn'); }
+  }
+  function rangeLabel(r) {
+    const hit = RANGES.find((x) => x[0] === (r || R.range));
+    return hit ? L(hit[1], hit[2]) : '';
+  }
+  function rangeChips() {
+    return `<div class="seg dpi-range-seg" role="tablist" aria-label="${esc(L('时间范围', 'Time range'))}">${RANGES.map(([v, zh, en]) => `<button type="button" role="tab" class="${R.range === v ? 'on' : ''}" aria-selected="${R.range === v}" data-act="dpi-range" data-range="${v}">${esc(L(zh, en))}</button>`).join('')}</div>`;
+  }
+  function dpiHost() {
+    const h = location.hostname;
+    return (!h || h === 'localhost' || h === '127.0.0.1') ? '10.0.0.12' : h;
+  }
+  function flag(cc) {
+    const s = String(cc || '').toUpperCase();
+    if (!/^[A-Z]{2}$/.test(s)) return '';
+    return String.fromCodePoint(0x1F1E6 + s.charCodeAt(0) - 65, 0x1F1E6 + s.charCodeAt(1) - 65);
+  }
+  function ccLabel(cc) {
+    const s = String(cc || '').trim().toUpperCase();
+    if (!s || s === '-' || s === 'UNKNOWN') return '—';
+    const f = flag(s);
+    return (f ? f + ' ' : '') + s;
+  }
+  const REGION_NAMES = {};
+  function countryName(cc) {
+    const s = String(cc || '').toUpperCase();
+    if (!/^[A-Z]{2}$/.test(s)) return cc || '—';
+    const loc = (typeof lang === 'string' && lang === 'en') ? 'en' : 'zh-CN';
+    try {
+      REGION_NAMES[loc] = REGION_NAMES[loc] || new Intl.DisplayNames([loc], { type: 'region' });
+      let n = REGION_NAMES[loc].of(s) || s;
+      // 中文界面按国内惯例：中国台湾 / 中国香港 / 中国澳门
+      if (loc === 'zh-CN' && ['TW', 'HK', 'MO'].includes(s) && !n.startsWith('中国')) n = '中国' + n.replace(/特别行政区$/, '');
+      return n;
+    } catch (e) { return s; }
+  }
+  function copyText(t) {
+    const done = () => say(L('已复制到剪贴板', 'Copied to clipboard'));
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); }
+      catch (e) { say(L('复制失败，请手动选择复制', 'Copy failed, select manually'), 'warn'); }
+      ta.remove();
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(t).then(done).catch(fallback);
+    } else fallback();
+  }
+
+  /* ---------- API ----------
+     读接口统一走全局共享源（TTL + 并发去重），与其余页面同源；
+     写操作走原生 api 并在成功后清空 DPI 缓存，避免读到过期数据。 */
+  function dpiGet(path, force) {
+    if (typeof window.loadDpiData === 'function') return window.loadDpiData(path, force);
+    return api('/api/dpi' + path, { cache: 'no-store' });
+  }
+  function clearDpi() { if (typeof window.clearDpiData === 'function') window.clearDpiData(); }
+  function dpiSend(path, method, body) {
+    return api('/api/dpi' + path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body == null ? undefined : JSON.stringify(body),
+    }).then((res) => { clearDpi(); return res; });
+  }
+  async function ensureMeta(force) {
+    if (R.meta && !force) return R.meta;
+    R.meta = await dpiGet('/admin/meta');
+    return R.meta;
+  }
+  async function ensureHosts(force) {
+    if (R.hosts && !force && Date.now() - R.hostsAt < 60000) return R.hosts;
+    R.hosts = await dpiGet('/stats/hosts');
+    R.hostsAt = Date.now();
+    return R.hosts;
+  }
+  function errText(e) { return String((e && e.message) || e || L('未知错误', 'Unknown error')); }
+  function isNotConfigured(msg) { return /未启动|未配置|not configured|DPI_PASSWORD|dpi\.db/i.test(String(msg || '')); }
+  function onPage() { return SECTIONS.indexOf(state.section) >= 0; }
+  function mayRepaint() { return onPage() && !R.suspendRepaint; }
+
+  /* ---------- 通用骨架 ---------- */
+  function pageHead(zh, en, metas, actions) {
+    const m = (metas || []).filter((x) => x != null && x !== '').map((x, i) =>
+      (i ? '<span class="sep"></span>' : '') + `<span${i >= 2 ? ' class="hide-sm"' : ''}>${esc(x)}</span>`).join('');
+    return `<div class="page-head"><div><h1>${esc(L(zh, en))}</h1><div class="meta">${m}</div></div>
+      <div class="actions">${actions || ''}</div></div>`;
+  }
+  function liveAction(sec) {
+    return `<span class="live"><span class="dot"></span>${esc(R.loadedAt[sec] ? relTime(R.loadedAt[sec]) : L('加载中', 'loading'))}</span>`;
+  }
+  function kpi(icon, color, title, value, footL, footR, status) {
+    return `<article class="card kpi"><div class="kpi-top"><span class="kpi-ico ${color}">${ic(icon)}</span>${esc(title)}</div>
+      <div class="kpi-main"><div class="kpi-num">${value}</div>${status ? `<span class="status">${status}</span>` : ''}</div>
+      <div class="kpi-foot"><span>${footL || ''}</span><span>${footR || ''}</span></div></article>`;
+  }
+  function loadingCard(txt) {
+    return `<div class="dpi-loading">${esc(txt || L('正在加载…', 'Loading…'))}</div>`;
+  }
+  function errCard(msg, retryAct) {
+    return `<section class="card dpi-notice"><div class="dpi-notice-ico">${ic('alert')}</div>
+      <div class="dpi-notice-txt"><b>${esc(L('流量识别服务暂不可用', 'DPI service unavailable'))}</b>
+      <p>${esc(msg)}</p>
+      <p class="lg">${esc(isNotConfigured(msg)
+        ? L('流量识别已内置在 ros-center 中。请确认容器已发布 2055/udp 与 37008/udp 端口，并在 RouterOS 侧把 IPFIX/TZSP 目标指向本机。', 'DPI runs inside ros-center. Make sure ports 2055/udp and 37008/udp are published, and point RouterOS IPFIX/TZSP at this host.')
+        : L('请稍后重试；若持续失败，请查看 ros-center 容器日志。', 'Retry later; if it keeps failing, check the ros-center container logs.'))}</p></div>
+      <button class="btn" type="button" data-act="${retryAct || 'dpi-refresh'}">${ic('refresh')}${esc(L('重试', 'Retry'))}</button></section>`;
+  }
+  function spark(points, cls) {
+    const W = 260, H = 52;
+    if (!points || !points.length) return `<svg class="dpi-spark ${cls || ''}" viewBox="0 0 ${W} ${H}"><line x1="0" y1="${H - 1}" x2="${W}" y2="${H - 1}" class="axis"/></svg>`;
+    const vals = points.map((p) => num(p.up) + num(p.down));
+    const max = Math.max(1, ...vals);
+    const step = points.length > 1 ? W / (points.length - 1) : W;
+    const line = points.map((p, i) => `${i ? 'L' : 'M'}${(i * step).toFixed(1)},${(H - 3 - (vals[i] / max) * (H - 8)).toFixed(1)}`).join('');
+    return `<svg class="dpi-spark ${cls || ''}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${line}" class="line"/></svg>`;
+  }
+  function donut(cats, total) {
+    let acc = 0;
+    const stops = [];
+    cats.forEach((c, i) => {
+      const p = total > 0 ? (c.total / total) * 100 : 0;
+      if (p > 0) stops.push(`${PALETTE[i % PALETTE.length]} ${acc.toFixed(2)}% ${(acc + p).toFixed(2)}%`);
+      acc += p;
+    });
+    if (acc < 99.99) stops.push(`var(--v2-surface-3) ${acc.toFixed(2)}% 100%`);
+    return `<div class="dpi-donut" style="background:conic-gradient(${stops.join(',')})"><div class="dpi-donut-hole"><b>${esc(fmtB(total))}</b><span>${esc(L('总流量', 'total'))}</span></div></div>`;
+  }
+
+  /* ============================================================
+     页面 1 · 流量识别（应用排行 + 分类分布）
+     ============================================================ */
+  async function loadApps() {
+    if (R.inflight.dpiApps) return;
+    R.inflight.dpiApps = true;
+    R.loading.dpiApps = true;
+    if (mayRepaint() && !R.apps) repaint();
+    try {
+      const jobs = [dpiGet('/stats/apps?range=' + encodeURIComponent(R.range))];
+      jobs.push(R.settings ? Promise.resolve(null) : dpiGet('/admin/settings').catch(() => null));
+      const [apps, st] = await Promise.all(jobs);
+      R.apps = apps;
+      if (st) R.settings = st;
+      R.err.dpiApps = '';
+      R.loadedAt.dpiApps = Date.now();
+    } catch (e) {
+      R.err.dpiApps = errText(e);
+    }
+    R.inflight.dpiApps = false;
+    R.loading.dpiApps = false;
+    if (mayRepaint()) repaint();
+  }
+
+  function appsKpis(A) {
+    const t = (A && A.range_total) || { up: 0, down: 0, total: 0, flows: 0 };
+    const nApps = A ? A.apps.length : 0;
+    const nCats = A ? A.categories.length : 0;
+    return [
+      kpi('chart', 'blue', L('总流量', 'Total traffic'), `<span class="${A ? '' : 'dim'}">${esc(fmtB(t.total))}</span>`,
+        esc(L('上行', 'Up') + ' ' + fmtB(t.up)), esc(L('下行', 'Down') + ' ' + fmtB(t.down))),
+      kpi('down', 'teal', L('下行流量', 'Download'), esc(fmtB(t.down)),
+        esc(L('占总量', 'Share') + ' ' + pct(t.down, t.total) + '%'), esc(rangeLabel())),
+      kpi('pulse', 'amber', L('会话数', 'Flows'), esc(fmtN(t.flows)), esc(rangeLabel()), ''),
+      kpi('layers', 'green', L('识别应用', 'Identified apps'), esc(fmtN(nApps)), esc(nCats + L(' 个分类', ' categories')), ''),
+    ].join('');
+  }
+
+  function appsCatsCard(A) {
+    if (!A) return '';
+    const total = A.categories.reduce((s, c) => s + num(c.total), 0) || 1;
+    const top = A.categories.slice(0, 6);
+    const rest = A.categories.slice(6);
+    const cats = rest.length
+      ? top.concat([{ id: '__other', name: L('其他', 'Other'), total: rest.reduce((s, c) => s + num(c.total), 0) }])
+      : top;
+    const legend = cats.map((c, i) => `<div class="dpi-legend-row"><span class="sw" style="background:${PALETTE[i % PALETTE.length]}"></span>
+      <span class="nm">${esc(L(c.name || c.id, c.name_en || c.name || c.id))}</span>
+      <b>${esc(fmtB(c.total))}</b><span class="pc">${pct(c.total, total)}%</span></div>`).join('');
+    return `<section class="card"><div class="card-head"><div><h2 class="card-title">${esc(L('分类分布', 'Category share'))}</h2>
+      <div class="card-sub">${esc(rangeLabel() + ' · ' + L('按流量占比', 'by traffic'))}</div></div></div>
+      <div class="rail-body dpi-donut-wrap">${donut(cats, total)}<div class="dpi-legend">${legend || `<div class="muted">${esc(L('暂无数据', 'No data'))}</div>`}</div></div></section>`;
+  }
+
+  function appsTableHtml() {
+    const A = R.apps;
+    if (!A) return loadingCard();
+    const q = R.aq.trim().toLowerCase();
+    const rows = A.apps.filter((a) => {
+      if (R.acat !== 'all' && a.category !== R.acat) return false;
+      if (!q) return true;
+      return [a.name, a.name_en, a.id, a.category_name, a.category_name_en, a.group_name].join(' ').toLowerCase().indexOf(q) >= 0;
+    });
+    const { pages, cur, start, items: shown } = pageSlice(rows, R.apage);
+    const top = Math.max(1, ...rows.map((a) => num(a.total)));
+    const body = shown.map((a, i) => `<tr class="dpi-click" data-act="dpi-app" data-id="${esc(a.id)}">
+      <td class="num dpi-rank" data-label="${esc(L('序号', 'No.'))}">${start + i + 1}</td>
+      <td data-label="${esc(L('应用', 'App'))}"><div class="dpi-cell dpi-app-cell">${appAvatarEdit(a)}<div class="dpi-app-txt"><b>${esc(a.name || a.id)}</b><small>${esc(a.name_en || a.id)}</small></div></div></td>
+      <td data-label="${esc(L('分类', 'Category'))}"><span class="chip"${a.source ? ` title="${esc(L('来源：', 'Source: ') + a.source)}"` : ''}>${esc(L(a.category_name || a.category, a.category_name_en || a.category))}</span></td>
+      <td class="num" data-label="${esc(L('终端', 'Hosts'))}">${esc(fmtN(a.hosts))}</td>
+      <td class="num strong" data-label="${esc(L('流量', 'Traffic'))}">${esc(fmtB(a.total))}</td>
+      <td class="dpi-barcell" data-label="${esc(L('占比', 'Share'))}"><span class="dpi-bar"><i style="width:${Math.max(1, Math.round((num(a.total) / top) * 100))}%"></i></span></td>
+      <td class="num muted" data-label="${esc(L('上行', 'Up'))}">↑ ${esc(fmtB(a.up))}</td>
+      <td class="num muted" data-label="${esc(L('下行', 'Down'))}">↓ ${esc(fmtB(a.down))}</td>
+    </tr>`).join('');
+    const empty = `<tr><td colspan="8" class="dpi-empty-td">${esc(L('暂无数据 — 等待 RouterOS 流量上报（通常 1~2 分钟）', 'No data yet — waiting for RouterOS flows (usually 1-2 min)'))}</td></tr>`;
+    const colgroup = '<colgroup><col style="width:38px"><col><col style="width:110px"><col style="width:70px"><col style="width:88px"><col style="width:120px"><col style="width:86px"><col style="width:86px"></colgroup>';
+    return `<div class="table-scroll"><table class="dt">${colgroup}<thead><tr>
+        <th class="num">#</th><th>${esc(L('应用', 'App'))}</th><th>${esc(L('分类', 'Category'))}</th>
+        <th class="num">${esc(L('终端', 'Hosts'))}</th><th class="num">${esc(L('流量', 'Traffic'))}</th>
+        <th>${esc(L('占比', 'Share'))}</th><th class="num">${esc(L('上行', 'Up'))}</th><th class="num">${esc(L('下行', 'Down'))}</th>
+      </tr></thead><tbody>${body || empty}</tbody></table></div>
+      <div class="table-foot"><span>${footRange(start, shown.length, rows.length, L('个应用', 'apps'))}</span>
+      ${pagerHtml(cur, pages, 'dpi-apps-page')}</div>`;
+  }
+
+  function appsToolbar(A) {
+    const cats = A ? A.categories : [];
+    const chips = `<button class="chip ${R.acat === 'all' ? 'on' : ''}" type="button" data-act="dpi-acat" data-cat="all">${esc(L('全部', 'All'))} <b>${A ? A.apps.length : 0}</b></button>` +
+      cats.map((c) => `<button class="chip ${R.acat === c.id ? 'on' : ''}" type="button" data-act="dpi-acat" data-cat="${esc(c.id)}">${esc(L(c.name || c.id, c.name_en || c.id))} <b>${c.apps}</b></button>`).join('');
+    return `<div class="toolbar">
+      <label class="field">${ic('search')}<input id="dpiAppSearch" placeholder="${esc(L('搜索应用名称…', 'Search apps…'))}" aria-label="${esc(L('搜索', 'Search'))}"></label>
+      <div class="chips">${chips}</div></div>`;
+  }
+
+  function appsCard() {
+    const A = R.apps;
+    return `<section class="card span8">
+      <div class="card-head"><div><h2 class="card-title">${esc(L('应用排行', 'App ranking'))}</h2>
+        <div class="card-sub">${esc(L('按流量排序 · 点击查看详情 · 点击图标可上传图片', 'Sorted by traffic · click for details · click icon to upload'))}</div></div></div>
+      ${appsToolbar(A)}
+      <div id="dpiAppsTable">${A ? appsTableHtml() : loadingCard()}</div>
+    </section>`;
+  }
+
+  function appsHtml() {
+    const A = R.apps;
+    const err = R.err.dpiApps;
+    return `${pageHead('流量识别', 'Traffic identification',
+      [L('全网 · 全部设备', 'Network-wide'), rangeLabel(), A ? A.apps.length + L(' 个应用', ' apps') : ''],
+      `${rangeChips()}${liveAction('dpiApps')}`)}
+      ${err ? errCard(err, 'dpi-refresh') : ''}
+      <div class="grid align-start">
+        <section class="kpis">${appsKpis(A)}</section>
+        ${appsCard()}
+        ${A ? `<div class="span4 rail">${appsCatsCard(A)}</div>` : ''}
+      </div>`;
+  }
+
+  async function openAppDetail(id) {
+    const title = L('应用详情', 'App detail');
+    openModal(title, `<div class="dpi-modal-load">${esc(L('正在加载…', 'Loading…'))}</div>`,
+      `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    try {
+      const d = await dpiGet('/stats/apps/' + encodeURIComponent(id) + '/detail?range=' + encodeURIComponent(R.range));
+      const t3 = d.totals || {};
+      const kv3 = ['today', 'week', 'month'].map((r) => {
+        const v = t3[r] || { up: 0, down: 0, total: 0 };
+        return `<div class="kv"><span>${esc(r === 'today' ? L('今天', 'Today') : r === 'week' ? L('本周', 'This week') : L('本月', 'This month'))}</span><b class="mono">${esc(fmtB(v.total))}</b></div>`;
+      }).join('');
+      const rt = d.range_total || { up: 0, down: 0, total: 0, flows: 0 };
+      const hosts = (d.hosts || []).slice(0, 12).map((h) => `<div class="kv"><span>${esc(h.name || h.ip || h.key)}<span class="muted"> ${esc(h.ip || '')}</span></span><b class="mono">${esc(fmtB(h.total))}</b></div>`).join('');
+      const body = `<div class="dpi-detail-head">
+          <div class="dpi-cell dpi-app-cell">${appAvatar(d.id, d.name)}<div class="dpi-app-txt"><b>${esc(d.name || d.id)}</b><small>${esc((d.name_en || '') + (d.id ? ' · ' + d.id : ''))}</small></div></div>
+          <span class="chip">${esc(L(d.category_name || '', d.category_name_en || ''))}</span>
+          <span class="chip">${esc(L(d.group_name || '', d.group_name_en || ''))}</span>
+        </div>
+        <div class="dpi-kv-cols">
+          <div><div class="dpi-kv-title">${esc(L('区间合计', 'Range total'))}</div>
+            <div class="kv"><span>${esc(rangeLabel())}</span><b class="mono">${esc(fmtB(rt.total))}</b></div>
+            <div class="kv"><span>${esc(L('上行 / 下行', 'Up / Down'))}</span><b class="mono">↑ ${esc(fmtB(rt.up))} ↓ ${esc(fmtB(rt.down))}</b></div>
+            <div class="kv"><span>${esc(L('会话数', 'Flows'))}</span><b class="mono">${esc(fmtN(rt.flows))}</b></div></div>
+          <div><div class="dpi-kv-title">${esc(L('历史合计', 'Totals'))}</div>${kv3}</div>
+        </div>
+        <div class="dpi-trend">${spark(d.trend || [], 'big')}</div>
+        <div class="dpi-kv-title">${esc(L('主要终端', 'Top hosts'))}</div>
+        ${hosts || `<div class="muted" style="padding:6px 0">${esc(L('暂无终端数据', 'No host data'))}</div>`}`;
+      openModal(title, body, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    } catch (e) {
+      openModal(title, `<div class="dpi-modal-load err">${esc(errText(e))}</div>`, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    }
+  }
+
+  /* ============================================================
+     页面 2 · 家庭成员 / 员工管理
+     ============================================================ */
+  async function loadPeople() {
+    if (R.inflight.dpiPeople) return;
+    R.inflight.dpiPeople = true;
+    R.loading.dpiPeople = true;
+    if (mayRepaint() && !R.people) repaint();
+    try {
+      R.people = await dpiGet('/people?range=' + encodeURIComponent(R.range));
+      R.err.dpiPeople = '';
+      R.loadedAt.dpiPeople = Date.now();
+    } catch (e) { R.err.dpiPeople = errText(e); }
+    R.inflight.dpiPeople = false;
+    R.loading.dpiPeople = false;
+    if (mayRepaint()) repaint();
+  }
+  function peopleKpis(P) {
+    const nDept = P ? P.departments.length : 0;
+    const nPeople = P ? P.people.length : 0;
+    const nOnline = P ? P.people.filter((p) => p.online).length : 0;
+    const nUn = P ? P.unassigned.length : 0;
+    return [
+      kpi('users', 'green', deptWord() + L('数量', ' count'), esc(fmtN(nDept)), esc(isHome() ? L('家庭场景', 'Home scenario') : L('企业场景', 'Enterprise')), ''),
+      kpi('layers', 'blue', memberWord() + L('总数', ' total'), esc(fmtN(nPeople)), esc(rangeLabel()), ''),
+      kpi('pulse', 'teal', L('在线', 'Online'), esc(fmtN(nOnline)),
+        `<span class="dot ${nOnline ? 'is-green' : 'is-muted'}"></span>${esc(nOnline + ' / ' + nPeople)}`, ''),
+      kpi('device', 'amber', L('未分配设备', 'Unassigned'), esc(fmtN(nUn)), esc(L('在下方卡片中绑定', 'Bind from the card below')), ''),
+    ].join('');
+  }
+  function isHome() { return !(R.people && R.people.scenario === 'enterprise'); }
+  function memberWord() { return isHome() ? L('家庭成员', 'member') : L('员工', 'employee'); }
+  function deptWord() { return isHome() ? L('分组', 'group') : L('部门', 'department'); }
+
+  function personCard(p) {
+    const devs = (p.devices || []).slice(0, 4).map((d) => `<span class="chip tiny">${esc(d.name || d.ip || d.key)}</span>`).join('')
+      + ((p.devices || []).length > 4 ? `<span class="chip tiny">+${p.devices.length - 4}</span>` : '');
+    const apps = (p.apps || []).slice(0, 3).map((a) => `<span class="chip tiny ghost">${esc(a.name || a.id)}</span>`).join('');
+    const tags = (p.tags || []).slice(0, 2).map((t) => `<span class="chip tiny ${t.level === 'high' ? 'warn' : ''}">${esc(t.id)} ${esc(String(t.value))}${esc(t.unit === 'days' ? L('天', 'd') : L('秒', 's'))}</span>`).join('');
+    const initial = esc(String(p.name || '?').trim().charAt(0).toUpperCase());
+    return `<article class="dpi-person" data-act="dpi-person" data-id="${p.id}">
+      <div class="dpi-person-top"><span class="dpi-avatar">${initial}</span>
+        <div class="dpi-person-id"><b>${esc(p.name)}</b><span>${esc(p.dept || '—')}</span></div>
+        <span class="dot ${p.online ? 'is-green' : 'is-muted'}" title="${esc(p.online ? L('在线', 'Online') : L('离线', 'Offline'))}"></span></div>
+      ${p.note ? `<p class="dpi-person-note">${esc(p.note)}</p>` : ''}
+      <div class="chips dpi-person-chips">${devs || `<span class="muted">${esc(L('未绑定设备', 'No devices'))}</span>`}</div>
+      <div class="dpi-person-apps">${apps}${tags}</div>
+      <div class="dpi-person-foot"><b>${esc(fmtB(p.total))}</b><span>↑ ${esc(fmtB(p.up))} · ↓ ${esc(fmtB(p.down))}</span></div>
+    </article>`;
+  }
+
+  function peoplePanel(P) {
+    if (!P) return `<section class="card span8">${loadingCard()}</section>`;
+    const depts = P.departments || [];
+    const chips = `<button class="chip ${R.pdept === 'all' ? 'on' : ''}" type="button" data-act="dpi-pdept" data-id="all">${esc(L('全部', 'All'))} <b>${P.people.length}</b></button>` +
+      depts.map((d) => {
+        const n = P.people.filter((p) => p.dept_id === d.id).length;
+        return `<button class="chip ${R.pdept === String(d.id) ? 'on' : ''}" type="button" data-act="dpi-pdept" data-id="${d.id}">${esc(d.name)} <b>${n}</b></button>`;
+      }).join('');
+    const list = P.people.filter((p) => R.pdept === 'all' || String(p.dept_id) === R.pdept);
+    const { pages, cur, start, items: shown } = pageSlice(list, R.ppage);
+    const grid = list.length
+      ? `<div class="dpi-person-grid">${shown.map(personCard).join('')}</div>
+        <div class="table-foot"><span>${footRange(start, shown.length, list.length, L('位成员', 'members'))}</span>${pagerHtml(cur, pages, 'dpi-people-page')}</div>`
+      : `<div class="dpi-empty">${ic('users')}<b>${esc(L('还没有成员', 'No members yet'))}</b><p>${esc(L('点击上方“新增成员”并为其绑定设备', 'Add a member above and bind devices'))}</p></div>`;
+    const acts = canWrite()
+      ? `<button class="btn" type="button" data-act="dpi-depts">${ic('gear')}${esc(L('管理', 'Manage') + deptWord())}</button>
+         <button class="btn primary" type="button" data-act="dpi-person-add">${ic('plus')}${esc(L('新增', 'Add') + memberWord())}</button>`
+      : '';
+    return `<section class="card span8">
+      <div class="card-head"><div><h2 class="card-title">${esc(memberWord() + L('', 's'))}</h2>
+        <div class="card-sub">${esc(L('按设备归属汇总流量与用网标签', 'Traffic and behavior tags per member'))}</div></div></div>
+      <div class="toolbar"><div class="chips">${chips}</div><span class="spacer"></span>${acts}</div>
+      <div class="rail-body">${grid}</div></section>`;
+  }
+
+  function unassignedCard(P) {
+    if (!P) return '';
+    const rows = P.unassigned.slice(0, 12).map((h) => `<div class="dpi-un-row">
+        <div class="dpi-cell"><b>${esc(h.name || h.ip || h.key)}</b><small>${esc((h.ip || '') + (h.mac ? ' · ' + h.mac : ''))}</small></div>
+        ${canWrite() ? `<button class="btn tiny" type="button" data-act="dpi-bind" data-host="${esc(h.key)}" data-name="${esc(h.name || h.ip || h.key)}">${esc(L('绑定', 'Bind'))}</button>` : ''}
+      </div>`).join('');
+    return `<section class="card"><div class="card-head"><div><h2 class="card-title">${esc(L('未分配设备', 'Unassigned devices'))}</h2>
+      <div class="card-sub">${esc(P.unassigned.length + L(' 台设备尚未绑定成员', ' devices not bound yet'))}</div></div></div>
+      <div class="rail-body">${rows || `<div class="muted" style="padding:8px 0">${esc(L('全部设备已绑定', 'All devices bound'))}</div>`}
+      ${P.unassigned.length > 12 ? `<div class="muted dpi-more">… ${esc(L('还有', 'and'))} ${P.unassigned.length - 12} ${esc(L('台', 'more'))}</div>` : ''}</div></section>`;
+  }
+
+  function peopleHtml() {
+    const P = R.people;
+    const err = R.err.dpiPeople;
+    return `${pageHead('家庭成员', 'Family members',
+      [isHome() ? L('家庭场景', 'Home scenario') : L('企业场景', 'Enterprise scenario'), rangeLabel(), P ? P.people.length + L(' 位成员', ' members') : ''],
+      `${rangeChips()}${liveAction('dpiPeople')}`)}
+      ${err ? errCard(err, 'dpi-refresh') : ''}
+      <div class="grid align-start">
+        <section class="kpis">${peopleKpis(P)}</section>
+        ${peoplePanel(P)}
+        <div class="span4 rail">${unassignedCard(P)}</div>
+      </div>`;
+  }
+
+  async function openPersonDetail(id) {
+    const title = L('成员详情', 'Member detail');
+    openModal(title, `<div class="dpi-modal-load">${esc(L('正在加载…', 'Loading…'))}</div>`,
+      `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    try {
+      const d = await dpiGet('/people/' + id + '/detail?range=' + encodeURIComponent(R.range));
+      const t3 = d.totals || {};
+      const rt = d.range_total || { up: 0, down: 0, total: 0 };
+      const devRows = (d.devices || []).map((x) => `<div class="kv"><span>${esc(x.name || x.ip || x.key)} <span class="dot ${x.online ? 'is-green' : 'is-muted'}"></span></span><b class="mono">${esc(x.ip || '')}</b></div>`).join('');
+      const appRows = (d.apps || []).slice(0, 8).map((a) => `<div class="dpi-legend-row"><span class="nm">${esc(a.name || a.id)}</span><b>${esc(fmtB(a.total))}</b></div>`).join('');
+      const tags = (d.usage && d.usage.tags || []).map((t) => `<span class="chip tiny ${t.level === 'high' ? 'warn' : ''}">${esc(t.id)} ${esc(String(t.value))}${esc(t.unit === 'days' ? L('天', 'd') : L('秒', 's'))}</span>`).join('');
+      const body = `<div class="dpi-detail-head"><div class="dpi-cell"><b>${esc(d.name)}</b><small>${esc(d.dept || '—')}${d.note ? ' · ' + esc(d.note) : ''}</small></div>
+          <span class="dot ${d.devices && d.devices.some((x) => x.online) ? 'is-green' : 'is-muted'}"></span></div>
+        <div class="dpi-kv-cols">
+          <div><div class="dpi-kv-title">${esc(rangeLabel())}</div>
+            <div class="kv"><span>${esc(L('总流量', 'Total'))}</span><b class="mono">${esc(fmtB(rt.total))}</b></div>
+            <div class="kv"><span>${esc(L('上行 / 下行', 'Up / Down'))}</span><b class="mono">↑ ${esc(fmtB(rt.up))} ↓ ${esc(fmtB(rt.down))}</b></div>
+            <div class="kv"><span>${esc(L('在线时长', 'Online'))}</span><b class="mono">${esc(Math.round(num(d.usage && d.usage.online) / 60))} ${esc(L('分钟', 'min'))}</b></div></div>
+          <div><div class="dpi-kv-title">${esc(L('历史合计', 'Totals'))}</div>
+            ${['today', 'week', 'month'].map((r) => `<div class="kv"><span>${esc(r === 'today' ? L('今天', 'Today') : r === 'week' ? L('本周', 'This week') : L('本月', 'This month'))}</span><b class="mono">${esc(fmtB((t3[r] || {}).total || 0))}</b></div>`).join('')}</div>
+        </div>
+        ${tags ? `<div class="dpi-kv-title">${esc(L('行为标签', 'Tags'))}</div><div class="chips">${tags}</div>` : ''}
+        <div class="dpi-kv-title">${esc(L('设备', 'Devices'))}</div>${devRows || `<div class="muted">${esc(L('未绑定设备', 'No devices'))}</div>`}
+        <div class="dpi-trend">${spark(d.trend || [], 'big')}</div>
+        <div class="dpi-kv-title">${esc(L('应用', 'Apps'))}</div>${appRows || `<div class="muted">${esc(L('暂无数据', 'No data'))}</div>`}`;
+      const foot = (canWrite() ? `<button class="btn" id="dpiPersonEdit">${ic('sliders')}${esc(L('编辑', 'Edit'))}</button>` : '') + `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`;
+      openModal(title, body, foot, (m) => {
+        bindModalClose(m);
+        const b = m.querySelector('#dpiPersonEdit');
+        if (b) b.onclick = () => openPersonEdit(d);
+      });
+    } catch (e) {
+      openModal(title, `<div class="dpi-modal-load err">${esc(errText(e))}</div>`, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    }
+  }
+
+  async function openPersonEdit(person) {
+    const P = R.people;
+    const depts = (P && P.departments) || [];
+    if (!depts.length) { say(L('请先创建分组 / 部门', 'Create a group first'), 'warn'); return; }
+    let hosts = [];
+    try { hosts = await ensureHosts(); } catch (e) { /* hosts 列表失败不阻塞 */ }
+    const bound = new Set(person ? (person.devices || []).map((d) => d.key) : []);
+    const hName = (h) => h.name || h.ip || h.key;
+    const hostRows = hosts.map((h) => `<label class="dpi-pick">
+        <input type="checkbox" data-host="${esc(h.key)}" ${bound.has(h.key) ? 'checked' : ''}>
+        <span class="dpi-pick-ava">${esc(String(hName(h)).trim().charAt(0).toUpperCase())}</span>
+        <span class="dpi-pick-id"><b>${esc(hName(h))}</b><small class="mono">${esc([h.ip, h.mac].filter(Boolean).join(' · ') || '—')}</small></span>
+        <i class="dpi-pick-tick">${ic('check')}</i>
+      </label>`).join('');
+    const body = `<div class="dpi-person-form">
+      <div class="ui-fields">
+        <label class="ui-field"><span>${esc(L('名称', 'Name'))}<em>*</em></span>
+          <input id="dpName" maxlength="64" value="${esc(person ? person.name : '')}" placeholder="${esc(memberWord())}" autocomplete="off"></label>
+        <label class="ui-field"><span>${esc(deptWord())}</span>
+          <select id="dpDept">${depts.map((d) => `<option value="${d.id}" ${person && person.dept_id === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label>
+        <label class="ui-field full"><span>${esc(L('备注', 'Note'))}</span>
+          <input id="dpNote" maxlength="255" value="${esc(person && person.note || '')}" placeholder="${esc(L('选填，例如：客厅设备 / 家长控制', 'Optional, e.g. living-room devices'))}" autocomplete="off"></label>
+      </div>
+      <div class="dpi-pick-sec">
+        <div class="dpi-pick-head">
+          <span class="dpi-pick-title">${esc(L('绑定设备', 'Devices'))}<em class="dpi-pick-count">${bound.size}</em><small>${esc(L('/ ' + hosts.length + ' 台可用', 'of ' + hosts.length + ' available'))}</small></span>
+          <label class="dpi-pick-search">${ic('search')}<input id="dpHostSearch" placeholder="${esc(L('搜索主机名 / IP / MAC…', 'Search host / IP / MAC…'))}" autocomplete="off"></label>
+        </div>
+        <div class="dpi-pick-list" id="dpHostList">${hostRows || `<div class="dpi-pick-empty">${esc(L('暂无已识别的设备', 'No hosts discovered yet'))}</div>`}</div>
+      </div>
+    </div>`;
+    const foot = `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+      <button class="btn primary" id="dpSave">${esc(L('保存', 'Save'))}</button>`;
+    openModal(person ? L('编辑', 'Edit') + memberWord() : L('新增', 'Add') + memberWord(), body, foot, (m) => {
+      bindModalClose(m);
+      const list = m.querySelector('#dpHostList');
+      const count = m.querySelector('.dpi-pick-count');
+      const search = m.querySelector('#dpHostSearch');
+      const nameInput = m.querySelector('#dpName');
+      const refreshCount = () => {
+        if (count) count.textContent = String(list ? list.querySelectorAll('input[data-host]:checked').length : 0);
+      };
+      if (list) list.addEventListener('change', refreshCount);
+      if (search && list) search.addEventListener('input', () => {
+        const q = search.value.trim().toLowerCase();
+        list.querySelectorAll('.dpi-pick').forEach((row) => {
+          row.style.display = !q || row.textContent.toLowerCase().includes(q) ? '' : 'none';
+        });
+      });
+      nameInput.addEventListener('input', () => { const w = nameInput.closest('.ui-field'); if (w) w.classList.remove('is-invalid'); });
+      m.querySelector('#dpSave').onclick = async () => {
+        const name = nameInput.value.trim();
+        const dept = Number(m.querySelector('#dpDept').value);
+        const note = m.querySelector('#dpNote').value.trim();
+        const picked = Array.from(m.querySelectorAll('#dpHostList input[data-host]:checked')).map((x) => x.dataset.host);
+        if (!name) {
+          nameInput.closest('.ui-field').classList.add('is-invalid');
+          nameInput.focus();
+          say(L('请填写名称', 'Name required'), 'warn');
+          return;
+        }
+        const payload = { name, dept_id: dept, note: note || null, hosts: picked };
+        try {
+          if (person) await dpiSend('/people/' + person.id, 'PUT', payload);
+          else await dpiSend('/people', 'POST', payload);
+          closeModal(); say(L('已保存', 'Saved'));
+          loadPeople();
+        } catch (e) { say(errText(e), 'warn'); }
+      };
+    });
+  }
+
+  function openDeptManage() {
+    const P = R.people;
+    if (!P) return;
+    const rows = (P.departments || []).map((d) => `<div class="dpi-dept-row" data-id="${d.id}">
+        <input value="${esc(d.name)}" maxlength="64" data-orig="${esc(d.name)}">
+        <button class="btn tiny" type="button" data-ope="save">${ic('check')}${esc(L('改名', 'Rename'))}</button>
+        <button class="btn tiny danger" type="button" data-ope="del">${ic('trash')}</button>
+      </div>`).join('');
+    const body = `<div class="dpi-dept-manage">
+      <div class="dpi-dept-row dpi-dept-add"><input id="dpNewDept" placeholder="${esc(L('新分组名称', 'New group name'))}" maxlength="64">
+        <button class="btn tiny primary" type="button" data-ope="add">${ic('plus')}${esc(L('添加', 'Add'))}</button></div>
+      ${rows || `<div class="muted" style="padding:8px 0">${esc(L('暂无分组', 'No groups'))}</div>`}
+      <p class="muted dpi-hint">${esc(L('删除分组前需先移走其中的成员', 'Move members out before deleting a group'))}</p></div>`;
+    openModal(L('管理', 'Manage') + deptWord(), body, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, (m) => {
+      bindModalClose(m);
+      // 监听必须绑在每次都会重建的内部节点上：#modal 是常驻节点，
+      // 改名后重开弹窗会在它身上叠加监听，一次点击触发 N 个“已更新”
+      const box = m.querySelector('.dpi-dept-manage');
+      if (!box) return;
+      box.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-ope]');
+        if (!b) return;
+        const ope = b.dataset.ope;
+        try {
+          if (ope === 'add') {
+            const name = m.querySelector('#dpNewDept').value.trim();
+            if (!name) return;
+            await dpiSend('/departments', 'POST', { name });
+            await loadPeople(); openDeptManage();
+          } else {
+            const row = b.closest('.dpi-dept-row');
+            const id = row.dataset.id;
+            if (ope === 'del') {
+              await dpiSend('/departments/' + id, 'DELETE');
+              await loadPeople(); openDeptManage();
+            } else if (ope === 'save') {
+              const name = row.querySelector('input').value.trim();
+              if (!name) return;
+              await dpiSend('/departments/' + id, 'PUT', { name });
+              await loadPeople(); openDeptManage();
+            }
+          }
+          say(L('已更新', 'Updated'));
+        } catch (err) { say(errText(err), 'warn'); }
+      });
+    });
+  }
+
+  function openBind(hostKey, hostName) {
+    const P = R.people;
+    if (!P || !P.people.length) { say(L('请先新增成员', 'Add a member first'), 'warn'); return; }
+    const body = `<div class="dpi-form">
+      <div class="kv"><span>${esc(L('设备', 'Device'))}</span><b class="mono">${esc(hostName || hostKey)}</b></div>
+      <label class="dpi-fld"><span>${esc(L('绑定到', 'Bind to'))}</span><select id="dpBindTo">
+        ${P.people.map((p) => `<option value="${p.id}">${esc(p.name + ' · ' + (p.dept || ''))}</option>`).join('')}
+      </select></label></div>`;
+    openModal(L('绑定设备', 'Bind device'), body,
+      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button><button class="btn primary" id="dpBindSave">${esc(L('绑定', 'Bind'))}</button>`, (m) => {
+        bindModalClose(m);
+        m.querySelector('#dpBindSave').onclick = async () => {
+          try {
+            await dpiSend('/devices/bind', 'PUT', { host: hostKey, person_id: Number(m.querySelector('#dpBindTo').value) });
+            closeModal(); say(L('已绑定', 'Bound')); loadPeople();
+          } catch (e) { say(errText(e), 'warn'); }
+        };
+      });
+  }
+
+  /* ============================================================
+     页面 3 · 访问目标排行（流量地图 + 目标排行）
+     ============================================================ */
+  async function loadDest() {
+    ensureWorld();
+    R.inflight.dpiDestinations = true;
+    R.loading.dpiDestinations = true;
+    if (mayRepaint() && !R.dest) repaint();
+    try {
+      const qs = `?range=${encodeURIComponent(R.range)}&kind=${encodeURIComponent(R.dkind)}&merge=${R.dmerge ? 1 : 0}&q=${encodeURIComponent(R.dq)}`;
+      R.dest = await dpiGet('/stats/destinations' + qs);
+      R.err.dpiDestinations = '';
+      R.loadedAt.dpiDestinations = Date.now();
+    } catch (e) { R.err.dpiDestinations = errText(e); }
+    R.inflight.dpiDestinations = false;
+    R.loading.dpiDestinations = false;
+    if (mayRepaint()) repaint();
+  }
+
+  function destKpis(D) {
+    const total = D ? (D.range_total || {}).total || 0 : 0;
+    const rows = D ? D.rows : [];
+    const nDom = rows.filter((r) => !r.ip).length;
+    const nCc = D ? (D.countries || []).filter((c) => c.cc && c.cc !== '-').length : 0;
+    return [
+      kpi('chart', 'blue', L('总流量', 'Total traffic'), esc(fmtB(total)), esc(rangeLabel()), ''),
+      kpi('globe', 'teal', L('访问目标', 'Destinations'), esc(fmtN(rows.length)), esc(L('按流量排序', 'by traffic')), ''),
+      kpi('dns', 'violet', L('域名目标', 'Domains'), esc(fmtN(nDom)), esc(L('其余为 IP 直连', 'rest are raw IPs')), ''),
+      kpi('nodes', 'green', L('国家 / 地区', 'Countries'), esc(fmtN(nCc)), esc(D && D.home ? L('本地：', 'home: ') + ccLabel(D.home) : ''), ''),
+    ].join('');
+  }
+
+  function destToolbar() {
+    const kchips = [['all', L('全部', 'All')], ['domain', L('域名', 'Domain')], ['ip', L('IP', 'IP')]]
+      .map(([v, l]) => `<button class="chip ${R.dkind === v ? 'on' : ''}" type="button" data-act="dpi-dkind" data-kind="${v}">${esc(l)}</button>`).join('');
+    const ccChip = R.dcc ? `<button class="chip on" type="button" data-act="dpi-dcc-clear">${esc(countryName(R.dcc))} ×</button>` : '';
+    return `<div class="toolbar">
+      <label class="field">${ic('search')}<input id="dpiDestSearch" value="${esc(R.dq)}" placeholder="${esc(L('搜索域名或 IP…', 'Search domain or IP…'))}" aria-label="${esc(L('搜索', 'Search'))}"></label>
+      <div class="chips">${kchips}${ccChip}</div>
+      <label class="dpi-check"><input type="checkbox" id="dpiMerge" ${R.dmerge ? 'checked' : ''}>${esc(L('按主域名合并', 'Merge by root domain'))}</label></div>`;
+  }
+
+  function destFilteredRows(D) {
+    return R.dcc ? D.rows.filter((r) => String(r.country || '').toUpperCase() === R.dcc) : D.rows;
+  }
+
+  function destTableHtml() {
+    const D = R.dest;
+    if (!D) return loadingCard();
+    const all = destFilteredRows(D);
+    const { pages, cur, start, items: rows } = pageSlice(all, R.dpage);
+    const top = Math.max(1, ...all.map((r) => num(r.bytes)));
+    const body = rows.map((r, i) => `<tr class="dpi-click" data-act="dpi-dest-row" data-dest="${esc(r.dest)}" data-merge="${r.ip ? 0 : (R.dmerge ? 1 : 0)}">
+      <td class="num dpi-rank" data-label="${esc(L('序号', 'No.'))}">${start + i + 1}</td>
+      <td data-label="${esc(L('访问目标', 'Destination'))}"><div class="dpi-cell"><b class="mono dpi-destname" title="${esc(r.dest)}">${esc(r.dest)}</b><small>${r.names > 1 ? esc(r.names + L(' 个子域名', ' subdomains')) : esc(r.ip ? (String(r.dest).indexOf(':') >= 0 ? L('IPv6 直连', 'direct IPv6') : L('IP 直连', 'direct IP')) : '')}</small></div></td>
+      <td data-label="${esc(L('应用', 'App'))}">${r.app ? `<span class="chip">${esc(r.app.name || r.app.id)}</span>` : '<span class="muted">—</span>'}</td>
+      <td class="num" data-label="${esc(L('终端', 'Hosts'))}">${esc(fmtN(r.hosts))}</td>
+      <td class="num strong" data-label="${esc(L('流量', 'Traffic'))}">${esc(fmtB(r.bytes))}</td>
+      <td class="dpi-barcell" data-label="${esc(L('占比', 'Share'))}"><span class="dpi-bar"><i style="width:${Math.max(1, Math.round((num(r.bytes) / top) * 100))}%"></i></span></td>
+      <td data-label="${esc(L('国家', 'Country'))}">${esc(ccLabel(r.country))}</td>
+    </tr>`).join('');
+    const empty = `<tr><td colspan="7" class="dpi-empty-td">${esc(L('暂无数据', 'No data'))}</td></tr>`;
+    return `<div class="table-scroll"><table class="dt">
+      <colgroup><col style="width:38px"><col><col style="width:130px"><col style="width:64px"><col style="width:88px"><col style="width:110px"><col style="width:84px"></colgroup>
+      <thead><tr><th class="num">#</th><th>${esc(L('访问目标', 'Destination'))}</th><th>${esc(L('应用', 'App'))}</th>
+      <th class="num">${esc(L('终端', 'Hosts'))}</th><th class="num">${esc(L('流量', 'Traffic'))}</th><th>${esc(L('占比', 'Share'))}</th><th>${esc(L('国家', 'Country'))}</th></tr></thead>
+      <tbody>${body || empty}</tbody></table></div>
+      <div class="table-foot"><span>${footRange(start, rows.length, all.length, L('个目标', 'targets'))}${R.dcc ? ' · ' + esc(countryName(R.dcc)) : ''}</span>
+      ${pagerHtml(cur, pages, 'dpi-dest-page')}</div>`;
+  }
+
+  /* ---------- 流量地图（world.json GeoJSON + 等距圆柱投影） ---------- */
+  // 形状特殊的国家手工给中心点（海外领土、跨日期变更线、狭长国家）
+  const FIX = { US: [-98, 39], RU: [96, 61], CN: [104, 34.5], FR: [2.4, 46.6], NO: [9.5, 61], CA: [-102, 57], GB: [-1.8, 52.8],
+    NL: [5.5, 52.2], DK: [9.4, 56], NZ: [173, -41.5], JP: [138.5, 36.5], ID: [117, -2], MY: [102, 4], CL: [-71, -33], AU: [134, -25],
+    IT: [12.5, 42.8], GR: [22, 39.3], PH: [122, 12], SE: [16, 62.5], FI: [26, 63.5], IN: [79, 22], VN: [106, 16], KR: [127.8, 36.3] };
+
+  function ensureWorld() {
+    if (R.world !== undefined) return;
+    fetch('world.json', { cache: 'force-cache' })
+      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then((g) => { R.world = g; R.worldRings = null; R.mapStruct = ''; R.mapCache = null; R.worldErr = false; })
+      .catch(() => { R.world = null; R.worldErr = true; })
+      .then(() => { if (mayRepaint()) repaint(); });
+  }
+
+  function ringCentroid(ring) {
+    let a = 0, x = 0, y = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const f = ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+      a += f;
+      x += (ring[j][0] + ring[i][0]) * f;
+      y += (ring[j][1] + ring[i][1]) * f;
+    }
+    return a ? [x / (3 * a), y / (3 * a)] : ring[0];
+  }
+
+  function worldRings() {
+    if (R.worldRings) return R.worldRings;
+    const out = [];
+    for (const f of (R.world && R.world.features) || []) {
+      const cc = f.properties && f.properties.name;
+      const g = f.geometry;
+      if (!cc || !g) continue;
+      const polys = g.type === 'Polygon' ? [g.coordinates] : (g.coordinates || []);
+      let d = '', bestRing = null, bestSize = -1;
+      for (const p of polys) {
+        const ring = p && p[0];
+        if (!ring || ring.length < 3) continue;
+        d += 'M' + ring.map((pt) => `${(+pt[0]).toFixed(2)},${(-pt[1]).toFixed(2)}`).join('L') + 'Z';
+        let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+        for (const pt of ring) {
+          if (pt[0] < minx) minx = pt[0]; if (pt[0] > maxx) maxx = pt[0];
+          if (pt[1] < miny) miny = pt[1]; if (pt[1] > maxy) maxy = pt[1];
+        }
+        const s = (maxx - minx) * (maxy - miny);
+        if (s > bestSize) { bestSize = s; bestRing = ring; }
+      }
+      if (!d || !bestRing) continue;
+      out.push({ cc, d, center: FIX[cc] || ringCentroid(bestRing) });
+    }
+    R.worldRings = out;
+    return out;
+  }
+
+  function mapSums(D) {
+    const sum = {};
+    let total = 0;
+    for (const c of D.countries || []) {
+      const cc = String(c.cc || '').toUpperCase();
+      if (!/^[A-Z]{2}$/.test(cc)) continue;
+      sum[cc] = (sum[cc] || 0) + num(c.bytes);
+      total += num(c.bytes);
+    }
+    return { sum, total };
+  }
+
+  function mapInfo(D) {
+    const { sum, total } = mapSums(D);
+    const home = String(D.home || 'CN').toUpperCase();
+    const rings = worldRings();
+    const centerOf = {};
+    for (const r of rings) centerOf[r.cc] = r.center;
+    const dests = Object.keys(sum).filter((cc) => cc !== home && centerOf[cc])
+      .sort((a, b) => sum[b] - sum[a]).map((cc) => ({ cc, bytes: sum[cc] }));
+    const key = [(typeof lang === 'string' ? lang : ''), R.dcc || '', home, dests.slice(0, 26).map((d) => d.cc).join(',')].join('|');
+    return { sum, total, home, centerOf, dests, key };
+  }
+
+  function worldSvg(D, info) {
+    const { sum, total, home, centerOf, dests } = info;
+    const max = Math.max(1, ...Object.values(sum));
+    const from = centerOf[home] || FIX[home] || [104, 34.5];
+    const kOf = (b) => Math.sqrt(b / max);
+
+    const land = worldRings().map((r) => {
+      const b = sum[r.cc] || 0;
+      const act = b > 0 ? ' data-act="dpi-map-cc"' : '';
+      const cls = b > 0 ? 'hit' : 'land';
+      const on = r.cc === R.dcc ? ' on' : '';
+      const hm = r.cc === home ? ' home' : '';
+      const style = b > 0 ? ` style="fill-opacity:${(0.12 + 0.45 * kOf(b)).toFixed(2)}"` : '';
+      return `<path class="${cls}${on}${hm}"${act} data-cc="${r.cc}" data-b="${b}" data-p="${pct(b, total)}" d="${r.d}"${style}></path>`;
+    }).join('');
+
+    const arcs = dests.slice(0, 14).map((d, i) => {
+      const x1 = +from[0], y1 = -from[1];
+      const x2 = +centerOf[d.cc][0], y2 = -centerOf[d.cc][1];
+      const dx = x2 - x1, dy = y2 - y1;
+      const cx = (x1 + x2) / 2 - dy * 0.28;
+      const cy = (y1 + y2) / 2 + dx * 0.28;
+      const k = kOf(d.bytes);
+      const dur = (7.5 - 3 * k).toFixed(1);
+      // 负 begin = 插入时动画已在进行中；路径直接写在 path 属性上（Chromium 不认 mpath href，流动点会原地卡住）
+      const begin = (-(1.2 + (i * 0.63) % 6)).toFixed(1);
+      const dpath = `M${x1.toFixed(1)},${y1.toFixed(1)}Q${cx.toFixed(1)},${cy.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+      return `<path class="arc" d="${dpath}" style="stroke-width:${(0.6 + 2.4 * k).toFixed(1)}px;opacity:${(0.22 + 0.5 * k).toFixed(2)}"/>
+        <circle class="flow" r="1.05"><animateMotion path="${dpath}" dur="${dur}s" begin="${begin}s" repeatCount="indefinite" rotate="0"></animateMotion></circle>`;
+    }).join('');
+
+    const ripples = dests.slice(0, 8).map((d, i) => {
+      const x = +centerOf[d.cc][0], y = -centerOf[d.cc][1];
+      const r0 = (1.1 + 3.4 * kOf(d.bytes)).toFixed(2);
+      const delay = (-(i * 0.55)).toFixed(2);
+      return `<circle class="ripple" data-cc="${d.cc}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r0}" style="animation-delay:${delay}s"/>`;
+    }).join('');
+
+    const bubbles = dests.slice(0, 26).map((d, i) => {
+      const x = +centerOf[d.cc][0], y = -centerOf[d.cc][1];
+      const k = kOf(d.bytes);
+      const r = (0.8 + 3.2 * k).toFixed(2);
+      const lbl = i < 5
+        ? `<text class="maplbl" data-cc="${d.cc}" data-b="${d.bytes}" data-p="${pct(d.bytes, total)}" x="${(+x).toFixed(1)}" y="${(+y - +r - 1.3).toFixed(1)}" text-anchor="middle">${esc(countryName(d.cc))}<tspan class="sub" dx="1.2">${esc(fmtB(d.bytes))}</tspan></text>`
+        : '';
+      return `<circle class="bub${R.dcc === d.cc ? ' on' : ''}" data-act="dpi-map-cc" data-cc="${d.cc}" data-b="${d.bytes}" data-p="${pct(d.bytes, total)}" cx="${(+x).toFixed(1)}" cy="${(+y).toFixed(1)}" r="${r}"/>${lbl}`;
+    }).join('');
+
+    const hx = +from[0], hy = -from[1];
+    const pin = `<g class="pin"><circle class="pin-o" cx="${hx}" cy="${hy}" r="2.4"/><circle class="pin-i" cx="${hx}" cy="${hy}" r="1"/><text class="maplbl home" x="${hx}" y="${(hy + 5).toFixed(1)}" text-anchor="middle">${esc(countryName(home))}</text></g>`;
+
+    return `<svg class="dpi-world" viewBox="-168 -78 358 134" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(L('流量地图', 'Traffic map'))}">${land}<g class="arcs">${arcs}</g><g class="ripples">${ripples}</g><g class="bubs">${bubbles}${pin}</g></svg>`;
+  }
+
+  function mapHtml(D) {
+    const info = mapInfo(D);
+    if (R.mapStruct !== info.key || !R.mapCache) {
+      R.mapStruct = info.key;
+      R.mapCache = worldSvg(D, info);
+    }
+    return `<div class="dpi-map-wrap" id="dpiMapLive" data-struct="${esc(info.key)}">${R.mapCache}<div class="dpi-maptip"></div></div>`;
+  }
+
+  // Chromium 对通过 innerHTML 解析 / DOM 重挂载插入的 SMIL 动画不启动
+  // （begin 永不触发，流动点会定格在弧线中途）。每次 paint 后按属性重建
+  // 一遍 animateMotion 才能保证在跑；14 个元素的开销可忽略。
+  function hydrateMapAnims(wrap) {
+    if (!wrap) return;
+    const NS = 'http://www.w3.org/2000/svg';
+    wrap.querySelectorAll('circle.flow > animateMotion').forEach((old) => {
+      const a = document.createElementNS(NS, 'animateMotion');
+      ['path', 'dur', 'begin', 'repeatCount', 'rotate'].forEach((k) => {
+        const v = old.getAttribute(k);
+        if (v != null) a.setAttribute(k, v);
+      });
+      const c = old.parentElement;
+      old.remove();
+      c.appendChild(a);
+    });
+  }
+
+  // 结构不变时只原地更新数值，不重建 SVG（让流动点 / 涟漪动画连续播放）
+  function applyMapLive(wrap, D) {
+    const { sum, total } = mapSums(D);
+    const max = Math.max(1, ...Object.values(sum));
+    const kOf = (b) => Math.sqrt(b / max);
+    wrap.querySelectorAll('path[data-cc]').forEach((el) => {
+      const cc = el.dataset.cc;
+      const b = sum[cc] || 0;
+      el.setAttribute('data-b', b);
+      el.setAttribute('data-p', pct(b, total));
+      if (el.classList.contains('hit')) el.setAttribute('style', 'fill-opacity:' + (0.12 + 0.45 * kOf(b)).toFixed(2));
+    });
+    wrap.querySelectorAll('.bub').forEach((el) => {
+      const b = sum[el.dataset.cc] || 0;
+      el.setAttribute('r', (0.8 + 3.2 * kOf(b)).toFixed(2));
+      el.setAttribute('data-b', b);
+      el.setAttribute('data-p', pct(b, total));
+    });
+    wrap.querySelectorAll('.ripple').forEach((el) => {
+      const b = sum[el.dataset.cc] || 0;
+      el.setAttribute('r', (1.1 + 3.4 * kOf(b)).toFixed(2));
+    });
+    wrap.querySelectorAll('text.maplbl[data-cc]').forEach((el) => {
+      const b = sum[el.dataset.cc] || 0;
+      el.setAttribute('data-b', b);
+      el.setAttribute('data-p', pct(b, total));
+      const sub = el.querySelector('.sub');
+      if (sub) sub.textContent = fmtB(b);
+    });
+  }
+
+  // 悬停轮廓高亮：气泡 / 国家路径任一触发，都描亮该国家或地区的范围
+  function setMapHov(wrap, cc) {
+    if (wrap.__hovCC === cc) return;
+    if (wrap.__hovCC) {
+      const prev = wrap.querySelector(`.dpi-world path[data-cc="${wrap.__hovCC}"]`);
+      if (prev) prev.classList.remove('hov');
+    }
+    wrap.__hovCC = cc;
+    if (cc) {
+      const cur = wrap.querySelector(`.dpi-world path[data-cc="${cc}"]`);
+      if (cur) cur.classList.add('hov');
+    }
+  }
+
+  // 悬停显示国家 / 地区名称与简称（ISO 两字母代码）
+  function bindMapTip(wrap) {
+    if (wrap.__tipBound) return;
+    wrap.__tipBound = true;
+    const tip = wrap.querySelector('.dpi-maptip');
+    if (!tip) return;
+    wrap.addEventListener('mousemove', (e) => {
+      const el = e.target.closest('[data-cc]');
+      if (!el) { tip.classList.remove('on'); setMapHov(wrap, ''); return; }
+      const cc = String(el.dataset.cc || '').toUpperCase();
+      const b = num(el.dataset.b);
+      const p = el.dataset.p || '0';
+      setMapHov(wrap, cc);
+      tip.innerHTML = `<b>${flag(cc)} ${esc(countryName(cc))}<span class="code">${esc(cc)}</span></b>
+        <span>${b > 0 ? esc(fmtB(b)) + ' · ' + esc(p) + '%' : esc(L('无流量', 'No traffic'))}</span>`;
+      const r = wrap.getBoundingClientRect();
+      let x = e.clientX - r.left + 14;
+      const y = e.clientY - r.top + 8;
+      if (x + 168 > r.width) x = e.clientX - r.left - 178;
+      tip.style.left = x + 'px';
+      tip.style.top = y + 'px';
+      tip.classList.add('on');
+    });
+    wrap.addEventListener('mouseleave', () => { tip.classList.remove('on'); setMapHov(wrap, ''); });
+  }
+
+  function mapList(D) {
+    const all = (D.countries || []).filter((c) => c.cc && c.cc !== '-');
+    const total = all.reduce((s, c) => s + num(c.bytes), 0) || 1;
+    const rows = all.slice(0, 14);
+    const max = Math.max(1, ...rows.map((c) => num(c.bytes)));
+    const home = String(D.home || 'CN').toUpperCase();
+    const list = rows.map((c) => {
+      const cc = String(c.cc).toUpperCase();
+      return `<button class="dpi-cc${R.dcc === cc ? ' on' : ''}" type="button" data-act="dpi-map-cc" data-cc="${cc}">
+        <span class="nm">${flag(cc)} ${esc(countryName(cc))}${cc === home ? ' <span class="muted">' + esc(L('本地', 'home')) + '</span>' : ''}</span>
+        <span class="dpi-bar"><i style="width:${Math.max(2, Math.round(num(c.bytes) / max * 100))}%"></i></span>
+        <b>${esc(fmtB(c.bytes))}</b><span class="pc">${pct(c.bytes, total)}%</span></button>`;
+    }).join('');
+    return `<div class="dpi-clist">${list || `<div class="muted">${esc(L('暂无数据', 'No data'))}</div>`}</div>`;
+  }
+
+  function mapCard(D) {
+    const head = `<div class="card-head"><div><h2 class="card-title">${esc(L('流量地图', 'Traffic map'))}</h2>
+      <div class="card-sub">${esc(L('按访问目标国家 / 地区聚合 · 点击国家筛选下方排行', 'Aggregated by destination country · click to filter the ranking'))}</div></div>
+      ${D && D.home ? `<span class="chip tiny">${esc(L('本地', 'Home'))} ${esc(ccLabel(D.home))}</span>` : ''}</div>`;
+    let body;
+    if (!D) body = loadingCard();
+    else if (R.world === undefined) body = loadingCard(L('正在加载地图…', 'Loading map…'));
+    else if (!R.world) body = `<div class="dpi-map-fail">${esc(L('地图数据加载失败（world.json）', 'Failed to load map data (world.json)'))}</div>`;
+    else body = `<div class="dpi-map-grid"><div class="dpi-map-wrap">${mapHtml(D)}</div>${mapList(D)}</div>`;
+    return `<section class="card span12 dpi-mapcard">${head}${body}</section>`;
+  }
+
+  function destCard() {
+    const D = R.dest;
+    return `<section class="card span12">
+      <div class="card-head"><div><h2 class="card-title">${esc(L('目标排行', 'Destination ranking'))}</h2>
+        <div class="card-sub">${esc(L('终端访问的远端域名 / IP', 'Remote domains / IPs accessed by hosts'))}</div></div></div>
+      ${destToolbar()}
+      <div id="dpiDestTable">${D ? destTableHtml() : loadingCard()}</div>
+    </section>`;
+  }
+
+  function destHtml() {
+    const D = R.dest;
+    const err = R.err.dpiDestinations;
+    return `${pageHead('访问目标排行', 'Destination ranking',
+      [rangeLabel(), R.dkind === 'all' ? L('全部目标', 'All destinations') : R.dkind === 'ip' ? 'IP' : L('域名', 'Domains'), D ? D.rows.length + L(' 个目标', ' targets') : ''],
+      `${rangeChips()}${liveAction('dpiDestinations')}`)}
+      ${err ? errCard(err, 'dpi-refresh') : ''}
+      <div class="grid align-start">
+        <section class="kpis">${destKpis(D)}</section>
+        ${mapCard(D)}
+        ${destCard()}
+      </div>`;
+  }
+
+  async function openDestHosts(dest, merge) {
+    const title = L('访问终端', 'Visiting hosts') + ' · ' + dest;
+    openModal(title, `<div class="dpi-modal-load">${esc(L('正在加载…', 'Loading…'))}</div>`,
+      `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    try {
+      const rows = await dpiGet('/stats/destinations/hosts?dest=' + encodeURIComponent(dest) + '&range=' + encodeURIComponent(R.range) + '&merge=' + (merge ? 1 : 0));
+      const ipChips = (list) => (list || []).map((ip) => `<span class="chip tiny mono dpi-ipchip" title="${esc(ip)}">${esc(ip)}</span>`).join('');
+      const body = (rows || []).map((h) => {
+        const lan = h.lan_addrs || (h.ip ? [h.ip] : []);
+        const acc = (h.remote_ips || []).map((ip) => `<span class="chip tiny mono dpi-ipchip" title="${esc(ip)}">${esc(ip)}</span>`).join('');
+        return `<div class="dpi-dhost">
+          <div class="dpi-dhost-head">
+            <span class="dot ${h.online ? 'is-green' : 'is-muted'}"></span>
+            <b>${esc(h.name || h.ip || h.key)}</b>
+            ${h.hostname && h.hostname !== h.name ? `<small class="muted">${esc(h.hostname)}</small>` : ''}
+            <span class="spacer"></span><b class="mono">${esc(fmtB(h.bytes))}</b>
+          </div>
+          <div class="dpi-dhost-row"><span class="dpi-dhost-lbl">${esc(L('内网地址', 'LAN address'))}</span>
+            <span class="chips">${ipChips(lan) || '<span class="muted">—</span>'}</span></div>
+          <div class="dpi-dhost-row"><span class="dpi-dhost-lbl">${esc(L('访问 IP', 'Remote IPs'))}</span>
+            <span class="chips">${acc || '<span class="muted">—</span>'}</span></div>
+        </div>`;
+      }).join('');
+      const head = (rows && rows.length)
+        ? `<div class="dpi-dhost-sum">${esc(L('共', 'Total') + ' ' + rows.length + ' ' + L('台设备访问过该目标', 'devices accessed this target'))}</div>`
+        : '';
+      openModal(title, head + (body || `<div class="muted">${esc(L('暂无数据', 'No data'))}</div>`),
+        `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    } catch (e) {
+      openModal(title, `<div class="dpi-modal-load err">${esc(errText(e))}</div>`, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    }
+  }
+
+  /* ============================================================
+     页面 4 · 代理分流（mihomo / Clash 兼容 API）
+     ============================================================ */
+  async function loadProxy() {
+    if (R.inflight.dpiProxy) return;
+    R.inflight.dpiProxy = true;
+    R.loading.dpiProxy = true;
+    if (mayRepaint() && !R.proxy) repaint();
+    try {
+      const jobs = [dpiGet('/stats/proxy/routes')];
+      jobs.push(R.settings ? Promise.resolve(null) : dpiGet('/admin/settings').catch(() => null));
+      const [rt, st] = await Promise.all(jobs);
+      R.proxy = rt;
+      if (st) R.settings = st;
+      R.err.dpiProxy = '';
+      R.loadedAt.dpiProxy = Date.now();
+    } catch (e) { R.err.dpiProxy = errText(e); }
+    R.inflight.dpiProxy = false;
+    R.loading.dpiProxy = false;
+    if (mayRepaint()) repaint();
+  }
+
+  function proxyKpis(P) {
+    const rows = P ? P.rows : [];
+    const conns = rows.reduce((s, r) => s + num(r.conns), 0);
+    const groups = new Set(rows.map((r) => r.group)).size;
+    return [
+      kpi('down', 'teal', L('今日下行', 'Down today'), esc(fmtB(P ? P.down : 0)), esc(L('经代理出口', 'via proxy')), ''),
+      kpi('up', 'violet', L('今日上行', 'Up today'), esc(fmtB(P ? P.up : 0)), esc(L('经代理出口', 'via proxy')), ''),
+      kpi('conn', 'amber', L('连接数', 'Connections'), esc(fmtN(conns)), esc(rows.length + L(' 个出口', ' exits')), ''),
+      kpi('route', 'blue', L('分流节点', 'Exit nodes'), esc(fmtN(rows.length)), esc(groups + L(' 个策略组', ' groups')), ''),
+    ].join('');
+  }
+
+  function proxyStatus(P) {
+    if (!P) return '';
+    if (!P.enabled) return `<div class="dpi-banner warn">${ic('alert')}<span>${esc(L('尚未启用：在右侧填写 mihomo 控制器地址与密钥后自动开始采集。', 'Not enabled: fill in the mihomo controller URL & secret on the right.'))}</span></div>`;
+    if (!P.ok) return `<div class="dpi-banner red">${ic('alert')}<span>${esc(L('连接失败：', 'Connection failed: ') + (P.last_error || ''))}</span></div>`;
+    return `<div class="dpi-banner ok">${ic('check')}<span>${esc(L('已连接 mihomo，按策略组 / 出口统计今日流量。', 'Connected to mihomo; today\'s traffic by group / exit.'))}</span></div>`;
+  }
+
+  function proxyTable(P) {
+    if (!P) return loadingCard();
+    const all = P.rows;
+    const { pages, cur, start, items: rows } = pageSlice(all, R.rypage);
+    const top = Math.max(1, ...all.map((r) => num(r.total)));
+    const body = rows.map((r) => {
+      const apps = (r.apps || []).slice(0, 4).map((a) => `<span class="chip tiny">${esc(a.name || a.id)}</span>`).join('');
+      return `<tr>
+        <td data-label="${esc(L('策略组', 'Group'))}"><span class="chip">${esc(r.group)}</span></td>
+        <td data-label="${esc(L('出口节点', 'Exit node'))}"><div class="dpi-cell"><b title="${esc(r.node)}">${esc(r.node)}</b><small>${esc((r.last ? relTime(r.last * 1000) : '') + ' · ' + r.apps_count + L(' 个应用', ' apps'))}</small></div></td>
+        <td class="num" data-label="${esc(L('连接', 'Conns'))}">${esc(fmtN(r.conns))}</td>
+        <td class="num muted" data-label="${esc(L('上行', 'Up'))}">↑ ${esc(fmtB(r.up))}</td>
+        <td class="num strong" data-label="${esc(L('下行', 'Down'))}">↓ ${esc(fmtB(r.down))}</td>
+        <td class="dpi-barcell" data-label="${esc(L('占比', 'Share'))}"><span class="dpi-bar"><i style="width:${Math.max(1, Math.round((num(r.total) / top) * 100))}%"></i></span></td>
+        <td data-label="${esc(L('主要应用', 'Top apps'))}"><div class="chips">${apps || '<span class="muted">—</span>'}</div></td>
+      </tr>`;
+    }).join('');
+    const empty = `<tr><td colspan="7" class="dpi-empty-td">${esc(P.enabled ? L('今天还没有经代理的流量', 'No proxied traffic today') : L('启用后这里将显示分流统计', 'Enable to see stats here'))}</td></tr>`;
+    return `<div class="table-scroll"><table class="dt">
+      <colgroup><col style="width:120px"><col><col style="width:70px"><col style="width:88px"><col style="width:88px"><col style="width:110px"><col style="width:220px"></colgroup>
+      <thead><tr><th>${esc(L('策略组', 'Group'))}</th><th>${esc(L('出口节点', 'Exit node'))}</th>
+      <th class="num">${esc(L('连接', 'Conns'))}</th><th class="num">${esc(L('上行', 'Up'))}</th><th class="num">${esc(L('下行', 'Down'))}</th>
+      <th>${esc(L('占比', 'Share'))}</th><th>${esc(L('主要应用', 'Top apps'))}</th></tr></thead>
+      <tbody>${body || empty}</tbody></table></div>
+      <div class="table-foot"><span>${footRange(start, rows.length, all.length, L('个出口', 'exits'))}</span>${pagerHtml(cur, pages, 'dpi-proxy-page')}</div>`;
+  }
+
+  function proxySettingsCard() {
+    const S = R.settings;
+    const integ = (S && S.integrations) || {};
+    const ro = canWrite() ? '' : 'disabled';
+    const secretHint = integ.has_secret ? L('已设置 · 留空保持不变', 'Configured · leave blank to keep') : L('未设置', 'Not set');
+    const test = R.proxyTest;
+    const testHtml = test ? `<div class="dpi-test ${test.ok ? 'ok' : 'red'}">
+        <b>${esc(test.ok ? L('连接正常', 'Connected') : L('连接失败', 'Failed'))}</b>
+        <span>${esc(test.ok ? L('最近：', 'Last: ') + relTime(test.last * 1000) + (test.version ? ' · ' + test.version : '') + (test.conns != null ? ' · ' + test.conns + L(' 条连接', ' conns') : '') : (test.error || ''))}</span>
+      </div>` : '';
+    return `<section class="card"><div class="card-head"><div><h2 class="card-title">${esc(L('mihomo 集成', 'mihomo integration'))}</h2>
+      <div class="card-sub">${esc(L('Clash 兼容 external-controller API', 'Clash-compatible external-controller API'))}</div></div></div>
+      <div class="rail-body dpi-form">
+        <label class="dpi-fld"><span>${esc(L('控制器地址', 'Controller URL'))}</span>
+          <input id="dpiProxyUrl" value="${esc(integ.singbox_url || '')}" placeholder="http://192.168.88.1:9090" ${ro}></label>
+        <label class="dpi-fld"><span>${esc(L('密钥', 'Secret'))}</span>
+          <input id="dpiProxySecret" type="password" placeholder="${esc(secretHint)}" autocomplete="new-password" ${ro}></label>
+        <label class="dpi-fld"><span>${esc(L('代理主机 IP', 'Proxy host IP'))}</span>
+          <input id="dpiProxyIps" value="${esc(integ.proxy_ips || '')}" placeholder="192.168.88.1" ${ro}></label>
+        <p class="muted dpi-hint">${esc(L('代理主机 IP：流量在 mihomo 的 TUN / 透明代理里被识别，逗号分隔多个。', 'Proxy host IP(s): hosts whose traffic is intercepted by mihomo, comma separated.'))}
+          ${integ.proxy_auto ? ' ' + esc(L('自动检测到：', 'auto-detected: ') + integ.proxy_auto) : ''}</p>
+        <div class="dpi-btn-row">
+          ${canWrite() ? `<button class="btn primary" type="button" data-act="dpi-proxy-save">${ic('check')}${esc(L('保存', 'Save'))}</button>
+            <button class="btn" type="button" data-act="dpi-proxy-test">${ic('pulse')}${esc(L('测试连接', 'Test'))}</button>` : ''}
+          <button class="btn" type="button" data-act="dpi-proxy-guide">${ic('sliders')}${esc(L('接入指引', 'Setup guide'))}</button>
+        </div>
+        ${testHtml}
+      </div></section>`;
+  }
+
+  function proxyCard() {
+    const P = R.proxy;
+    return `<section class="card span8">
+      <div class="card-head"><div><h2 class="card-title">${esc(L('分流明细', 'Route breakdown'))}</h2>
+        <div class="card-sub">${esc(L('mihomo / Clash 兼容 · 今日按策略组 / 出口节点统计', 'mihomo / Clash compatible · today by rule group / exit node'))}</div></div></div>
+      <div class="rail-body" style="padding-top:0">${proxyStatus(P)}</div>
+      <div id="dpiProxyTable">${P ? proxyTable(P) : loadingCard()}</div>
+    </section>`;
+  }
+
+  function proxyHtml() {
+    const P = R.proxy;
+    const err = R.err.dpiProxy;
+    return `${pageHead('代理分流', 'Proxy split',
+      [L('mihomo / Clash 兼容', 'mihomo / Clash compatible'), L('今日累计', 'Today'), P ? P.rows.length + L(' 个出口', ' exits') : ''],
+      liveAction('dpiProxy'))}
+      ${err ? errCard(err, 'dpi-refresh') : ''}
+      <div class="grid align-start">
+        <section class="kpis">${proxyKpis(P)}</section>
+        ${proxyCard()}
+        <div class="span4 rail">${proxySettingsCard()}</div>
+      </div>`;
+  }
+
+  function openProxyGuide() {
+    const host = esc(dpiHost());
+    const yaml = `# mihomo config.yaml（片段）\nexternal-controller: 0.0.0.0:9090\nsecret: "<自定义密钥>"\n# TUN / 透明代理开启后，本机及转发流量会带 route 信息`;
+    const body = `<div class="dpi-form">
+      <p>${esc(L('ros-center 通过 Clash 兼容的 external-controller API 读取 mihomo 的连接与分流链，识别每个策略组 / 出口节点的流量。', 'ros-center reads mihomo\'s live connections via the Clash-compatible external-controller API.'))}</p>
+      <div class="dpi-cmd"><div class="dpi-cmd-head"><div><b>mihomo</b><small>${esc(L('暴露控制器后填入地址与密钥', 'Expose the controller, then fill URL & secret'))}</small></div>
+        <button class="btn tiny" type="button" data-act="dpi-copy" data-target="dpiMihomoCfg">${ic('download')}${esc(L('复制', 'Copy'))}</button></div>
+        <pre id="dpiMihomoCfg">${esc(yaml)}</pre></div>
+      <div class="kv"><span>${esc(L('控制器地址填写示例', 'Example URL'))}</span><b class="mono">http://${host}:9090</b></div>
+      <p class="muted dpi-hint">${esc(L('提示：若 mihomo 与 ros-center 不在同一主机，确保 9090 端口可从本机访问；密钥与 external-controller 对应。', 'Tip: ensure port 9090 is reachable from this host and the secret matches.'))}</p>
+    </div>`;
+    openModal(L('mihomo 接入指引', 'mihomo setup'), body, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+  }
+
+  async function saveProxySettings() {
+    const url = ($('dpiProxyUrl') || {}).value || '';
+    const secret = ($('dpiProxySecret') || {}).value || '';
+    const ips = ($('dpiProxyIps') || {}).value || '';
+    const payload = { singbox_url: url.trim(), proxy_ips: ips.trim() };
+    if (secret.trim()) payload.singbox_secret = secret.trim();
+    try {
+      await dpiSend('/admin/settings', 'PUT', payload);
+      R.settings = null;
+      say(L('已保存', 'Saved'));
+      loadProxy();
+    } catch (e) { say(errText(e), 'warn'); }
+  }
+  async function testProxy() {
+    try {
+      const res = await dpiSend('/admin/integrations/test', 'POST');
+      R.proxyTest = res.singbox || res;
+      say(R.proxyTest && R.proxyTest.ok ? L('mihomo 连接正常', 'mihomo connected') : L('mihomo 连接失败', 'mihomo connection failed'), R.proxyTest && R.proxyTest.ok ? 'ok' : 'warn');
+      loadProxy();
+    } catch (e) { say(errText(e), 'warn'); }
+  }
+
+  /* ============================================================
+     页面 5 · 识别规则（识别库分组 + 自定义规则 + 关于优先顺序）
+     识别库 = 订阅链接（GitHub 仓库 / 列表文件）自动下载并应用；
+     优先级顺序：自定义规则（始终最先）> 识别库（可调）> 内置规则库（固定垫底）
+     ============================================================ */
+  async function loadRules() {
+    if (R.inflight.dpiRules) return;
+    R.inflight.dpiRules = true;
+    R.loading.dpiRules = true;
+    if (mayRepaint() && !R.rules) repaint();
+    try {
+      const [rules, unknown, meta] = await Promise.all([
+        dpiGet('/admin/rules'),
+        dpiGet('/admin/rules/unknown-domains?range=week').catch(() => null),
+        R.meta ? Promise.resolve(null) : dpiGet('/admin/meta').catch(() => null),
+      ]);
+      R.rules = rules;
+      if (unknown) R.unknown = unknown;
+      if (meta) R.meta = meta;
+      R.err.dpiRules = '';
+      R.loadedAt.dpiRules = Date.now();
+    } catch (e) { R.err.dpiRules = errText(e); }
+    R.inflight.dpiRules = false;
+    R.loading.dpiRules = false;
+    if (mayRepaint()) repaint();
+  }
+
+  async function loadLibrary() {
+    if (R.inflight.dpiLib) return;
+    R.inflight.dpiLib = true;
+    try {
+      R.lib = await dpiGet('/admin/library');
+      R.err.dpiLib = '';
+      R.loadedAt.dpiLib = Date.now();
+    } catch (e) { R.err.dpiLib = errText(e); }
+    R.inflight.dpiLib = false;
+    if (mayRepaint()) repaint();
+  }
+
+  /* ---------- 识别库分组行 ---------- */
+  function libDesc(s) {
+    const u = String(s.url || '').toLowerCase();
+    if (u.indexOf('v2fly') >= 0) return L('社区维护 · 每天检查更新，自检通过才替换', 'Community-maintained · checked daily, replaced after validation');
+    if (u.indexOf('blackmatrix7') >= 0) return L('按应用整理 · 给已有应用补域名和 IP 段 · 每周更新', 'Organized per app · domains and IP ranges · weekly');
+    if (u.indexOf('china-list') >= 0 || u.indexOf('dnsmasq-china') >= 0) return L('国内域名归「国内网站」· 每日更新', 'Domestic domains fall back to China sites · daily');
+    return (s.host ? s.host + ' · ' : '') + L('自动下载更新', 'auto updates');
+  }
+  function libStatusBadge(s) {
+    if (s.error) return `<span class="badge warn" title="${esc(s.error)}">${esc(L('失败', 'Failed'))}</span>`;
+    return s.enabled
+      ? `<span class="badge allow">${esc(L('已加载', 'Loaded'))}</span>`
+      : `<span class="badge neutral">${esc(L('已停用', 'Off'))}</span>`;
+  }
+  function libGroupOf(s) {
+    const u = String(s.url || '').toLowerCase();
+    return (u.indexOf('china-list') >= 0 || u.indexOf('dnsmasq-china') >= 0) ? 'fallback' : 'app';
+  }
+  function libRowHtml(s) {
+    const acts = canWrite()
+      ? `<button class="row-more" type="button" data-act="dpi-lib-more" data-id="${s.id}" title="${esc(L('更多', 'More'))}">${ic('more')}</button>`
+      : '';
+    return `<div class="dpi-librow${s.enabled ? '' : ' is-off'}">
+      <div class="dpi-librow-main">
+        <div class="dpi-librow-title"><b>${esc(s.name)}</b>${libStatusBadge(s)}</div>
+        <small class="dpi-librow-desc">${esc(libDesc(s))}${s.host ? ` · <span class="mono">${esc(s.host)}</span>` : ''}</small>
+      </div>
+      <div class="dpi-librow-meta">
+        <span class="chip tiny">${esc(fmtN(s.entries))} ${esc(L('条域名规则', 'domain rules'))}</span>
+        <span class="chip tiny">${esc(fmtN(s.apps))} ${esc(L('应用', 'apps'))}</span>
+        ${s.fmt ? `<span class="chip tiny">${esc(s.fmt)}</span>` : ''}
+        <span class="muted dpi-librow-upd">${s.updated ? esc(relTime(s.updated * 1000)) : '—'}</span>
+      </div>
+      ${acts}
+    </div>`;
+  }
+  function builtinRowHtml() {
+    const b = (R.lib && R.lib.builtin) || {};
+    return `<div class="dpi-librow is-fixed">
+      <div class="dpi-librow-main">
+        <div class="dpi-librow-title"><b>${esc(L('内置规则库', 'Built-in catalog'))}</b>
+          <span class="badge neutral">${esc(L('随版本发布', 'With releases'))}</span></div>
+        <small class="dpi-librow-desc">${esc(L('手工维护常用应用，带中文名和细分类 · 优先级固定垫底', 'Curated common apps with Chinese names and fine categories · fixed lowest priority'))}</small>
+      </div>
+      <div class="dpi-librow-meta">
+        <span class="chip tiny">${esc(fmtN(b.apps || 0))} ${esc(L('应用', 'apps'))}</span>
+        <span class="chip tiny">${esc(fmtN(b.domains || 0))} ${esc(L('域名', 'domains'))}</span>
+        <span class="chip tiny">MIT</span>
+      </div>
+    </div>`;
+  }
+  function asnRowHtml() {
+    const a = (R.lib && R.lib.asn) || {};
+    const loaded = num(a.rows) > 0;
+    return `<div class="dpi-librow is-fixed">
+      <div class="dpi-librow-main">
+        <div class="dpi-librow-title"><b>${esc(L('IP 归属库（ASN）', 'IP ownership (ASN)'))}</b>
+          ${loaded ? `<span class="badge allow">${esc(L('已加载', 'Loaded'))}</span>` : `<span class="badge neutral">${esc(L('未下载', 'Not downloaded'))}</span>`}</div>
+        <small class="dpi-librow-desc">iptoasn.com · ${esc(L('没有域名时按 IP 认出应用与服务商', 'Identifies apps and providers by IP when no domain is available'))}</small>
+      </div>
+      <div class="dpi-librow-meta">
+        <span class="chip tiny">${esc(fmtN(a.rows))} ${esc(L('段', 'ranges'))}</span>
+        <span class="chip tiny">${esc(fmtN(a.asns))} ASN</span>
+        <span class="chip tiny">PDDL v1.0</span>
+        ${a.updated ? `<span class="muted dpi-librow-upd">${esc(relTime(num(a.updated) * 1000))}</span>` : ''}
+        ${a.error ? `<span class="badge warn" title="${esc(a.error)}">${esc(L('失败', 'Failed'))}</span>` : ''}
+      </div>
+    </div>`;
+  }
+  function libGroupHtml(no, title, sub, rows) {
+    if (!rows) return '';
+    return `<div class="dpi-libgrp">
+      <div class="dpi-libgrp-head"><span class="dpi-libgrp-no">${no}</span><b>${esc(title)}</b><small>${esc(sub)}</small></div>
+      ${rows}</div>`;
+  }
+
+  function libCard() {
+    const t = (R.lib && R.lib.totals) || null;
+    const b = (R.lib && R.lib.builtin) || {};
+    const srcs = (R.lib && R.lib.sources) || [];
+    const appLibs = srcs.filter((s) => libGroupOf(s) !== 'fallback').sort((x, y) => num(y.entries) - num(x.entries));
+    const fbLibs = srcs.filter((s) => libGroupOf(s) === 'fallback');
+    const appTotal = R.meta && R.meta.apps ? R.meta.apps.length : num(t && t.union_apps);
+    const ruleTotal = num(b.domains) + srcs.reduce((sum, x) => sum + (x.enabled ? num(x.entries) : 0), 0);
+    const auto = !!(R.lib && R.lib.auto_update);
+    const note = L('内置规则库随版本发布；v2fly 每天检查（自检通过才替换，立即生效），blackmatrix7 每周，其余每天；单个来源下载失败时继续用旧数据。关掉「自动更新」后只会在点「立即检查更新」时更新。',
+      'The built-in catalog ships with releases; v2fly is checked daily (replaced only after passing validation), blackmatrix7 weekly, the rest daily; a failed download keeps the previous data. With auto-update off, libraries refresh only via "Check updates".');
+    return `<section class="card dpi-libcard">
+      <div class="card-head"><div>
+        <h2 class="card-title">${esc(L('识别库', 'Libraries'))}</h2>
+        <div class="card-sub">${esc(L('共 ', '') + fmtN(appTotal) + L(' 个应用、', ' apps, ') + fmtN(ruleTotal) + L(' 条域名规则', ' domain rules'))}</div></div>
+        <div class="dpi-head-actions">
+          <button class="btn" type="button" data-act="dpi-lib-check" ${R.libBusyAll ? 'disabled' : ''}>${ic('refresh')}${esc(L('立即检查更新', 'Check updates'))}</button>
+          ${canWrite() ? `<button class="btn primary" type="button" data-act="dpi-lib-add">${ic('plus')}${esc(L('新建识别库', 'New library'))}</button>` : ''}
+        </div></div>
+      ${R.lib ? `<div class="dpi-libgrps">
+        ${libGroupHtml('①', L('按域名认应用', 'Identify apps by domain'), L('命中域名后直接认出应用', 'a domain hit identifies the app'), builtinRowHtml() + appLibs.map(libRowHtml).join(''))}
+        ${libGroupHtml('②', L('按 IP 认应用', 'Identify apps by IP'), L('没有域名时按 IP 归属认出应用', 'fall back to IP ownership'), asnRowHtml())}
+        ${libGroupHtml('④', L('兜底', 'Fallback'), L('域名没被识别时归到「国内网站」', 'unmatched domains fall back to China sites'), fbLibs.map(libRowHtml).join(''))}
+      </div>
+      <div class="dpi-lib-note">
+        <span class="dpi-lib-note-txt">${esc(note)}</span>
+        <span class="dpi-lib-auto">${esc(L('自动更新', 'Auto update'))}
+          ${canWrite()
+            ? `<button class="dpi-sw${auto ? ' on' : ''}" type="button" role="switch" aria-checked="${auto}" data-act="dpi-lib-auto" title="${esc(auto ? L('已开启', 'On') : L('已关闭', 'Off'))}"><i></i></button>`
+            : `<span class="badge ${auto ? 'allow' : 'neutral'}">${esc(auto ? L('开', 'On') : L('关', 'Off'))}</span>`}
+        </span>
+      </div>` : loadingCard()}
+    </section>`;
+  }
+
+  /* ---------- 自定义规则（仅自定义，客户端过滤 / 分页） ---------- */
+  function rulesFiltered() {
+    const q = R.rq.trim().toLowerCase();
+    const q2 = R.rq2.trim().toLowerCase();
+    return (R.rules || []).filter((r) => {
+      if (R.rkind !== 'all' && r.kind !== R.rkind) return false;
+      if (q && String(r.pattern || '').toLowerCase().indexOf(q) < 0) return false;
+      if (q2 && [r.app_name, r.app_id, r.category].join(' ').toLowerCase().indexOf(q2) < 0) return false;
+      return true;
+    });
+  }
+  function customRulesTableHtml() {
+    if (!R.rules) return loadingCard();
+    const rows = rulesFiltered();
+    const { pages, cur, start, items: shown } = pageSlice(rows, R.rpage || 1);
+    const body = shown.map((r) => {
+      const kl = KIND_LABEL[r.kind] || [r.kind, r.kind];
+      const acts = canWrite()
+        ? `<button class="row-more" type="button" data-act="dpi-rule-more" data-id="${r.id}" title="${esc(L('更多', 'More'))}">${ic('more')}</button>`
+        : '<span class="muted">—</span>';
+      return `<tr>
+        <td data-label="${esc(L('类型', 'Type'))}"><span class="chip">${esc(L(kl[0], kl[1]))}</span></td>
+        <td data-label="${esc(L('匹配内容', 'Pattern'))}"><b class="mono dpi-pat" title="${esc(r.pattern)}">${esc(r.pattern)}</b></td>
+        <td data-label="${esc(L('归类到', 'Mapped to'))}"><div class="dpi-cell dpi-app-cell">${appAvatar(r.app_id, r.app_name)}<div class="dpi-app-txt"><b>${esc(r.app_name || r.app_id)}</b><small>${esc(r.app_id)}${r.category ? ' · ' + esc(r.category) : ''}</small></div></div></td>
+        <td class="num muted" data-label="${esc(L('创建', 'Created'))}">${esc(fmtDate(r.created))}</td>
+        <td class="num dpi-actcell" data-label="${esc(L('操作', 'Actions'))}">${acts}</td>
+      </tr>`;
+    }).join('');
+    const empty = `<tr><td colspan="5" class="dpi-empty-td">${esc(L('还没有自定义规则 — 点击「新增规则」把域名、IP 段或端口归到应用', 'No custom rules yet — click "Add rule" to map domains, CIDRs or ports to an app'))}</td></tr>`;
+    return `<div class="table-scroll"><table class="dt">
+      <colgroup><col style="width:70px"><col><col style="width:200px"><col style="width:100px"><col style="width:70px"></colgroup>
+      <thead><tr><th>${esc(L('类型', 'Type'))}</th><th>${esc(L('匹配内容', 'Pattern'))}</th><th>${esc(L('归类到', 'Mapped to'))}</th>
+      <th class="num">${esc(L('创建', 'Created'))}</th><th></th></tr></thead>
+      <tbody>${body || empty}</tbody></table></div>
+      <div class="table-foot"><span>${footRange(start, shown.length, rows.length, L('条规则', 'rules'))}</span>${pagerHtml(cur, pages, 'dpi-rpage')}</div>`;
+  }
+
+  function customCard() {
+    const chips = [['all', L('全部', 'All')], ['domain', L('域名', 'Domain')], ['cidr', L('IP 段', 'CIDR')], ['port', L('端口', 'Port')]]
+      .map(([v, l]) => `<button class="chip ${R.rkind === v ? ' on' : ''}" type="button" data-act="dpi-rkind" data-kind="${v}">${esc(l)}</button>`).join('');
+    const acts = canWrite()
+      ? `<button class="btn" type="button" data-act="dpi-reclass">${ic('refresh')}${esc(L('重算历史', 'Reclassify'))}</button>
+         <button class="btn primary" type="button" data-act="dpi-rule-add">${ic('plus')}${esc(L('新增规则', 'Add rule'))}</button>` : '';
+    return `<section class="card span8">
+      <div class="card-head"><div><h2 class="card-title">${esc(L('自定义规则', 'Custom rules'))}</h2>
+        <div class="card-sub">${esc(L('命中后直接归类，优先于所有识别库；支持域名、IP 段和端口', 'Match first, ahead of all libraries · domains, CIDRs and ports'))}</div></div>
+        <div class="dpi-head-actions">${acts}</div></div>
+      <div class="toolbar">
+        <label class="field">${ic('search')}<input id="dpiRuleSearch" placeholder="${esc(L('搜索域名、IP 段或端口', 'Search domain, CIDR or port'))}" aria-label="${esc(L('匹配内容', 'Pattern'))}"></label>
+        <label class="field">${ic('search')}<input id="dpiRuleAppSearch" placeholder="${esc(L('搜索应用名称或 ID', 'Search app name or ID'))}" aria-label="${esc(L('归类到', 'Mapped to'))}"></label>
+        <div class="chips">${chips}</div></div>
+      <div id="dpiRulesTable">${customRulesTableHtml()}</div>
+    </section>`;
+  }
+
+  function openRuleMenu(id, anchor) {
+    const r = (R.rules || []).find((x) => String(x.id) === String(id));
+    if (!r || !window.UI || !UI.openMenu) return;
+    const kl = KIND_LABEL[r.kind] || [r.kind, r.kind];
+    UI.openMenu(anchor, [
+      { label: L('编辑规则', 'Edit rule'), icon: 'i-sliders', action: () => openRuleModal(r) },
+      { sep: true },
+      { label: L('删除规则', 'Delete rule'), icon: 'i-trash', danger: true, action: () => deleteRule(r) },
+    ], { head: `<div class="ui-menu-head"><b>${esc(r.pattern)}</b><small>${esc(L(kl[0], kl[1]) + ' · ' + (r.app_name || r.app_id))}</small></div>` });
+  }
+
+  function deleteRule(r) {
+    confirmModal(L('删除规则', 'Delete rule'), esc(L('确定删除规则 ', 'Delete rule ')) + '<b class="mono">' + esc(r.pattern) + '</b>' + esc(L(' ？历史流量会重新识别。', '? History will be reclassified.')), true, async () => {
+      try {
+        await dpiSend('/admin/rules/' + r.id, 'DELETE');
+        say(L('已删除', 'Deleted'));
+        R.lib = null;
+        await Promise.all([loadRules(), loadLibrary()]);
+        loadApps();
+        loadDest();
+      } catch (e) { say(errText(e), 'warn'); }
+    });
+  }
+
+  /* ---------- 关于优先顺序 ---------- */
+  function prioOrder() {
+    const lib = R.lib || {};
+    const names = {};
+    ((lib.sources) || []).forEach((s) => { names['lib:' + s.id] = s.name; });
+    let order = Array.isArray(lib.priority) ? lib.priority.slice() : [];
+    order = order.filter((tok) => (tok === 'custom' ? true : !!names[tok]));
+    if (order.indexOf('custom') < 0) order.unshift('custom');
+    ((lib.sources) || []).forEach((s) => { const tok = 'lib:' + s.id; if (order.indexOf(tok) < 0) order.push(tok); });
+    return { order, names };
+  }
+  function prioLabel(tok, names) {
+    if (tok === 'custom') return L('自定义规则', 'Custom rules');
+    if (tok === 'builtin') return L('内置规则库', 'Built-in catalog');
+    return names[tok] || tok;
+  }
+  function prioCard() {
+    if (!R.lib) return '';
+    const { order, names } = prioOrder();
+    const chain = order.map((tok, i) => `${i ? '<span class="dpi-prio-gt">›</span>' : ''}<span class="chip${tok === 'custom' ? ' on' : ''}">${esc(prioLabel(tok, names))}</span>`).join('')
+      + `<span class="dpi-prio-gt">›</span><span class="chip ghost">${esc(L('内置规则库', 'Built-in catalog'))}</span>`;
+    return `<section class="card">
+      <div class="card-head"><div><h2 class="card-title">${esc(L('关于优先顺序', 'Priority order'))}</h2>
+        <div class="card-sub">${esc(L('前一级命中即结束', 'First matching tier wins'))}</div></div>
+        ${canWrite() ? `<button class="btn tiny" type="button" data-act="dpi-prio-edit">${ic('sliders')}${esc(L('调整', 'Adjust'))}</button>` : ''}</div>
+      <div class="rail-body">
+        <div class="dpi-prio-chain">${chain}</div>
+        <ul class="dpi-prio-list">
+          <li>${esc(L('同一级内，匹配得越具体越优先（v.qq.com 先于 qq.com）', 'Within a tier the most specific match wins (v.qq.com before qq.com)'))}</li>
+          <li>${esc(L('一样具体时，按上面的先后顺序，越靠前越优先', 'Same specificity: earlier in the order wins'))}</li>
+          <li>${esc(L('自定义规则始终最先，内置规则库固定垫底', 'Custom rules always come first; the built-in catalog is always last'))}</li>
+          <li>${esc(L('顺序改动立即生效，今天的流量会在后台重新识别', 'Changes apply immediately; today\'s traffic is re-classified in the background'))}</li>
+        </ul>
+      </div></section>`;
+  }
+
+  function openPrioModal() {
+    if (!R.lib) return;
+    const { order, names } = prioOrder();
+    const body = `<div class="dpi-form">
+      <p class="muted dpi-hint">${esc(L('前一级命中即结束；自定义规则始终最先，内置规则库固定垫底。用 ↑ ↓ 调整识别库之间的先后。', 'First matching tier wins; custom rules stay first and the built-in catalog stays last. Use ↑ ↓ to reorder libraries.'))}</p>
+      <div id="dpiPrioList" class="dpi-prio-rows"></div>
+    </div>`;
+    openModal(L('优先级排序', 'Priority order'), body,
+      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+       <button class="btn primary" id="dpiPrioSave">${esc(L('保存', 'Save'))}</button>`, (m) => {
+        bindModalClose(m);
+        const host = m.querySelector('#dpiPrioList');
+        function renderRows() {
+          host.innerHTML = order.map((tok, i) => {
+            const fixed = tok === 'custom';
+            return `<div class="dpi-prio-row${fixed ? ' is-fixed' : ''}">
+              <span class="dpi-prio-idx">${i + 1}</span>
+              <b>${esc(prioLabel(tok, names))}</b>
+              ${fixed ? `<span class="badge allow">${esc(L('始终最先', 'Always first'))}</span>` : ''}
+              <span class="spacer"></span>
+              ${fixed ? '' : `<button class="btn icon-only" type="button" data-mv="up" data-i="${i}" ${i <= 1 ? 'disabled' : ''} title="${esc(L('上移', 'Move up'))}">↑</button>
+              <button class="btn icon-only" type="button" data-mv="down" data-i="${i}" ${i >= order.length - 1 ? 'disabled' : ''} title="${esc(L('下移', 'Move down'))}">↓</button>`}
+            </div>`;
+          }).join('') + `<div class="dpi-prio-row is-fixed">
+              <span class="dpi-prio-idx">${order.length + 1}</span><b>${esc(L('内置规则库', 'Built-in catalog'))}</b>
+              <span class="badge neutral">${esc(L('固定垫底', 'Always last'))}</span></div>`;
+        }
+        host.addEventListener('click', (ev) => {
+          const btn = ev.target.closest('button[data-mv]');
+          if (!btn) return;
+          const i = Number(btn.dataset.i);
+          const j = btn.dataset.mv === 'up' ? i - 1 : i + 1;
+          if (j < 1 || j >= order.length) return;
+          const t = order[i]; order[i] = order[j]; order[j] = t;
+          renderRows();
+        });
+        renderRows();
+        const save = m.querySelector('#dpiPrioSave');
+        save.onclick = async () => {
+          save.disabled = true;
+          try {
+            await dpiSend('/admin/library/priority', 'PUT', { order });
+            R.lib = null;
+            closeModal();
+            say(L('优先级已保存，后台正在重算今天的流量', 'Priority saved; re-classifying today\'s traffic'));
+            await Promise.all([loadLibrary(), loadRules()]);
+            loadApps();
+            loadDest();
+          } catch (e) {
+            save.disabled = false;
+            say(errText(e), 'warn');
+          }
+        };
+      });
+  }
+
+  async function checkLibUpdates() {
+    if (R.libBusyAll) return;
+    R.libBusyAll = true;
+    repaint();
+    say(L('正在检查识别库更新…', 'Checking library updates…'));
+    try {
+      await dpiSend('/admin/library/check', 'POST');
+      say(L('识别库检查完成', 'Library check finished'));
+      R.lib = null;
+      await Promise.all([loadLibrary(), loadRules()]);
+      loadApps();
+      loadDest();
+    } catch (e) { say(errText(e), 'warn'); }
+    R.libBusyAll = false;
+    repaint();
+  }
+
+  async function toggleLibAuto() {
+    const cur = !!(R.lib && R.lib.auto_update);
+    try {
+      await dpiSend('/admin/library/auto', 'PUT', { enabled: !cur });
+      if (R.lib) R.lib.auto_update = !cur;
+      say(!cur ? L('自动更新已开启', 'Auto update on') : L('自动更新已关闭，仅手动检查更新', 'Auto update off — manual check only'));
+      repaint();
+    } catch (e) { say(errText(e), 'warn'); }
+  }
+
+  function unknownCard() {
+    const U = R.unknown || [];
+    const sel = R.unknownSel;
+    const { pages, cur, start, items: shown } = pageSlice(U, R.upage);
+    const rows = shown.map((d) => `<div class="dpi-unk-row">
+        <label class="dpi-chk"><input type="checkbox" data-unk="${esc(d.domain)}" ${sel.has(d.domain) ? 'checked' : ''}></label>
+        <div class="dpi-cell"><b class="mono">${esc(d.domain)}</b><small>${esc(fmtB(d.bytes))} · ${d.hosts} ${esc(L('台终端', 'hosts'))}</small></div>
+        ${canWrite() ? `<button class="btn tiny" type="button" data-act="dpi-unk-classify" data-domain="${esc(d.domain)}">${esc(L('归类', 'Classify'))}</button>
+          <button class="btn tiny danger" type="button" data-act="dpi-unk-ignore" data-domain="${esc(d.domain)}" title="${esc(L('忽略', 'Ignore'))}">${ic('x')}</button>` : ''}
+      </div>`).join('');
+    return `<section class="card"><div class="card-head"><div><h2 class="card-title">${esc(L('未识别域名', 'Unknown domains'))}</h2>
+      <div class="card-sub">${esc(L('近 7 天 · 按流量排序 · 一键归类', 'Last 7 days · by traffic'))}</div></div>
+      ${canWrite() && sel.size ? `<button class="btn tiny primary" type="button" data-act="dpi-unk-batch">${esc(L('归类所选', 'Classify selected') + ' (' + sel.size + ')')}</button>` : ''}</div>
+      <div class="rail-body dpi-unk-list">${rows || `<div class="muted" style="padding:8px 0">${esc(L('没有未识别域名 — 识别覆盖良好', 'No unknown domains — good coverage'))}</div>`}</div>
+      ${U.length ? `<div class="table-foot"><span>${footRange(start, shown.length, U.length, L('个域名', 'domains'))}</span>${pagerHtml(cur, pages, 'dpi-unk-page')}</div>` : ''}</section>`;
+  }
+
+  function testCard() {
+    const t = R.testRes;
+    const res = t ? `<div class="dpi-test ${t.app ? 'ok' : 'warn'}">
+        <b>${esc(t.domain)}</b>
+        <span>${t.app ? esc(L('识别为：', 'Matched: ') + (t.app.name || t.app.id) + ' · ' + (t.app.category_name || t.app.category || '')) : esc(L('未识别（不属于任何应用）', 'Unmatched'))}</span>
+      </div>` : '';
+    return `<section class="card"><div class="card-head"><div><h2 class="card-title">${esc(L('识别测试', 'Match test'))}</h2>
+      <div class="card-sub">${esc(L('查看一个域名当前会被识别成什么', 'See what a domain matches'))}</div></div></div>
+      <div class="rail-body dpi-form">
+        <div class="dpi-btn-row dpi-test-row">
+          <input id="dpiTestDomain" placeholder="v.qq.com" class="dpi-input">
+          <button class="btn" type="button" data-act="dpi-test">${ic('search')}${esc(L('测试', 'Test'))}</button>
+        </div>${res}</div></section>`;
+  }
+
+  function rulesKpis() {
+    const RL = R.rules || [];
+    const n = (k) => RL.filter((r) => r.kind === k).length;
+    return [
+      kpi('filter', 'blue', L('规则总数', 'Rules'), esc(fmtN(RL.length)), esc(L('自定义识别规则', 'custom rules')), ''),
+      kpi('dns', 'teal', L('域名规则', 'Domain rules'), esc(fmtN(n('domain'))), esc(L('按域名匹配', 'by domain')), ''),
+      kpi('globe', 'violet', L('IP 段规则', 'CIDR rules'), esc(fmtN(n('cidr'))), esc(L('按网段匹配', 'by CIDR')), ''),
+      kpi('conn', 'amber', L('端口规则', 'Port rules'), esc(fmtN(n('port'))), esc(L('按端口匹配', 'by port')), ''),
+    ].join('');
+  }
+
+  function rulesHtml() {
+    const err = R.err.dpiRules || R.err.dpiLib || '';
+    const appTotal = R.meta && R.meta.apps ? R.meta.apps.length : 0;
+    return `${pageHead('识别规则', 'Identification rules',
+      [L('规则库共 ', 'Libraries provide ') + fmtN(appTotal) + L(' 个应用', ' apps'),
+       R.rules ? R.rules.length + L(' 条自定义规则', ' custom rules') : ''],
+      liveAction('dpiRules'))}
+      ${err ? errCard(err, 'dpi-refresh') : ''}
+      <div class="grid align-start dpi-rulegrid">
+        <section class="kpis">${rulesKpis()}</section>
+        <div class="span8 dpi-rulecol">${customCard()}${libCard()}</div>
+        <div class="span4 rail">${prioCard()}${unknownCard()}${testCard()}</div>
+      </div>`;
+  }
+
+  function pageHtml() {
+    if (state.section === 'dpiPeople') return peopleHtml();
+    if (state.section === 'dpiDestinations') return destHtml();
+    if (state.section === 'dpiProxy') return proxyHtml();
+    if (state.section === 'dpiRules') return rulesHtml();
+    return appsHtml();
+  }
+
+  /* ---------- 应用选择器（规则 / 归类共用） ----------
+     两种模式互斥，避免“搜索列表”和“新应用表单”同时出现分不清以哪个为准：
+     · 选择已有应用：从内置识别库/自定义应用里挑一个，把域名归到它名下
+     · 新建应用：给这批域名起一个自己的名字（名称 = 展示名，ID 自动生成可修改） */
+  function pickerHtml() {
+    return `<div class="dpi-fld"><span>${esc(L('归类应用', 'Target app'))}</span>
+      <div id="dpiAppSel" class="dpi-app-sel"></div>
+      <div class="dpi-ptabs" role="tablist">
+        <button type="button" class="dpi-ptab on" id="dpiModePick" role="tab">${esc(L('选择已有应用', 'Pick existing'))}</button>
+        <button type="button" class="dpi-ptab" id="dpiModeNew" role="tab">${esc(L('新建应用', 'New app'))}</button>
+      </div>
+      <div id="dpiPickPane" class="dpi-pick-pane">
+        <label class="field">${ic('search')}<input id="dpiPickSearch" placeholder="${esc(L('搜索应用 id / 名称…', 'Search app id / name…'))}"></label>
+        <div id="dpiAppList" class="dpi-app-list"></div>
+      </div>
+      <div id="dpiNewPane" class="dpi-pick-pane" hidden>
+        <div class="dpi-app-new">
+          <input id="dpiNewAppName" placeholder="${esc(L('应用名称（这批域名的名字）', 'App name (the label for these domains)'))}" maxlength="64">
+          <input id="dpiNewAppId" placeholder="${esc(L('应用 ID（按名称自动生成，可修改）', 'App id (auto from name, editable)'))}" maxlength="48">
+          <select id="dpiNewAppCat"></select>
+          <p class="muted dpi-hint">${esc(L('归类后这批域名会作为新应用出现在“流量识别 / 应用排行”中。', 'Classified domains appear as a new app in Traffic identification.'))}</p>
+        </div>
+      </div>
+    </div>`;
+  }
+  function bindPicker(m, st, refreshShare) {
+    const list = m.querySelector('#dpiAppList');
+    const sel = m.querySelector('#dpiAppSel');
+    const q = m.querySelector('#dpiPickSearch');
+    const tabPick = m.querySelector('#dpiModePick');
+    const tabNew = m.querySelector('#dpiModeNew');
+    const panePick = m.querySelector('#dpiPickPane');
+    const paneNew = m.querySelector('#dpiNewPane');
+    const newName = m.querySelector('#dpiNewAppName');
+    const newId = m.querySelector('#dpiNewAppId');
+    const catSel = m.querySelector('#dpiNewAppCat');
+    const cats = (R.meta && R.meta.categories) || [];
+    catSel.innerHTML = `<option value="">${esc(L('选择分类…', 'Category…'))}</option>` + cats.map((c) => `<option value="${esc(c.id)}">${esc(L(c.name || c.id, c.name_en || c.id))}</option>`).join('');
+    const picked = { id: st.app_id || '', name: st.app_name || '', cat: st.category || '' };
+    let mode = st.isNew ? 'new' : 'pick';
+
+    function applyState() {
+      if (mode === 'new') {
+        st.app_id = newId.value.trim();
+        st.app_name = '';
+        st.category = '';
+      } else {
+        st.app_id = picked.id;
+        st.app_name = picked.name;
+        st.category = picked.cat;
+      }
+      st.isNew = mode === 'new';
+    }
+    function renderSel() {
+      if (mode === 'new') {
+        sel.innerHTML = st.app_id
+          ? `<span class="chip on">${appAvatar(st.app_id, newName.value || st.app_id, true)}${esc(L('将新建', 'New'))} <b>${esc(st.app_id)}</b></span>`
+          : `<span class="muted">${esc(L('填写下方新应用信息', 'Fill the new-app form below'))}</span>`;
+      } else if (picked.id) {
+        sel.innerHTML = `<span class="chip on">${appAvatar(picked.id, picked.name, true)}${esc(picked.name || picked.id)} <b>${esc(picked.id)}</b></span>`;
+      } else {
+        sel.innerHTML = `<span class="muted">${esc(L('尚未选择应用', 'No app selected'))}</span>`;
+      }
+      if (refreshShare) refreshShare();
+    }
+    function renderList() {
+      const s = (st.q || '').toLowerCase();
+      const apps = ((R.meta && R.meta.apps) || []).filter((a) => !s || [a.id, a.name, a.name_en, a.category].join(' ').toLowerCase().indexOf(s) >= 0);
+      const shown = apps.slice(0, 80);
+      list.innerHTML = (shown.map((a) => `<button type="button" class="dpi-app-item ${mode === 'pick' && a.id === picked.id ? 'on' : ''}" data-pick="${esc(a.id)}" data-name="${esc(a.name || '')}" data-cat="${esc(a.category || '')}">
+          ${appAvatar(a.id, a.name)}<span class="dpi-app-meta"><b>${esc(a.name || a.id)}</b><small>${esc(a.id)} · ${esc(a.category || '')}</small></span></button>`).join('')
+        || `<div class="muted dpi-more">${esc(L('没有匹配的应用', 'No matching apps'))}</div>`)
+        + (apps.length > 80 ? `<div class="muted dpi-more">… ${apps.length - 80} ${esc(L('个，请用搜索缩小范围', 'more, refine search'))}</div>` : '');
+    }
+    function setMode(next) {
+      mode = next;
+      tabPick.classList.toggle('on', mode === 'pick');
+      tabNew.classList.toggle('on', mode === 'new');
+      panePick.hidden = mode !== 'pick';
+      paneNew.hidden = mode !== 'new';
+      applyState();
+      renderSel();
+      renderList();
+      if (mode === 'new') newName.focus();
+    }
+    /* 名称 → ID：小写、非字母数字转下划线；用户手动改过 ID 后不再自动覆盖 */
+    const slugify = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48);
+    list.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pick]');
+      if (!b) return;
+      picked.id = b.dataset.pick; picked.name = b.dataset.name; picked.cat = b.dataset.cat;
+      applyState(); renderList(); renderSel();
+    });
+    q.addEventListener('input', () => { st.q = q.value; renderList(); });
+    tabPick.addEventListener('click', () => { if (mode !== 'pick') setMode('pick'); });
+    tabNew.addEventListener('click', () => { if (mode !== 'new') setMode('new'); });
+    newName.addEventListener('input', () => {
+      if (!newId.dataset.touched) newId.value = slugify(newName.value);
+      if (mode === 'new') { applyState(); renderSel(); }
+    });
+    newId.addEventListener('input', () => { newId.dataset.touched = '1'; if (mode === 'new') { applyState(); renderSel(); } });
+    applyState();
+    renderList(); renderSel();
+  }
+  function pickerPayload(st, m) {
+    if (!st.app_id) throw new Error(L('请选择或新建一个应用', 'Pick or create an app'));
+    const body = { app_id: st.app_id, share: !!st.share };
+    if (st.isNew) {
+      body.app_name = (m.querySelector('#dpiNewAppName').value || '').trim();
+      body.category = m.querySelector('#dpiNewAppCat').value || '';
+      if (!/^[a-z0-9_]{1,48}$/.test(st.app_id)) throw new Error(L('新应用 ID 只能包含小写字母、数字和下划线', 'New app id: lowercase letters, digits, underscore only'));
+      if (!body.app_name) throw new Error(L('请填写新应用名称', 'New app name required'));
+      if (!body.category) throw new Error(L('请选择新应用分类', 'New app category required'));
+    }
+    return body;
+  }
+
+  async function openRuleModal(rule, preset) {
+    try { await ensureMeta(); } catch (e) { say(errText(e), 'warn'); return; }
+    const st = {
+      kind: rule ? rule.kind : 'domain', pattern: rule ? rule.pattern : '',
+      app_id: rule ? rule.app_id : ((preset && preset.app_id) || ''),
+      app_name: rule ? (rule.app_name || '') : ((preset && preset.app_name) || ''),
+      category: rule ? (rule.category || '') : ((preset && preset.category) || ''),
+      share: !!(rule && rule.share), isNew: false, q: '',
+    };
+    const kindOpts = Object.keys(KIND_LABEL).map((k) => `<option value="${k}" ${st.kind === k ? 'selected' : ''}>${esc(L(KIND_LABEL[k][0], KIND_LABEL[k][1]))}</option>`).join('');
+    const body = `<div class="dpi-form">
+      <label class="dpi-fld"><span>${esc(L('类型', 'Type'))}</span><select id="dpiRuleKind" ${rule ? 'disabled' : ''}>${kindOpts}</select></label>
+      <label class="dpi-fld"><span>${esc(L('匹配内容', 'Pattern'))}</span><input id="dpiRulePattern" maxlength="255" value="${esc(st.pattern)}" ${rule ? 'disabled' : ''}
+        placeholder="example.com / 10.0.0.0/8 / tcp/8080"></label>
+      ${rule ? `<p class="muted dpi-hint">${esc(L('匹配内容不可修改；如需更换匹配内容请删除后重建。', 'Pattern is immutable; delete & recreate to change it.'))}</p>` : ''}
+      ${pickerHtml()}
+      <label class="dpi-check" id="dpiShareRow"><input type="checkbox" id="dpiShare" ${st.share ? 'checked' : ''}>${esc(L('命中域名贡献给社区共享库（仅内置应用）', 'Share matched domains with the community (built-in apps only)'))}</label>
+    </div>`;
+    const foot = `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+      <button class="btn primary" id="dpiRuleSave">${esc(L('保存', 'Save'))}</button>`;
+    openModal(rule ? L('编辑识别规则', 'Edit rule') : L('新增识别规则', 'Add rule'), body, foot, (m) => {
+      bindModalClose(m);
+      const shareRow = m.querySelector('#dpiShareRow');
+      const shareBox = m.querySelector('#dpiShare');
+      const refreshShare = () => {
+        const hide = st.isNew;
+        shareRow.style.display = hide ? 'none' : '';
+        if (hide) shareBox.checked = false;
+        st.share = !hide && shareBox.checked;
+      };
+      shareBox.addEventListener('change', () => { st.share = shareBox.checked; });
+      bindPicker(m, st, refreshShare);
+      m.querySelector('#dpiRuleSave').onclick = async () => {
+        try {
+          const body2 = pickerPayload(st, m);
+          if (rule) {
+            await dpiSend('/admin/rules/' + rule.id, 'PUT', body2);
+          } else {
+            const pattern = (m.querySelector('#dpiRulePattern').value || '').trim();
+            const kind = m.querySelector('#dpiRuleKind').value;
+            if (!pattern) throw new Error(L('请填写匹配内容', 'Pattern required'));
+            body2.kind = kind; body2.pattern = pattern;
+            await dpiSend('/admin/rules', 'POST', body2);
+          }
+          closeModal(); say(L('规则已保存，立即生效', 'Rule saved & active'));
+          R.lib = null;
+          loadRules();
+          await loadLibrary();
+          loadApps();
+          loadDest();
+        } catch (e) { say(errText(e), 'warn'); }
+      };
+    });
+  }
+
+  async function openClassifyModal(patterns) {
+    try { await ensureMeta(); } catch (e) { say(errText(e), 'warn'); return; }
+    const st = { app_id: '', app_name: '', category: '', share: false, isNew: false, q: '' };
+    const body = `<div class="dpi-form">
+      <div class="dpi-kv-title">${esc(L('归类域名', 'Domains to classify'))} (${patterns.length})</div>
+      <div class="dpi-pat-list">${patterns.map((p) => `<span class="chip tiny mono">${esc(p)}</span>`).join('')}</div>
+      ${pickerHtml()}
+      <label class="dpi-check" id="dpiShareRow"><input type="checkbox" id="dpiShare">${esc(L('命中域名贡献给社区共享库（仅内置应用）', 'Share matched domains with the community (built-in apps only)'))}</label>
+    </div>`;
+    openModal(L('归类未识别域名', 'Classify unknown domains'), body,
+      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button><button class="btn primary" id="dpiClassifySave">${esc(L('归类', 'Classify'))}</button>`, (m) => {
+        bindModalClose(m);
+        const shareRow = m.querySelector('#dpiShareRow');
+        const shareBox = m.querySelector('#dpiShare');
+        const refreshShare = () => {
+          shareRow.style.display = st.isNew ? 'none' : '';
+          if (st.isNew) shareBox.checked = false;
+          st.share = !st.isNew && shareBox.checked;
+        };
+        shareBox.addEventListener('change', () => { st.share = shareBox.checked; });
+        bindPicker(m, st, refreshShare);
+        m.querySelector('#dpiClassifySave').onclick = async () => {
+          try {
+            const payload = pickerPayload(st, m);
+            payload.patterns = patterns;
+            await dpiSend('/admin/rules/classify', 'POST', payload);
+            closeModal(); say(L('已归类，历史流量将在后台重算', 'Classified; history recalculated in background'));
+            R.unknownSel.clear(); R.lib = null; loadRules();
+            await loadLibrary();
+            loadApps();
+            loadDest();
+          } catch (e) { say(errText(e), 'warn'); }
+        };
+      });
+  }
+
+  /* ---------- 识别库：新建 / 详情 / 启用 / 删除 ---------- */
+  function libSourceById(id) {
+    return ((R.lib && R.lib.sources) || []).find((x) => String(x.id) === String(id));
+  }
+
+  async function openLibNew() {
+    const body = `<div class="dpi-form">
+      <label class="dpi-fld"><span>${esc(L('链接', 'URL'))}</span>
+        <input id="dpiLibUrl" maxlength="255" spellcheck="false" placeholder="https://github.com/v2fly/domain-list-community"></label>
+      <label class="dpi-fld"><span>${esc(L('名称（可选）', 'Name (optional)'))}</span>
+        <input id="dpiLibName" maxlength="40" placeholder="${esc(L('留空自动按来源命名', 'Auto from source'))}"></label>
+      <p class="muted dpi-hint">${esc(L('支持 GitHub 仓库（自动打包下载全部列表文件）、raw 文件、dnsmasq-china-list、v2fly domain-list、ROS-DPI 规则库（apps.yaml / apps_v2fly.yaml）与纯域名列表；下载后自动解析并立即参与识别。', 'Supports GitHub repos (whole list bundled), raw files, dnsmasq-china-list, v2fly domain lists, ROS-DPI rule libraries (apps.yaml / apps_v2fly.yaml) and plain domain lists — parsed & applied right after download.'))}</p>
+      <div class="chips dpi-lib-examples">
+        <button class="chip tiny" type="button" data-example="https://github.com/v2fly/domain-list-community">v2fly/domain-list-community</button>
+        <button class="chip tiny" type="button" data-example="https://github.com/felixonmars/dnsmasq-china-list">felixonmars/dnsmasq-china-list</button>
+      </div>
+      <div id="dpiLibAddMsg" class="muted dpi-hint"></div>
+    </div>`;
+    openModal(L('新建识别库', 'New library'), body,
+      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+       <button class="btn primary" id="dpiLibCreate">${esc(L('下载并应用', 'Download & apply'))}</button>`, (m) => {
+        bindModalClose(m);
+        const urlIn = m.querySelector('#dpiLibUrl');
+        const msg = m.querySelector('#dpiLibAddMsg');
+        const btn = m.querySelector('#dpiLibCreate');
+        m.querySelectorAll('[data-example]').forEach((b) => {
+          b.onclick = () => { urlIn.value = b.dataset.example; urlIn.focus(); };
+        });
+        btn.onclick = async () => {
+          const url = urlIn.value.trim();
+          const name = m.querySelector('#dpiLibName').value.trim();
+          if (!/^https?:\/\//i.test(url)) { say(L('请粘贴 http(s) 链接', 'Paste an http(s) URL'), 'warn'); return; }
+          btn.disabled = true;
+          btn.textContent = L('下载中…', 'Downloading…');
+          msg.textContent = L('正在下载并解析，仓库较大时需要一点时间…', 'Downloading & parsing; large repos may take a while…');
+          try {
+            const res = await dpiSend('/admin/library', 'POST', { url, name });
+            if (res && res.ok) {
+              closeModal();
+              say(res.message || L('识别库已创建并生效', 'Library created & active'));
+              R.lib = null;
+              await loadLibrary();
+              loadApps();
+              loadDest();
+              loadRules();
+            } else {
+              btn.disabled = false;
+              btn.textContent = L('重试', 'Retry');
+              msg.textContent = (res && res.message) || L('下载失败', 'Download failed');
+              say((res && res.message) || L('下载失败', 'Download failed'), 'warn');
+              loadLibrary();
+            }
+          } catch (e) {
+            btn.disabled = false;
+            btn.textContent = L('重试', 'Retry');
+            msg.textContent = errText(e);
+            say(errText(e), 'warn');
+          }
+        };
+        urlIn.focus();
+      });
+  }
+
+  function openLibMenu(id, anchor) {
+    const s = libSourceById(id);
+    if (!s || !window.UI || !UI.openMenu) return;
+    UI.openMenu(anchor, [
+      { label: L('详情', 'Details'), icon: 'i-log', action: () => openLibDetail(s.id) },
+      { label: L('优先级', 'Priority'), icon: 'i-sliders', action: () => openPrioModal() },
+      { label: L('重新下载', 'Re-download'), icon: 'i-refresh', action: () => refreshLib(s.id) },
+      { label: s.enabled ? L('停用', 'Disable') : L('启用', 'Enable'), icon: 'i-check', action: () => toggleLib(s.id, !s.enabled) },
+      { sep: true },
+      { label: L('删除识别库', 'Delete library'), icon: 'i-trash', danger: true, action: () => deleteLib(s.id) },
+    ], { head: `<div class="ui-menu-head"><b>${esc(s.name)}</b><small>${esc(fmtN(s.entries) + L(' 条规则 · ', ' rules · ') + fmtN(s.apps) + L(' 个应用', ' apps'))}</small></div>` });
+  }
+
+  function openLibDetail(id) {
+    const s = libSourceById(id);
+    if (!s) return;
+    const kv = [
+      [L('链接', 'URL'), `<span class="mono dpi-break">${esc(s.url)}</span>`],
+      [L('格式', 'Format'), esc(s.fmt || '—')],
+      [L('条目', 'Entries'), esc(fmtN(s.entries))],
+      [L('应用', 'Apps'), esc(fmtN(s.apps))],
+      [L('文件大小', 'Size'), esc(s.bytes ? fmtB(s.bytes) : '—')],
+      [L('最近更新', 'Updated'), esc(s.updated ? relTime(s.updated * 1000) : '—')],
+      [L('状态', 'Status'), s.enabled
+        ? `<span class="badge allow">${esc(L('已启用', 'Enabled'))}</span>`
+        : `<span class="badge neutral">${esc(L('已停用', 'Disabled'))}</span>`],
+    ];
+    if (s.error) kv.push([L('错误', 'Error'), `<span class="badge warn">${esc(s.error)}</span>`]);
+    const body = `<div class="dpi-form">${kv.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${v}</b></div>`).join('')}
+      <p class="muted dpi-hint">${esc(L('下载的源文件保存在 data/libraries 目录下；重新下载会覆盖该库的识别条目。', 'Downloaded sources live under data/libraries; re-download replaces this library\'s entries.'))}</p>
+    </div>`;
+    const foot = [
+      canWrite() ? `<button class="btn" data-ope="refresh">${ic('refresh')}${esc(L('重新下载', 'Re-download'))}</button>` : '',
+      canWrite() ? `<button class="btn danger" data-ope="del">${ic('trash')}${esc(L('删除', 'Delete'))}</button>` : '',
+      `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`,
+    ].join('');
+    openModal(L('识别库详情', 'Library details') + ' · ' + s.name, body, foot, (m) => {
+      bindModalClose(m);
+      const rf = m.querySelector('[data-ope="refresh"]');
+      if (rf) rf.onclick = () => { closeModal(); refreshLib(s.id); };
+      const dl = m.querySelector('[data-ope="del"]');
+      if (dl) dl.onclick = () => { closeModal(); deleteLib(s.id); };
+    });
+  }
+
+  async function refreshLib(id) {
+    R.libBusy[id] = L('下载中', 'Downloading');
+    if (mayRepaint()) repaint();
+    try {
+      const res = await dpiSend('/admin/library/' + id + '/refresh', 'POST');
+      R.lib = null;
+      if (res && res.ok) say(res.message || L('识别库已重新下载并生效', 'Library re-downloaded & active'));
+      else say((res && res.message) || L('下载失败', 'Download failed'), 'warn');
+    } catch (e) {
+      R.lib = null;
+      say(errText(e), 'warn');
+    }
+    delete R.libBusy[id];
+    await loadLibrary();
+    loadApps();
+    loadDest();
+    loadRules();
+  }
+
+  async function toggleLib(id, on) {
+    const s = libSourceById(id);
+    if (s) s.enabled = on;
+    if (mayRepaint()) repaint();
+    try {
+      await dpiSend('/admin/library/' + id, 'PUT', { enabled: on });
+      say(on ? L('识别库已启用', 'Library enabled') : L('识别库已停用', 'Library disabled'));
+      R.lib = null;
+      await loadLibrary();
+      loadApps();
+      loadDest();
+      loadRules();
+    } catch (e) {
+      say(errText(e), 'warn');
+      R.lib = null;
+      loadLibrary();
+    }
+  }
+
+  function deleteLib(id) {
+    const s = libSourceById(id);
+    confirmModal(L('删除识别库', 'Delete library'),
+      esc(L('删除后该库的识别条目立即失效，历史流量会在后台重新识别：', 'This library\'s entries stop matching immediately; history is reclassified in the background: ')) +
+      '<b class="mono">' + esc(s ? s.name : id) + '</b>', true, async () => {
+        try {
+          await dpiSend('/admin/library/' + id, 'DELETE');
+          say(L('识别库已删除', 'Library deleted'));
+          R.lib = null;
+          await loadLibrary();
+          loadApps();
+          loadDest();
+          loadRules();
+        } catch (e) { say(errText(e), 'warn'); }
+      });
+  }
+
+  /* ---------- 重绘 ---------- */
+  function bindModalClose(m) {
+    if (m) m.querySelectorAll('[data-close]').forEach((b) => { b.onclick = closeModal; });
+  }
+  function paint() {
+    const c = $('content');
+    if (!c) return;
+    if (!onPage()) return;
+    // 地图节点跨重绘复用，避免动画每次刷新从头播放
+    const oldMap = c.querySelector('#dpiMapLive');
+    c.className = 'content dash pg-dpi pg-' + state.section;
+    c.innerHTML = pageHtml();
+    const newMap = c.querySelector('#dpiMapLive');
+    if (oldMap && newMap && oldMap.dataset.struct === newMap.dataset.struct) {
+      newMap.replaceWith(oldMap);
+    }
+    bindInputs();
+    const wrap = c.querySelector('#dpiMapLive');
+    if (wrap && R.dest) {
+      applyMapLive(wrap, R.dest);
+      bindMapTip(wrap);
+      // 必须在插入/重挂载后的下一帧再重建动画，同 tick 重建会被 Chromium 忽略
+      const w = wrap;
+      requestAnimationFrame(() => { if (w.isConnected) hydrateMapAnims(w); });
+    }
+  }
+  function repaint() { if (onPage()) paint(); }
+
+  function bindInputs() {
+    const as = $('dpiAppSearch');
+    if (as) {
+      as.value = R.aq;
+      as.oninput = () => { R.aq = as.value; R.apage = 1; const host = $('dpiAppsTable'); if (host) host.innerHTML = appsTableHtml(); };
+    }
+    const rs = $('dpiRuleSearch');
+    if (rs) {
+      rs.value = R.rq;
+      rs.oninput = () => {
+        R.rq = rs.value;
+        R.rpage = 1;
+        clearTimeout(R.rqTimer);
+        R.rqTimer = setTimeout(() => {
+          R.focus = 'dpiRuleSearch';
+          const host = $('dpiRulesTable');
+          if (host) host.innerHTML = customRulesTableHtml();
+        }, 300);
+      };
+      if (R.focus === 'dpiRuleSearch') {
+        R.focus = '';
+        rs.focus();
+        try { rs.setSelectionRange(rs.value.length, rs.value.length); } catch (e) { /* ignore */ }
+      }
+    }
+    const ra = $('dpiRuleAppSearch');
+    if (ra) {
+      ra.value = R.rq2;
+      ra.oninput = () => {
+        R.rq2 = ra.value;
+        R.rpage = 1;
+        clearTimeout(R.rqTimer);
+        R.rqTimer = setTimeout(() => {
+          R.focus = 'dpiRuleAppSearch';
+          const host = $('dpiRulesTable');
+          if (host) host.innerHTML = customRulesTableHtml();
+        }, 300);
+      };
+      if (R.focus === 'dpiRuleAppSearch') {
+        R.focus = '';
+        ra.focus();
+        try { ra.setSelectionRange(ra.value.length, ra.value.length); } catch (e) { /* ignore */ }
+      }
+    }
+    const ds = $('dpiDestSearch');
+    if (ds) {
+      ds.value = R.dq;
+      ds.oninput = () => {
+        R.dq = ds.value;
+        clearTimeout(R.dqTimer);
+        R.dqTimer = setTimeout(() => { R.focus = 'dpiDestSearch'; R.dpage = 1; loadDest(); }, 450);
+      };
+      if (R.focus === 'dpiDestSearch') {
+        R.focus = '';
+        ds.focus();
+        try { ds.setSelectionRange(ds.value.length, ds.value.length); } catch (e) { /* ignore */ }
+      }
+    }
+    const dm = $('dpiMerge');
+    if (dm) dm.onchange = () => { R.dmerge = dm.checked; R.dpage = 1; loadDest(); };
+  }
+
+  /* ---------- 事件 ---------- */
+  function onClick(e) {
+    const el = e.target.closest('[data-act]');
+    if (!el || SECTIONS.indexOf(state.section) < 0) return;
+    const a = el.dataset.act;
+    if (a === 'dpi-refresh') {
+      R.settings = null;
+      clearDpi();  /* 手动重试：立即失效共享缓存，强制拉新数据 */
+      loadCurrent();
+      return;
+    }
+    if (a === 'dpi-range') {
+      if (R.range === el.dataset.range) return;
+      R.range = el.dataset.range;
+      R.apage = 1; R.ppage = 1; R.dpage = 1; R.rypage = 1; R.upage = 1;
+      R.loadedAt[state.section] = 0;
+      repaint();
+      loadCurrent();
+      return;
+    }
+    if (a === 'dpi-copy') {
+      const ids = String(el.dataset.target || '').split(',');
+      const t = ids.map((id) => { const n = $(id); return n ? n.textContent : ''; }).filter(Boolean).join('\n\n');
+      if (t) copyText(t);
+      return;
+    }
+    if (a === 'dpi-acat') { R.acat = el.dataset.cat || 'all'; R.apage = 1; repaint(); return; }
+    if (a === 'dpi-app') { openAppDetail(el.dataset.id); return; }
+    if (a === 'dpi-app-icon-clear') { clearAppIcon(el.dataset.app); return; }
+    if (a === 'dpi-app-icon') { pickAppIcon(el.dataset.app); return; }
+    if (a === 'dpi-pdept') { R.pdept = el.dataset.id || 'all'; R.ppage = 1; repaint(); return; }
+    if (a === 'dpi-person') { openPersonDetail(el.dataset.id); return; }
+    if (a === 'dpi-person-add') { openPersonEdit(null); return; }
+    if (a === 'dpi-depts') { openDeptManage(); return; }
+    if (a === 'dpi-bind') { openBind(el.dataset.host, el.dataset.name); return; }
+    if (a === 'dpi-dkind') { R.dkind = el.dataset.kind; R.dpage = 1; loadDest(); return; }
+    if (a === 'dpi-dest-row') { openDestHosts(el.dataset.dest, el.dataset.merge === '1'); return; }
+    if (a === 'dpi-map-cc') {
+      const cc = String(el.dataset.cc || '').toUpperCase();
+      R.dcc = R.dcc === cc ? '' : cc;
+      R.dpage = 1;
+      repaint();
+      return;
+    }
+    if (a === 'dpi-dcc-clear') { R.dcc = ''; R.dpage = 1; repaint(); return; }
+    if (a === 'dpi-proxy-save') { saveProxySettings(); return; }
+    if (a === 'dpi-proxy-test') { testProxy(); return; }
+    if (a === 'dpi-proxy-guide') { openProxyGuide(); return; }
+    if (a === 'dpi-rkind') {
+      R.rkind = el.dataset.kind || 'all';
+      R.rpage = 1;
+      repaint();
+      return;
+    }
+    if (a === 'dpi-rpage') { R.rpage = Math.max(1, Number(el.dataset.page) || 1); repaint(); return; }
+    if (a === 'dpi-lib-check') { checkLibUpdates(); return; }
+    if (a === 'dpi-lib-auto') { toggleLibAuto(); return; }
+    if (a === 'dpi-prio-edit') { openPrioModal(); return; }
+    if (a === 'dpi-apps-page') { R.apage = Math.max(1, Number(el.dataset.page) || 1); repaint(); return; }
+    if (a === 'dpi-people-page') { R.ppage = Math.max(1, Number(el.dataset.page) || 1); repaint(); return; }
+    if (a === 'dpi-dest-page') { R.dpage = Math.max(1, Number(el.dataset.page) || 1); repaint(); return; }
+    if (a === 'dpi-proxy-page') { R.rypage = Math.max(1, Number(el.dataset.page) || 1); repaint(); return; }
+    if (a === 'dpi-unk-page') { R.upage = Math.max(1, Number(el.dataset.page) || 1); repaint(); return; }
+    if (a === 'dpi-rule-add') { openRuleModal(null); return; }
+    if (a === 'dpi-rule-more') { openRuleMenu(el.dataset.id, el); return; }
+    if (a === 'dpi-reclass') {
+      confirmModal(L('重算历史分类', 'Reclassify history'), esc(L('按当前识别库与规则重算历史流量归属，可能需要一些时间。', 'Recalculate historical traffic with current rules. May take a while.')), false, async () => {
+        try { await dpiSend('/admin/rules/reclassify', 'POST'); say(L('已开始重算历史分类', 'Reclassification started')); }
+        catch (e) { say(errText(e), 'warn'); }
+      });
+      return;
+    }
+    if (a === 'dpi-lib-add') { openLibNew(); return; }
+    if (a === 'dpi-lib-toggle') {
+      const s = libSourceById(el.dataset.id);
+      if (s) toggleLib(s.id, !s.enabled);
+      return;
+    }
+    if (a === 'dpi-lib-more') { openLibMenu(el.dataset.id, el); return; }
+    if (a === 'dpi-unk-classify') { openClassifyModal([el.dataset.domain]); return; }
+    if (a === 'dpi-unk-batch') {
+      const pats = Array.from(R.unknownSel);
+      if (pats.length) openClassifyModal(pats);
+      return;
+    }
+    if (a === 'dpi-unk-ignore') {
+      const d = el.dataset.domain;
+      confirmModal(L('忽略域名', 'Ignore domain'), esc(L('忽略后该域名不再出现在“未识别”列表：', 'Hide from unknown list: ') + d), false, async () => {
+        try { await dpiSend('/admin/rules/ignore', 'POST', { patterns: [d] }); say(L('已忽略', 'Ignored')); R.unknownSel.delete(d); loadRules(); }
+        catch (e) { say(errText(e), 'warn'); }
+      });
+      return;
+    }
+    if (a === 'dpi-test') {
+      const inp = $('dpiTestDomain');
+      const d = inp ? inp.value.trim() : '';
+      if (!d) return;
+      dpiGet('/admin/rules/test?domain=' + encodeURIComponent(d))
+        .then((res) => { R.testRes = res; repaint(); })
+        .catch((e) => say(errText(e), 'warn'));
+      return;
+    }
+  }
+
+  /* 勾选事件（委托）：未识别域名 */
+  function onChange(e) {
+    if (!onPage()) return;
+    const cb = e.target.closest && e.target.closest('[data-unk]');
+    if (!cb) return;
+    if (cb.checked) R.unknownSel.add(cb.dataset.unk); else R.unknownSel.delete(cb.dataset.unk);
+    repaint();
+  }
+
+  async function loadRulesPage() {
+    R.suspendRepaint = true;
+    try {
+      await Promise.all([loadRules(), R.lib ? null : loadLibrary()]);
+      R.loadedAt.dpiRules = Date.now();
+    } finally {
+      R.suspendRepaint = false;
+    }
+    if (mayRepaint()) repaint();
+  }
+
+  function loadCurrent() {
+    if (state.section === 'dpiPeople') return loadPeople();
+    if (state.section === 'dpiDestinations') return loadDest();
+    if (state.section === 'dpiProxy') return loadProxy();
+    if (state.section === 'dpiRules') return loadRulesPage();
+    return loadApps();
+  }
+
+  /* 打开任意 DPI 页面时静默让 ros-center 把 RouterOS 采集配置建好（每会话最多一次） */
+  function ensureRouterSetup() {
+    if (!canWrite()) return;
+    const now = Date.now();
+    if (R.routerSetupAt && now - R.routerSetupAt < 6 * 3600 * 1000) return;
+    R.routerSetupAt = now;
+    dpiSend('/admin/router/setup', 'POST', { host: dpiHost() }).then((res) => {
+      if (res && res.ok && res.actions && res.actions.length) {
+        say(L('RouterOS 采集配置已自动完成', 'RouterOS collection auto-configured'));
+      }
+    }).catch(() => { /* 路由器暂时不可达时保持静默，后台会定期重试 */ });
+  }
+
+  function enter() {
+    R.section = state.section;
+    paint();
+    loadCurrent();
+    ensureRouterSetup();
+    // 应用图标映射单独拉取，加载完成后原地重绘让头像切到图片
+    ensureAppIcons().then(() => { if (onPage() && SECTIONS.indexOf(state.section) >= 0) repaint(); });
+  }
+
+  function install() {
+    if (window.__dpiInsightInstalled) return;
+    window.__dpiInsightInstalled = true;
+    const content = $('content');
+    if (content) {
+      content.addEventListener('click', onClick);
+      content.addEventListener('change', onChange);
+    }
+    if (typeof window.renderPage === 'function') {
+      const orig = window.renderPage;
+      window.renderPage = function () {
+        const r = orig.apply(this, arguments);
+        if (SECTIONS.indexOf(state.section) >= 0) enter();
+        return r;
+      };
+    }
+    if (SECTIONS.indexOf(state.section) >= 0) enter();
+    /* 后端每 10s 落库一次；5s 轮询 + 共享源 2.5s TTL，刷新及时且不重复打后端 */
+    setInterval(() => {
+      if (!onPage() || document.hidden) return;
+      const mm = $('modalMask');
+      if (mm && !mm.hidden) return;
+      if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.pg-dpi')) return;
+      loadCurrent();
+    }, 5000);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
+})();

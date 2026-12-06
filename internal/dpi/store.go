@@ -1,0 +1,1058 @@
+package dpi
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// Store 是 DPI 的 SQLite 存储层（dpi.db，放在 DATA_DIR 里）。
+// 引擎每 10 秒通过一次事务写入分钟窗口；接口读取走同一连接（MaxOpenConns(1)）。
+
+type Store struct {
+	db      *sql.DB
+	DataDir string
+}
+
+const dpiSchema = `
+CREATE TABLE IF NOT EXISTS traffic_minute (ts INTEGER NOT NULL, host TEXT NOT NULL, app TEXT NOT NULL,
+  up INTEGER NOT NULL DEFAULT 0, down INTEGER NOT NULL DEFAULT 0, flows INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (ts, host, app)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_tmin_host_ts ON traffic_minute(host, ts);
+CREATE TABLE IF NOT EXISTS traffic_hour (ts INTEGER NOT NULL, host TEXT NOT NULL, app TEXT NOT NULL,
+  up INTEGER NOT NULL DEFAULT 0, down INTEGER NOT NULL DEFAULT 0, flows INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (ts, host, app)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_thour_host_ts ON traffic_hour(host, ts);
+CREATE INDEX IF NOT EXISTS ix_thour_app_ts ON traffic_hour(app, ts);
+CREATE TABLE IF NOT EXISTS traffic_day (ts INTEGER NOT NULL, host TEXT NOT NULL, app TEXT NOT NULL,
+  up INTEGER NOT NULL DEFAULT 0, down INTEGER NOT NULL DEFAULT 0, flows INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (ts, host, app)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_tday_host_ts ON traffic_day(host, ts);
+CREATE INDEX IF NOT EXISTS ix_tday_app_ts ON traffic_day(app, ts);
+CREATE TABLE IF NOT EXISTS host_domain_day (ts INTEGER NOT NULL, host TEXT NOT NULL, domain TEXT NOT NULL,
+  app TEXT NOT NULL, base TEXT, bytes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (ts, host, domain)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_hdd_host_ts ON host_domain_day(host, ts);
+CREATE INDEX IF NOT EXISTS ix_hdd_app_ts ON host_domain_day(app, ts);
+CREATE INDEX IF NOT EXISTS ix_hdd_base_ts ON host_domain_day(base, ts);
+CREATE TABLE IF NOT EXISTS unmatched_day (ts INTEGER NOT NULL, host TEXT NOT NULL, proto INTEGER NOT NULL,
+  port INTEGER NOT NULL, kind TEXT NOT NULL, app TEXT NOT NULL, up INTEGER NOT NULL DEFAULT 0,
+  down INTEGER NOT NULL DEFAULT 0, flows INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (ts, host, proto, port, kind, app)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_unm_ts ON unmatched_day(ts);
+CREATE TABLE IF NOT EXISTS hosts (key TEXT PRIMARY KEY, mac TEXT, ip TEXT, ipv6 TEXT, hostname TEXT, alias TEXT,
+  first_seen INTEGER, last_seen INTEGER, online_since INTEGER, dtype TEXT, dtype_auto TEXT, vendor TEXT);
+CREATE TABLE IF NOT EXISTS host_names (kind TEXT NOT NULL, value TEXT NOT NULL, name TEXT NOT NULL,
+  updated INTEGER, PRIMARY KEY (kind, value)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS router_hosts (host TEXT PRIMARY KEY, hostname TEXT, addrs TEXT, updated INTEGER) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS dns_cache (ip TEXT PRIMARY KEY, name TEXT NOT NULL, cname TEXT,
+  expires INTEGER NOT NULL) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_dns_expires ON dns_cache(expires);
+CREATE TABLE IF NOT EXISTS domain_geo (domain TEXT PRIMARY KEY, ip TEXT, cc TEXT, updated INTEGER) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_geo_updated ON domain_geo(updated);
+CREATE TABLE IF NOT EXISTS custom_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+  pattern TEXT NOT NULL, app_id TEXT NOT NULL, app_name TEXT, category TEXT, created INTEGER, share INTEGER);
+CREATE INDEX IF NOT EXISTS ix_rules_kind ON custom_rules(kind, pattern);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS access_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts_start INTEGER NOT NULL,
+  ts_end INTEGER NOT NULL, host TEXT NOT NULL, host_ip TEXT, dest TEXT NOT NULL, remote TEXT, app TEXT NOT NULL,
+  port INTEGER, proto INTEGER, conns INTEGER NOT NULL DEFAULT 0, up INTEGER NOT NULL DEFAULT 0,
+  down INTEGER NOT NULL DEFAULT 0, source TEXT);
+CREATE INDEX IF NOT EXISTS ix_alog_host_ts ON access_log(host, ts_start);
+CREATE INDEX IF NOT EXISTS ix_alog_ts ON access_log(ts_start);
+CREATE INDEX IF NOT EXISTS ix_alog_app_ts ON access_log(app, ts_start);
+CREATE INDEX IF NOT EXISTS ix_alog_dest ON access_log(dest);
+CREATE TABLE IF NOT EXISTS departments (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+  dept_id INTEGER, note TEXT, created INTEGER);
+CREATE INDEX IF NOT EXISTS ix_people_dept ON people(dept_id);
+CREATE TABLE IF NOT EXISTS person_devices (host TEXT PRIMARY KEY, person_id INTEGER NOT NULL) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_pdev_person ON person_devices(person_id);
+CREATE TABLE IF NOT EXISTS lib_sources (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+  url TEXT NOT NULL UNIQUE, fmt TEXT, enabled INTEGER NOT NULL DEFAULT 1,
+  entries INTEGER NOT NULL DEFAULT 0, apps INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0,
+  updated INTEGER, error TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS lib_entries (lib_id INTEGER NOT NULL, app_id TEXT NOT NULL, app_name TEXT,
+  category TEXT, kind TEXT NOT NULL DEFAULT 'domain', pattern TEXT NOT NULL,
+  PRIMARY KEY (lib_id, kind, pattern)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_libent_app ON lib_entries(app_id);
+`
+
+func OpenStore(dataDir string) (*Store, error) {
+	if err := os.MkdirAll(dataDir, 0o750); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dataDir, "dpi.db")
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(8000)&_pragma=synchronous(NORMAL)", path)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(dpiSchema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db, DataDir: dataDir}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) DB() *sql.DB { return s.db }
+
+// ---------------------------------------------------------------- 设置
+
+func (s *Store) GetSetting(key string) (string, bool) {
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM settings WHERE key=?`, key).Scan(&v)
+	return v, err == nil
+}
+
+func (s *Store) PutSetting(key, value string) error {
+	_, err := s.db.Exec(`INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	return err
+}
+
+// ---------------------------------------------------------------- 自定义规则
+
+func (s *Store) ListRules() ([]CustomRule, error) {
+	rows, err := s.db.Query(`SELECT id, kind, pattern, app_id, app_name, category, created, share FROM custom_rules ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CustomRule
+	for rows.Next() {
+		var r CustomRule
+		var name, cat sql.NullString
+		var created, share sql.NullInt64
+		if err := rows.Scan(&r.ID, &r.Kind, &r.Pattern, &r.AppID, &name, &cat, &created, &share); err != nil {
+			return nil, err
+		}
+		r.AppName, r.Category, r.Created = name.String, cat.String, created.Int64
+		if share.Valid {
+			v := int(share.Int64)
+			r.Share = &v
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) AddRule(r CustomRule) (int64, error) {
+	var share interface{}
+	if r.Share != nil {
+		share = *r.Share
+	}
+	res, err := s.db.Exec(`INSERT INTO custom_rules(kind,pattern,app_id,app_name,category,created,share) VALUES(?,?,?,?,?,?,?)`,
+		r.Kind, r.Pattern, r.AppID, emptyToNull(r.AppName), emptyToNull(r.Category), r.Created, share)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) UpdateRule(id int64, appID, appName, category string, share *int) error {
+	var sh interface{}
+	if share != nil {
+		sh = *share
+	}
+	_, err := s.db.Exec(`UPDATE custom_rules SET app_id=?, app_name=?, category=?, share=? WHERE id=?`,
+		appID, emptyToNull(appName), emptyToNull(category), sh, id)
+	return err
+}
+
+func (s *Store) DeleteRule(id int64) (CustomRule, error) {
+	var r CustomRule
+	var name, cat sql.NullString
+	var created, share sql.NullInt64
+	err := s.db.QueryRow(`SELECT id,kind,pattern,app_id,app_name,category,created,share FROM custom_rules WHERE id=?`, id).
+		Scan(&r.ID, &r.Kind, &r.Pattern, &r.AppID, &name, &cat, &created, &share)
+	if err != nil {
+		return r, err
+	}
+	r.AppName, r.Category = name.String, cat.String
+	if _, err := s.db.Exec(`DELETE FROM custom_rules WHERE id=?`, id); err != nil {
+		return r, err
+	}
+	return r, nil
+}
+
+// UpsertDomainRule 按 (kind='domain', pattern) 更新或插入
+func (s *Store) UpsertDomainRule(pattern string, r CustomRule) error {
+	var id int64
+	err := s.db.QueryRow(`SELECT id FROM custom_rules WHERE kind='domain' AND pattern=?`, pattern).Scan(&id)
+	var share interface{}
+	if r.Share != nil {
+		share = *r.Share
+	}
+	if err == sql.ErrNoRows {
+		_, err = s.db.Exec(`INSERT INTO custom_rules(kind,pattern,app_id,app_name,category,created,share) VALUES('domain',?,?,?,?,?,?)`,
+			pattern, r.AppID, emptyToNull(r.AppName), emptyToNull(r.Category), r.Created, share)
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`UPDATE custom_rules SET app_id=?, app_name=?, category=?, share=? WHERE id=?`,
+		r.AppID, emptyToNull(r.AppName), emptyToNull(r.Category), share, id)
+	return err
+}
+
+func emptyToNull(s string) interface{} {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// UpdateRulesAppMeta 自定义应用改名/改分类时同步其全部规则
+func (s *Store) UpdateRulesAppMeta(appID, appName, category string) error {
+	_, err := s.db.Exec(`UPDATE custom_rules SET app_name=?, category=? WHERE app_id=?`,
+		emptyToNull(appName), emptyToNull(category), appID)
+	return err
+}
+
+// DeleteRulesByApp 删除自定义应用的全部规则，并返回被删规则（用于重算识别）
+func (s *Store) DeleteRulesByApp(appID string) ([]CustomRule, error) {
+	rows, err := s.db.Query(`SELECT id, kind, pattern, app_id, app_name, category, created, share FROM custom_rules WHERE app_id=? ORDER BY id`, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CustomRule
+	for rows.Next() {
+		var r CustomRule
+		var name, cat sql.NullString
+		var created, share sql.NullInt64
+		if err := rows.Scan(&r.ID, &r.Kind, &r.Pattern, &r.AppID, &name, &cat, &created, &share); err != nil {
+			return nil, err
+		}
+		r.AppName, r.Category, r.Created = name.String, cat.String, created.Int64
+		if share.Valid {
+			v := int(share.Int64)
+			r.Share = &v
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if _, err := s.db.Exec(`DELETE FROM custom_rules WHERE app_id=?`, appID); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ---------------------------------------------------------------- 命名 / 人员
+
+type HostName struct {
+	Kind, Value, Name string
+	Updated           int64
+}
+
+func (s *Store) LoadNames() ([]HostName, error) {
+	rows, err := s.db.Query(`SELECT kind, value, name, COALESCE(updated,0) FROM host_names`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []HostName
+	for rows.Next() {
+		var n HostName
+		if err := rows.Scan(&n.Kind, &n.Value, &n.Name, &n.Updated); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) PutName(kind, value, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		_, err := s.db.Exec(`DELETE FROM host_names WHERE kind=? AND value=?`, kind, value)
+		return err
+	}
+	_, err := s.db.Exec(`INSERT INTO host_names(kind,value,name,updated) VALUES(?,?,?,?)
+		ON CONFLICT(kind,value) DO UPDATE SET name=excluded.name, updated=excluded.updated`,
+		kind, value, name, time.Now().Unix())
+	return err
+}
+
+type Person struct {
+	ID     int64
+	Name   string
+	DeptID int64
+	Note   string
+	Created int64
+}
+
+type Dept struct {
+	ID   int64
+	Name string
+}
+
+// ---------------------------------------------------------------- 路由器同步的终端信息（DHCP / ARP / IPv6 邻居）
+
+type RouterHost struct {
+	Host     string   `json:"host"`
+	Hostname string   `json:"hostname"`
+	Addrs    []string `json:"addrs"`
+}
+
+func (s *Store) ReplaceRouterHosts(list []RouterHost) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM router_hosts`); err != nil {
+		return err
+	}
+	now := time.Now().Unix()
+	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO router_hosts(host,hostname,addrs,updated) VALUES(?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, h := range list {
+		if h.Host == "" {
+			continue
+		}
+		if _, err := stmt.Exec(h.Host, h.Hostname, strings.Join(h.Addrs, " "), now); err != nil {
+			return err
+		}
+	}
+	// DHCP 租约里的主机名同步进 hosts 表（自定义别名优先级更高，读取时仍按别名 > 主机名 > IP）
+	for _, h := range list {
+		if h.Hostname == "" || strings.HasPrefix(h.Host, "IP:") {
+			continue
+		}
+		if _, err := tx.Exec(`UPDATE hosts SET hostname=? WHERE mac=? AND (hostname IS NULL OR hostname<>?)`, h.Hostname, h.Host, h.Hostname); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) LoadRouterHosts() []RouterHost {
+	rows, err := s.db.Query(`SELECT host, COALESCE(hostname,''), COALESCE(addrs,'') FROM router_hosts`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []RouterHost
+	for rows.Next() {
+		var h RouterHost
+		var addrs string
+		if rows.Scan(&h.Host, &h.Hostname, &addrs) != nil {
+			continue
+		}
+		if addrs != "" {
+			h.Addrs = strings.Split(addrs, " ")
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+type PeopleSnapshot struct {
+	Depts  map[int64]string
+	People map[int64]Person
+	Dev    map[string]int64
+}
+
+func (s *Store) LoadPeople() (PeopleSnapshot, error) {
+	out := PeopleSnapshot{Depts: map[int64]string{}, People: map[int64]Person{}, Dev: map[string]int64{}}
+	rows, err := s.db.Query(`SELECT id, name FROM departments ORDER BY id`)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			rows.Close()
+			return out, err
+		}
+		out.Depts[id] = name
+	}
+	rows.Close()
+	rows, err = s.db.Query(`SELECT id, name, COALESCE(dept_id,0), COALESCE(note,''), COALESCE(created,0) FROM people ORDER BY id`)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var p Person
+		if err := rows.Scan(&p.ID, &p.Name, &p.DeptID, &p.Note, &p.Created); err != nil {
+			rows.Close()
+			return out, err
+		}
+		out.People[p.ID] = p
+	}
+	rows.Close()
+	rows, err = s.db.Query(`SELECT host, person_id FROM person_devices`)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var h string
+		var pid int64
+		if err := rows.Scan(&h, &pid); err != nil {
+			rows.Close()
+			return out, err
+		}
+		out.Dev[h] = pid
+	}
+	rows.Close()
+	return out, rows.Err()
+}
+
+// ---------------------------------------------------------------- IPv6 / 地址工具
+
+func isIP(s string) bool {
+	_, err := netip.ParseAddr(s)
+	return err == nil
+}
+
+func isGlobalIP(s string) bool {
+	a, err := netip.ParseAddr(s)
+	if err != nil || !a.IsGlobalUnicast() || a.IsPrivate() || a.IsLinkLocalUnicast() {
+		return false
+	}
+	// 100.64.0.0/10（CGNAT）与文档地址段不算公网
+	if a.Is4() {
+		b := a.As4()
+		if b[0] == 100 && b[1]&0xC0 == 64 {
+			return false
+		}
+	}
+	return true
+}
+
+func baseDomain(name string) string {
+	if isIP(name) {
+		return name
+	}
+	p := strings.Split(name, ".")
+	n := 2
+	if len(p) >= 3 && strings.Contains(" com net org gov edu co ac ", " "+p[len(p)-2]+" ") && len(p[len(p)-1]) == 2 {
+		n = 3
+	}
+	if len(p) < n {
+		return name
+	}
+	return strings.Join(p[len(p)-n:], ".")
+}
+
+// ---------------------------------------------------------------- 写入一次 flush
+
+type seenRow struct {
+	IP  string
+	MAC string
+	TS  int64
+}
+
+func (s *Store) WritePayload(p *Payload) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	m, h, d := p.TS[0], p.TS[1], p.TS[2]
+
+	// 流量三张表
+	type appBuf struct {
+		host, app string
+		up, down, flows int64
+	}
+	rows := make([]appBuf, 0, len(p.Buf))
+	for k, v := range p.Buf {
+		rows = append(rows, appBuf{k.Host, k.App, v[0], v[1], v[2]})
+	}
+	for _, spec := range []struct {
+		table string
+		ts    int64
+	}{{"traffic_minute", m}, {"traffic_hour", h}, {"traffic_day", d}} {
+		stmt, err := tx.Prepare(`INSERT INTO ` + spec.table + `(ts,host,app,up,down,flows) VALUES(?,?,?,?,?,?)
+			ON CONFLICT(ts,host,app) DO UPDATE SET up=up+excluded.up, down=down+excluded.down, flows=flows+excluded.flows`)
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if _, err := stmt.Exec(spec.ts, r.host, r.app, r.up, r.down, r.flows); err != nil {
+				stmt.Close()
+				return err
+			}
+		}
+		stmt.Close()
+	}
+
+	// 域名（含每台终端每分钟流量最大的 30 个纯 IP 目标）
+	type domRow struct {
+		host, domain, app string
+		bytes             int64
+	}
+	var drows []domRow
+	for k, n := range p.Dom {
+		name := k.Domain
+		if len(name) > 255 {
+			name = name[:255]
+		}
+		drows = append(drows, domRow{k.Host, name, k.App, n})
+	}
+	perHost := map[string][]domRow{}
+	for k, n := range p.IPDest {
+		perHost[k.Host] = append(perHost[k.Host], domRow{k.Host, k.IP, k.App, n})
+	}
+	for _, lst := range perHost {
+		sort.Slice(lst, func(i, j int) bool { return lst[i].bytes > lst[j].bytes })
+		if len(lst) > IPDestPerHost {
+			lst = lst[:IPDestPerHost]
+		}
+		drows = append(drows, lst...)
+	}
+	stmt, err := tx.Prepare(`INSERT INTO host_domain_day(ts,host,domain,app,bytes,base) VALUES(?,?,?,?,?,?)
+		ON CONFLICT(ts,host,domain) DO UPDATE SET bytes=bytes+excluded.bytes, app=excluded.app, base=excluded.base`)
+	if err != nil {
+		return err
+	}
+	for _, r := range drows {
+		if _, err := stmt.Exec(d, r.host, r.domain, r.app, r.bytes, baseDomain(r.domain)); err != nil {
+			stmt.Close()
+			return err
+		}
+	}
+	stmt.Close()
+
+	// 终端
+	stmt, err = tx.Prepare(`INSERT INTO hosts(key,mac,ip,hostname,first_seen,last_seen,online_since) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(key) DO UPDATE SET
+		  online_since=CASE WHEN hosts.last_seen IS NULL OR hosts.online_since IS NULL
+		    OR excluded.last_seen - hosts.last_seen > 300 THEN excluded.online_since ELSE hosts.online_since END,
+		  ip=excluded.ip, last_seen=excluded.last_seen,
+		  first_seen=COALESCE(hosts.first_seen, excluded.first_seen),
+		  mac=COALESCE(hosts.mac, excluded.mac),
+		  hostname=COALESCE(excluded.hostname, hosts.hostname)`)
+	if err != nil {
+		return err
+	}
+	for key, r := range p.Seen {
+		if _, err := stmt.Exec(key, emptyToNull(r.MAC), emptyToNull(r.IP), nil, r.TS, r.TS, r.TS); err != nil {
+			stmt.Close()
+			return err
+		}
+	}
+	stmt.Close()
+
+	// 访问日志：新行插入，进行中的行更新
+	if len(p.Visits) > 0 {
+		stmt, err = tx.Prepare(`INSERT OR REPLACE INTO access_log(id,ts_start,ts_end,host,host_ip,dest,remote,app,port,proto,conns,up,down,source)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+		if err != nil {
+			return err
+		}
+		for _, v := range p.Visits {
+			if _, err := stmt.Exec(v.ID, v.TSStart, v.TSEnd, v.Host, emptyToNull(v.HostIP), clip255(v.Dest), emptyToNull(clip255(v.Remote)),
+				v.App, v.Port, v.Proto, v.Conns, v.Up, v.Down, emptyToNull(v.Source)); err != nil {
+				stmt.Close()
+				return err
+			}
+		}
+		stmt.Close()
+	}
+	if len(p.VisitUpd) > 0 {
+		stmt, err = tx.Prepare(`UPDATE access_log SET remote=?, ts_end=?, conns=?, up=?, down=? WHERE id=?`)
+		if err != nil {
+			return err
+		}
+		for _, v := range p.VisitUpd {
+			if _, err := stmt.Exec(emptyToNull(clip255(v.Remote)), v.TSEnd, v.Conns, v.Up, v.Down, v.ID); err != nil {
+				stmt.Close()
+				return err
+			}
+		}
+		stmt.Close()
+	}
+
+	// DNS 缓存
+	if len(p.DNS) > 0 {
+		stmt, err = tx.Prepare(`INSERT INTO dns_cache(ip,name,cname,expires) VALUES(?,?,?,?)
+			ON CONFLICT(ip) DO UPDATE SET name=excluded.name, cname=excluded.cname, expires=excluded.expires`)
+		if err != nil {
+			return err
+		}
+		for ip, v := range p.DNS {
+			if _, err := stmt.Exec(ip, clip255(v.Name), emptyToNull(clip255(v.CName)), v.Expire); err != nil {
+				stmt.Close()
+				return err
+			}
+		}
+		stmt.Close()
+	}
+
+	// 域名国家
+	type geoRow struct{ domain, ip, cc string }
+	var geos []geoRow
+	now := time.Now().Unix()
+	for name, ip := range p.DomIP {
+		if !isGlobalIP(ip) {
+			continue
+		}
+		if _, cc, _, ok := asndbLookup(ip); ok && cc != "" {
+			geos = append(geos, geoRow{clip255(name), ip, cc})
+		}
+	}
+	if len(geos) > 0 {
+		stmt, err = tx.Prepare(`INSERT INTO domain_geo(domain,ip,cc,updated) VALUES(?,?,?,?)
+			ON CONFLICT(domain) DO UPDATE SET ip=excluded.ip, cc=excluded.cc, updated=excluded.updated`)
+		if err != nil {
+			return err
+		}
+		for _, g := range geos {
+			if _, err := stmt.Exec(g.domain, g.ip, g.cc, now); err != nil {
+				stmt.Close()
+				return err
+			}
+		}
+		stmt.Close()
+	}
+
+	// 未匹配诊断
+	if len(p.Unm) > 0 {
+		stmt, err = tx.Prepare(`INSERT INTO unmatched_day(ts,host,proto,port,kind,app,up,down,flows) VALUES(?,?,?,?,?,?,?,?,?)
+			ON CONFLICT(ts,host,proto,port,kind,app) DO UPDATE SET up=up+excluded.up, down=down+excluded.down, flows=flows+excluded.flows`)
+		if err != nil {
+			return err
+		}
+		for k, v := range p.Unm {
+			if _, err := stmt.Exec(d, k.Host, k.Proto, k.Port, k.Kind, k.App, v[0], v[1], v[2]); err != nil {
+				stmt.Close()
+				return err
+			}
+		}
+		stmt.Close()
+	}
+	return tx.Commit()
+}
+
+func clip255(s string) string {
+	if len(s) > 255 {
+		return s[:255]
+	}
+	return s
+}
+
+// asndbLookup 由服务层注入（写入时查国家）
+var asndbLookup = func(ip string) (uint32, string, string, bool) { return 0, "", "", false }
+
+func SetAsnLookup(fn func(ip string) (uint32, string, string, bool)) { asndbLookup = fn }
+
+// ---------------------------------------------------------------- 启动恢复 / 清理
+
+type dnsRow struct {
+	IP   string
+	Name string
+	CName string
+	Expire int64
+}
+
+func (s *Store) LoadDNS(now int64) ([]dnsRow, error) {
+	rows, err := s.db.Query(`SELECT ip, name, COALESCE(cname,''), expires FROM dns_cache WHERE expires > ? ORDER BY expires, ip`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []dnsRow
+	for rows.Next() {
+		var r dnsRow
+		if err := rows.Scan(&r.IP, &r.Name, &r.CName, &r.Expire); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DumpDNS(now int64) (map[string]dnsEntry, error) {
+	rows, err := s.db.Query(`SELECT ip, name, COALESCE(cname,''), expires FROM dns_cache WHERE expires > ?`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]dnsEntry{}
+	for rows.Next() {
+		var ip string
+		var e dnsEntry
+		if err := rows.Scan(&ip, &e.Name, &e.CName, &e.Expire); err != nil {
+			return nil, err
+		}
+		out[ip] = e
+	}
+	return out, rows.Err()
+}
+
+// Retention 天：分钟 2 / 小时 45 / 天 730 / 域名 31 / 日志 30；网页设置里的留存可覆盖
+type Retention struct {
+	Minute, Hour, Day, Domain, Log int
+}
+
+func (s *Store) Retention() Retention {
+	r := Retention{Minute: 2, Hour: 45, Day: 730, Domain: 31, Log: 30}
+	if v, ok := s.GetSetting("retention"); ok {
+		var saved map[string]int
+		if json.Unmarshal([]byte(v), &saved) == nil {
+			for k, dst := range map[string]*int{"minute": &r.Minute, "hour": &r.Hour, "day": &r.Day, "domain": &r.Domain, "log": &r.Log} {
+				if n, ok := saved[k]; ok && n > 0 {
+					*dst = n
+				}
+			}
+		}
+	}
+	return r
+}
+
+func (s *Store) Cleanup(retentionOverride *Retention) error {
+	r := s.Retention()
+	if retentionOverride != nil {
+		r = *retentionOverride
+	}
+	now := time.Now().Unix()
+	specs := []struct {
+		table    string
+		col      string
+		days     int
+		pk       []string
+	}{
+		{"traffic_minute", "ts", r.Minute, []string{"ts", "host", "app"}},
+		{"traffic_hour", "ts", r.Hour, []string{"ts", "host", "app"}},
+		{"traffic_day", "ts", r.Day, []string{"ts", "host", "app"}},
+		{"host_domain_day", "ts", r.Domain, []string{"ts", "host", "domain"}},
+		{"unmatched_day", "ts", 30, []string{"ts", "host", "proto", "port", "kind", "app"}},
+		{"domain_geo", "updated", r.Domain, []string{"domain"}},
+		{"access_log", "ts_start", r.Log, []string{"id"}},
+	}
+	for _, spec := range specs {
+		if spec.days <= 0 {
+			continue
+		}
+		cut := now - int64(spec.days)*86400
+		for {
+			cond := spec.col + " < ?"
+			args := []interface{}{cut}
+			var sel string
+			if len(spec.pk) == 1 {
+				k := spec.pk[0]
+				sel = fmt.Sprintf(`DELETE FROM %s WHERE %s IN (SELECT %s FROM %s WHERE %s LIMIT 5000)`,
+					spec.table, k, k, spec.table, cond)
+			} else if spec.table == "access_log" {
+				sel = fmt.Sprintf(`DELETE FROM access_log WHERE id IN (SELECT id FROM access_log WHERE %s LIMIT 5000)`, cond)
+			} else {
+				keys := strings.Join(spec.pk, ",")
+				sel = fmt.Sprintf(`DELETE FROM %s WHERE (%s) IN (SELECT %s FROM %s WHERE %s LIMIT 5000)`,
+					spec.table, keys, keys, spec.table, cond)
+			}
+			res, err := s.db.Exec(sel, args...)
+			if err != nil {
+				break
+			}
+			n, _ := res.RowsAffected()
+			if n < 5000 {
+				break
+			}
+		}
+	}
+	_, err := s.db.Exec(`DELETE FROM dns_cache WHERE expires < ?`, now)
+	return err
+}
+
+// ---------------------------------------------------------------- 识别库订阅
+
+type LibSource struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Fmt     string `json:"fmt"`
+	Enabled bool   `json:"enabled"`
+	Entries int    `json:"entries"`
+	Apps    int    `json:"apps"`
+	Bytes   int64  `json:"bytes"`
+	Updated int64  `json:"updated"`
+	Error   string `json:"error"`
+	Created int64  `json:"created"`
+}
+
+func scanLibSource(sc interface{ Scan(...interface{}) error }) (*LibSource, error) {
+	var r LibSource
+	var enabled int64
+	var fmtStr, errStr sql.NullString
+	var updated, created sql.NullInt64
+	if err := sc.Scan(&r.ID, &r.Name, &r.URL, &fmtStr, &enabled, &r.Entries, &r.Apps, &r.Bytes, &updated, &errStr, &created); err != nil {
+		return nil, err
+	}
+	r.Enabled = enabled != 0
+	r.Fmt, r.Error = fmtStr.String, errStr.String
+	r.Updated, r.Created = updated.Int64, created.Int64
+	return &r, nil
+}
+
+const libSourceCols = `id, name, url, fmt, enabled, entries, apps, bytes, updated, error, created`
+
+func (s *Store) ListLibSources() ([]LibSource, error) {
+	rows, err := s.db.Query(`SELECT ` + libSourceCols + ` FROM lib_sources ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []LibSource{}
+	for rows.Next() {
+		r, err := scanLibSource(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetLibSource(id int64) (*LibSource, error) {
+	return scanLibSource(s.db.QueryRow(`SELECT `+libSourceCols+` FROM lib_sources WHERE id=?`, id))
+}
+
+func (s *Store) LibSourceByURL(url string) (*LibSource, error) {
+	return scanLibSource(s.db.QueryRow(`SELECT `+libSourceCols+` FROM lib_sources WHERE url=?`, url))
+}
+
+func (s *Store) AddLibSource(name, url string) (int64, error) {
+	res, err := s.db.Exec(`INSERT INTO lib_sources(name,url,enabled,created) VALUES(?,?,1,?)`, name, url, time.Now().Unix())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) UpdateLibSourceRow(id int64, name, url string) error {
+	_, err := s.db.Exec(`UPDATE lib_sources SET name=?, url=? WHERE id=?`, name, url, id)
+	return err
+}
+
+func (s *Store) SetLibSourceEnabled(id int64, enabled bool) error {
+	v := 0
+	if enabled {
+		v = 1
+	}
+	_, err := s.db.Exec(`UPDATE lib_sources SET enabled=? WHERE id=?`, v, id)
+	return err
+}
+
+func (s *Store) SetLibSourceError(id int64, msg string) error {
+	_, err := s.db.Exec(`UPDATE lib_sources SET error=? WHERE id=?`, emptyToNull(msg), id)
+	return err
+}
+
+func (s *Store) DeleteLibSourceRow(id int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM lib_entries WHERE lib_id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM lib_sources WHERE id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ReplaceLibEntries 整体替换一个识别库的条目并更新统计
+func (s *Store) ReplaceLibEntries(id int64, fmtStr string, entries []LibEntry, size int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM lib_entries WHERE lib_id=?`, id); err != nil {
+		return err
+	}
+	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO lib_entries(lib_id,app_id,app_name,category,kind,pattern) VALUES(?,?,?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	apps := map[string]bool{}
+	for _, e := range entries {
+		if _, err := stmt.Exec(id, e.AppID, emptyToNull(e.AppName), emptyToNull(e.Category), e.Kind, e.Pattern); err != nil {
+			stmt.Close()
+			return err
+		}
+		apps[e.AppID] = true
+	}
+	stmt.Close()
+	if _, err := tx.Exec(`UPDATE lib_sources SET fmt=?, entries=?, apps=?, bytes=?, updated=?, error=NULL WHERE id=?`,
+		fmtStr, len(entries), len(apps), size, time.Now().Unix(), id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// EnabledLibEntries 所有启用库的条目（附带库 ID / 名称，供优先级与来源归属使用）
+func (s *Store) EnabledLibEntries() ([]LibEntry, error) {
+	rows, err := s.db.Query(`SELECT e.lib_id, s.name, e.app_id, COALESCE(e.app_name,''), COALESCE(e.category,''), e.kind, e.pattern
+		FROM lib_entries e JOIN lib_sources s ON s.id=e.lib_id WHERE s.enabled=1
+		ORDER BY e.lib_id, e.kind, e.pattern`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LibEntry
+	for rows.Next() {
+		var e LibEntry
+		if err := rows.Scan(&e.LibID, &e.LibName, &e.AppID, &e.AppName, &e.Category, &e.Kind, &e.Pattern); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// RuleRow 是「识别规则」合并视图的一行：自定义规则（src=custom）或启用识别库的条目（src=lib）
+type RuleRow struct {
+	Src      string `json:"src"`
+	ID       int64  `json:"id,omitempty"`
+	LibID    int64  `json:"lib_id,omitempty"`
+	LibName  string `json:"lib_name,omitempty"`
+	Kind     string `json:"kind"`
+	Pattern  string `json:"pattern"`
+	AppID    string `json:"app_id"`
+	AppName  string `json:"app_name"`
+	Category string `json:"category"`
+	Created  int64  `json:"created,omitempty"`
+	Share    int    `json:"share,omitempty"`
+	// Claims 仅在同一域名被多个来源分类出不同应用时返回：
+	// 自定义规则在前（如有），其后按库 id 升序（越靠后优先级越高）。
+	Claims []RuleClaim `json:"claims,omitempty"`
+}
+
+// RuleClaim 一个来源（自定义规则 / 某个识别库）对某条域名的分类主张
+type RuleClaim struct {
+	Src     string `json:"src"` // custom | lib
+	LibID   int64  `json:"lib_id,omitempty"`
+	LibName string `json:"lib_name,omitempty"`
+	AppID   string `json:"app_id"`
+	AppName string `json:"app_name"`
+}
+
+// PatternClaims 查询一组域名在各来源（自定义规则 + 启用识别库）的分类主张。
+// 返回顺序：自定义规则在前，其后按库 id 升序（越靠后的库优先级越高）。
+func (s *Store) PatternClaims(patterns []string) (map[string][]RuleClaim, error) {
+	out := map[string][]RuleClaim{}
+	for i := 0; i < len(patterns); i += 300 {
+		chunk := patterns[i:]
+		if len(chunk) > 300 {
+			chunk = chunk[:300]
+		}
+		ph := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		args := make([]interface{}, len(chunk))
+		for j, p := range chunk {
+			args[j] = p
+		}
+		rs, err := s.db.Query(`SELECT pattern, app_id, COALESCE(app_name,'') FROM custom_rules
+			WHERE kind='domain' AND pattern IN (`+ph+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rs.Next() {
+			var p string
+			c := RuleClaim{Src: "custom"}
+			if rs.Scan(&p, &c.AppID, &c.AppName) == nil {
+				out[p] = append(out[p], c)
+			}
+		}
+		rs.Close()
+		rs, err = s.db.Query(`SELECT e.pattern, e.lib_id, s.name, e.app_id, COALESCE(e.app_name,'')
+			FROM lib_entries e JOIN lib_sources s ON s.id=e.lib_id
+			WHERE s.enabled=1 AND e.kind='domain' AND e.pattern IN (`+ph+`)
+			ORDER BY e.lib_id`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rs.Next() {
+			var p string
+			c := RuleClaim{Src: "lib"}
+			if rs.Scan(&p, &c.LibID, &c.LibName, &c.AppID, &c.AppName) == nil {
+				out[p] = append(out[p], c)
+			}
+		}
+		rs.Close()
+	}
+	return out, nil
+}
+
+// RulesUnion 分页查询自定义规则 + 启用识别库条目的合并列表。
+// source: all / custom / <lib_id>；kind: all / domain / cidr / port；q: 模糊匹配。
+func (s *Store) RulesUnion(source, kind, q string, offset, limit int) ([]RuleRow, int, error) {
+	where := []string{"1=1"}
+	var args []interface{}
+	switch {
+	case source == "custom":
+		where = append(where, "src='custom'")
+	case source != "" && source != "all":
+		id, err := strconv.ParseInt(source, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, 0, fmt.Errorf("source 参数不正确")
+		}
+		where = append(where, "src='lib' AND lib_id=?")
+		args = append(args, id)
+	}
+	if kind != "" && kind != "all" {
+		where = append(where, "kind=?")
+		args = append(args, kind)
+	}
+	if q != "" {
+		like := "%" + q + "%"
+		where = append(where, "(pattern LIKE ? OR app_id LIKE ? OR app_name LIKE ? OR category LIKE ? OR lib_name LIKE ?)")
+		args = append(args, like, like, like, like, like)
+	}
+	from := `(SELECT 'custom' AS src, id AS rid, 0 AS lib_id, '' AS lib_name, kind, pattern, app_id,
+		COALESCE(app_name,'') AS app_name, COALESCE(category,'') AS category, COALESCE(created,0) AS created, COALESCE(share,0) AS share
+		FROM custom_rules
+		UNION ALL
+		SELECT 'lib', 0, e.lib_id, s.name, e.kind, e.pattern, e.app_id,
+		COALESCE(e.app_name,''), COALESCE(e.category,''), 0, 0
+		FROM lib_entries e JOIN lib_sources s ON s.id=e.lib_id WHERE s.enabled=1)`
+	whereSQL := strings.Join(where, " AND ")
+	var total int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM `+from+` WHERE `+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.Query(`SELECT src, rid, lib_id, lib_name, kind, pattern, app_id, app_name, category, created, share
+		FROM `+from+` WHERE `+whereSQL+` ORDER BY (src='lib'), lib_id, app_id, pattern LIMIT ? OFFSET ?`,
+		append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []RuleRow
+	for rows.Next() {
+		var r RuleRow
+		if err := rows.Scan(&r.Src, &r.ID, &r.LibID, &r.LibName, &r.Kind, &r.Pattern, &r.AppID,
+			&r.AppName, &r.Category, &r.Created, &r.Share); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, r)
+	}
+	return out, total, rows.Err()
+}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/backspacem/ros-center-go/internal/api"
 	"github.com/backspacem/ros-center-go/internal/authdb"
+	"github.com/backspacem/ros-center-go/internal/dpi"
 	"github.com/backspacem/ros-center-go/internal/metrics"
 	"github.com/backspacem/ros-center-go/internal/routeros"
 )
@@ -70,10 +71,21 @@ func main() {
 		log.Printf("[metrics] history disabled: %v", err)
 	}
 
+	// 流量识别（内置 IPFIX/TZSP 采集 + 识别库），随主程序启动，不再需要单独容器。
+	var dpiSvc *dpi.Service
+	if svc, err := dpi.Open(dataDir); err == nil {
+		dpiSvc = svc
+		svc.Start()
+		defer svc.Close()
+	} else {
+		log.Printf("[dpi] disabled: %v", err)
+	}
+
 	srv := api.NewServer(api.Config{
 		DB:        db,
 		Pool:      pool,
 		Metrics:   store,
+		DPI:       dpiSvc,
 		DataDir:   dataDir,
 		PublicDir: os.Getenv("PUBLIC_DIR"),
 		Version:   api.Version,

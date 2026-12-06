@@ -1,0 +1,129 @@
+package dpi
+
+import (
+	"database/sql"
+	"strings"
+	"time"
+)
+
+// 人员 / 部门的写操作（读走 LoadPeople 快照）。
+
+func (s *Store) AddDept(name string) (int64, error) {
+	res, err := s.db.Exec(`INSERT INTO departments(name) VALUES(?)`, name)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) RenameDept(id int64, name string) error {
+	_, err := s.db.Exec(`UPDATE departments SET name = ? WHERE id = ?`, name, id)
+	return err
+}
+
+func (s *Store) DeleteDept(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM departments WHERE id = ?`, id)
+	return err
+}
+
+func (s *Store) CountPeopleInDept(id int64) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM people WHERE dept_id = ?`, id).Scan(&n)
+	return n, err
+}
+
+func (s *Store) DeptExists(id int64) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM departments WHERE id = ?`, id).Scan(&n)
+	return n > 0, err
+}
+
+func (s *Store) GetPerson(id int64) (Person, bool, error) {
+	var p Person
+	err := s.db.QueryRow(`SELECT id, name, COALESCE(dept_id,0), COALESCE(note,''), COALESCE(created,0)
+		FROM people WHERE id = ?`, id).Scan(&p.ID, &p.Name, &p.DeptID, &p.Note, &p.Created)
+	if err == sql.ErrNoRows {
+		return p, false, nil
+	}
+	return p, err == nil, err
+}
+
+func (s *Store) AddPerson(name string, deptID int64, note string) (int64, error) {
+	res, err := s.db.Exec(`INSERT INTO people(name, dept_id, note, created) VALUES(?,?,?,?)`,
+		name, deptID, nullIfBlank(note), time.Now().Unix())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) UpdatePerson(id int64, name string, deptID int64, note string) error {
+	_, err := s.db.Exec(`UPDATE people SET name = ?, dept_id = ?, note = ? WHERE id = ?`,
+		name, deptID, nullIfBlank(note), id)
+	return err
+}
+
+func (s *Store) DeletePerson(id int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM person_devices WHERE person_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM people WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SetPersonDevices 整体替换一个人绑定的设备（其他人员原来占用的设备会转过来）
+func (s *Store) SetPersonDevices(pid int64, hosts []string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM person_devices WHERE person_id = ?`, pid); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, h := range hosts {
+		h = strings.TrimSpace(h)
+		if h == "" || seen[h] {
+			continue
+		}
+		seen[h] = true
+		if _, err := tx.Exec(`INSERT INTO person_devices(host, person_id) VALUES(?,?)
+			ON CONFLICT(host) DO UPDATE SET person_id = excluded.person_id`, h, pid); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// BindDevice 设置一台设备属于谁；pid 为 nil 表示解除归属
+func (s *Store) BindDevice(host string, pid *int64) error {
+	if pid == nil {
+		_, err := s.db.Exec(`DELETE FROM person_devices WHERE host = ?`, host)
+		return err
+	}
+	_, err := s.db.Exec(`INSERT INTO person_devices(host, person_id) VALUES(?,?)
+		ON CONFLICT(host) DO UPDATE SET person_id = excluded.person_id`, host, *pid)
+	return err
+}
+
+func (s *Store) PersonNameDup(deptID int64, name string, exclude int64) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM people WHERE dept_id = ? AND name = ? AND id <> ?`,
+		deptID, name, exclude).Scan(&n)
+	return n > 0, err
+}
+
+func nullIfBlank(s string) interface{} {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	return s
+}
