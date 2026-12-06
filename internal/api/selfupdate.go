@@ -608,7 +608,15 @@ func copyStaticAssets(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		if rel == "." || strings.HasPrefix(rel, "..") {
+		// filepath.Walk 会先访问 src 根目录本身，此时 rel 为 "."。
+		// 这是遍历起点，不是更新包内的条目，应跳过而不是判为非法路径。
+		if rel == "." {
+			if info.IsDir() {
+				return nil
+			}
+			return errors.New("更新包包含非法路径: " + path)
+		}
+		if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return errors.New("更新包包含非法路径: " + path)
 		}
 		target := filepath.Join(dst, rel)
