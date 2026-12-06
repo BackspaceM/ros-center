@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // 应用图标：data/dpi-icons/ 存图片，index.json 记录「应用 → 图标文件」绑定。
@@ -250,15 +251,51 @@ func (s *Service) apiIconUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	reused := name != ""
 	if !reused {
-		label := strings.TrimSpace(req.Label)
+		// 文件名要可读：优先用应用显示名（中文），其次 app_id / 上传文件名。
+		label := ""
+		if req.AppID != "" {
+			if app := s.Classifier().AppInfo(req.AppID); app != nil {
+				label = strings.TrimSpace(app.Name)
+			}
+		}
 		if label == "" {
-			fn := filepath.Base(strings.TrimSpace(req.FileName))
-			label = strings.TrimSuffix(fn, filepath.Ext(fn))
+			label = strings.TrimSpace(req.Label)
 		}
-		if rs := []rune(label); len(rs) > 40 {
-			label = string(rs[:40])
+		if label == "" {
+			label = strings.TrimSpace(req.FileName)
 		}
-		name = "icon_" + hash[:12] + "." + ext
+		if label == "" {
+			label = strings.TrimSpace(req.AppID)
+		}
+		base := strings.TrimSuffix(label, filepath.Ext(label))
+		// 清洗成安全文件名：保留中文、字母、数字、_ - 空格，其余替换为 -
+		base = strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == ' ' || r == '.' {
+				return r
+			}
+			return '-'
+		}, base)
+		base = strings.Trim(strings.TrimSpace(base), ".- ")
+		if base == "" {
+			base = req.AppID
+		}
+		if base == "" {
+			base = "icon"
+		}
+		if rs := []rune(base); len(rs) > 60 {
+			base = string(rs[:60])
+		}
+		name = base + "." + ext
+		// 同名冲突：内容相同直接复用；不同则追加短哈希区分，避免覆盖
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			old, _ := os.ReadFile(filepath.Join(dir, name))
+			oh := sha256.Sum256(old)
+			if hex.EncodeToString(oh[:]) == hash {
+				name = base + "." + ext
+			} else {
+				name = base + "-" + hash[:6] + "." + ext
+			}
+		}
 		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
 			writeErr(w, 400, err.Error())
 			return

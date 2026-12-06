@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/backspacem/ros-center-go/internal/datapath"
 	"io"
 	"net"
 	"net/http"
@@ -367,7 +368,6 @@ func probeDockerInplace(info *dockerInfo) {
 	info.InplaceAvailable = true
 }
 
-
 func pruneUndefined(m map[string]any) map[string]any {
 	for k, v := range m {
 		if v == nil {
@@ -378,7 +378,6 @@ func pruneUndefined(m map[string]any) map[string]any {
 }
 
 /* 由 inspect 结果构造新容器配置：复用卷、端口、网络、环境变量，剔除身份字段 */
-
 
 func toFloat(v any) (float64, bool) {
 	switch x := v.(type) {
@@ -396,7 +395,7 @@ func toFloat(v any) (float64, bool) {
 /* ---------- 状态文件 ---------- */
 
 func (s *Server) updateFilePath(name string) string {
-	return filepath.Join(s.cfg.DataDir, name)
+	return datapath.Path(s.cfg.DataDir, name)
 }
 
 func readJSONFile(path string, out any) bool {
@@ -412,12 +411,12 @@ func writeJSONFile(path string, v any) {
 	if err != nil {
 		return
 	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, append(b, '\n'), 0600); err == nil {
 		_ = os.Rename(tmp, path)
 	}
 }
-
 
 func (s *Server) readUpdateResult() map[string]any {
 	out := map[string]any{}
@@ -450,11 +449,14 @@ func (s *Server) setUpdateBusy(busy bool, version, msg string) {
 	writeJSONFile(s.updateFilePath("update-state.json"), state)
 }
 
-/* 把 update-state.json 的 busy/progress 复位为 idle。
-   更新流程结束（helper 写完结果）或进程重启时调用，防止卡在 "busy=true + pull" 的假更新中状态。
-   helper 容器内没有 Server 对象，因此用 dataDir 直接定位状态文件。 */
+/*
+把 update-state.json 的 busy/progress 复位为 idle。
+
+	更新流程结束（helper 写完结果）或进程重启时调用，防止卡在 "busy=true + pull" 的假更新中状态。
+	helper 容器内没有 Server 对象，因此用 dataDir 直接定位状态文件。
+*/
 func writeUpdateStateIdle(dataDir string) {
-	path := filepath.Join(dataDir, "update-state.json")
+	path := datapath.Path(dataDir, "update-state.json")
 	state := map[string]any{}
 	if !readJSONFile(path, &state) {
 		return
@@ -649,7 +651,6 @@ func mustReadFile(path string) []byte {
 
 /* ---------- Docker 更新（旧）：拉镜像 + 生成计划 + 启动 helper ---------- */
 
-
 func (s *Server) setUpdateProgress(p map[string]any) {
 	state := map[string]any{}
 	_ = readJSONFile(s.updateFilePath("update-state.json"), &state)
@@ -665,15 +666,15 @@ func (s *Server) setUpdateProgress(p map[string]any) {
 /* ---------- 桌面更新：前端资源增量 + 整包兜底 ---------- */
 
 type desktopInfo struct {
-	Available    bool   `json:"available"`
-	Reason       string `json:"reason"`
-	AppDir       string `json:"appDir"`
-	DataDir      string `json:"dataDir"`
-	Launcher     bool   `json:"launcher"`
-	Writable     bool   `json:"writable"`
-	Mode         string `json:"mode"`
-	Platform     string `json:"platform"`
-	RestartCode  int    `json:"restartCode"`
+	Available   bool   `json:"available"`
+	Reason      string `json:"reason"`
+	AppDir      string `json:"appDir"`
+	DataDir     string `json:"dataDir"`
+	Launcher    bool   `json:"launcher"`
+	Writable    bool   `json:"writable"`
+	Mode        string `json:"mode"`
+	Platform    string `json:"platform"`
+	RestartCode int    `json:"restartCode"`
 }
 
 func detectDesktop() desktopInfo {
@@ -881,7 +882,7 @@ func (s *Server) applyDesktopUpdate(cfg map[string]any, latest map[string]any, v
 		}
 		writeJSONFile(s.updateFilePath(desktopResult), map[string]any{
 			"ok": true, "mode": "desktop-assets", "version": version,
-			"message": "前端资源已下载，刷新页面即生效",
+			"message":    "前端资源已下载，刷新页面即生效",
 			"finishedAt": time.Now().UTC().Format(time.RFC3339),
 		})
 		return map[string]any{"ok": true, "busy": false, "mode": "desktop-assets", "version": version,
@@ -980,9 +981,12 @@ func spawnDesktopSwapper(info desktopInfo, stage string) error {
 
 var lastAutoApplyKey = ""
 
-/* 启动自愈：清理数据卷中遗留的“假更新中”状态。
-   判定为陈旧的条件：busy=true 且没有任何未完成的 pending 计划文件。
-   （兼容旧版本遗留的 docker/app update-pending.json；当前二进制替换路径不写 pending。） */
+/*
+启动自愈：清理数据卷中遗留的“假更新中”状态。
+
+	判定为陈旧的条件：busy=true 且没有任何未完成的 pending 计划文件。
+	（兼容旧版本遗留的 docker/app update-pending.json；当前二进制替换路径不写 pending。）
+*/
 func (s *Server) recoverStaleUpdateState() {
 	state := map[string]any{}
 	if !readJSONFile(s.updateFilePath("update-state.json"), &state) {

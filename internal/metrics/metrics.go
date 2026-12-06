@@ -15,6 +15,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/backspacem/ros-center-go/internal/datapath"
 )
 
 const (
@@ -871,7 +873,7 @@ func (s *Store) ImportUsage(dev string, hours map[string]map[string]map[string]f
 
 // LegacyUsageSelections 读取旧 usage.json 中每台设备保存的接口选择。
 func LegacyUsageSelections(dataDir string) map[string][]string {
-	b, err := os.ReadFile(filepath.Join(dataDir, "usage.json"))
+	b, err := datapath.Read(dataDir, "usage.json")
 	if err != nil {
 		return nil
 	}
@@ -906,7 +908,7 @@ func (s *Store) ImportLegacyUsageSelections(dataDir string) int {
 
 // LegacyUsageHours 读取 data/usage.json 并返回每台设备的 hours 映射。
 func LegacyUsageHours(dataDir string) map[string]map[string]map[string]map[string]float64 {
-	b, err := os.ReadFile(filepath.Join(dataDir, "usage.json"))
+	b, err := datapath.Read(dataDir, "usage.json")
 	if err != nil {
 		return nil
 	}

@@ -5,24 +5,27 @@ import (
 	"fmt"
 	"math/rand"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/backspacem/ros-center-go/internal/datapath"
 	"github.com/backspacem/ros-center-go/internal/routeros"
 )
 
 // ---- /api/action ----
 
-/* RouterOS 的 /system/package/update/check-for-updates 只是触发后台查询，
-   命令本身立即返回；此时 latest-version 为空、status 形如
-   "finding out latest version..." / "checking for updates..."。
-   若立刻读表会把「正在检查」当成「已是最新」。这里轮询等结果落库，
-   直到 latest-version 有值、或 status 进入终态（含 up to date / new version /
-   failed 等），最多等 15 秒；超时则返回最后一次读到的行，由调用方按空值处理。 */
+/*
+RouterOS 的 /system/package/update/check-for-updates 只是触发后台查询，
+
+	命令本身立即返回；此时 latest-version 为空、status 形如
+	"finding out latest version..." / "checking for updates..."。
+	若立刻读表会把「正在检查」当成「已是最新」。这里轮询等结果落库，
+	直到 latest-version 有值、或 status 进入终态（含 up to date / new version /
+	failed 等），最多等 15 秒；超时则返回最后一次读到的行，由调用方按空值处理。
+*/
 func waitFirmwareUpdate(c *routeros.Client) map[string]string {
 	var row map[string]string
 	deadline := time.Now().Add(20 * time.Second)
@@ -242,8 +245,6 @@ func (s *Server) handleDemoAction(w http.ResponseWriter, d *device, action strin
 	}
 }
 
-
-
 func splitCommandWords(line string) []string {
 	line = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line), ";"))
 	if line == "" || strings.HasPrefix(line, "#") {
@@ -278,7 +279,6 @@ func splitCommandWords(line string) []string {
 func (s *Server) rollbackName() string {
 	return "ros-center-before-import-" + time.Now().Format("20060102-150405")
 }
-
 
 func (s *Server) handleRouterOSImportFile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
@@ -477,8 +477,6 @@ func (s *Server) handleQuickSetup(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-
-
 // ---- /api/quicksetup/apply-script：把整段 RouterOS 脚本下发到选中设备 ----
 // 进阶模板的脚本含 [find ...]、:if 等脚本语法，不能用逐行 c.Exec 执行；
 // 这里用 /system/script 建一个临时脚本再 run，让 RouterOS 自己解释，执行后删除临时脚本。
@@ -617,7 +615,7 @@ func (s *Server) handleWifiScan(w http.ResponseWriter, r *http.Request) {
 // 用于精确更新与删除，避免误删用户手工添加的探测目标。
 func (s *Server) qualityManaged() map[string][]map[string]any {
 	m := map[string][]map[string]any{}
-	raw, err := os.ReadFile(filepath.Join(s.cfg.DataDir, "quality-netwatch.json"))
+	raw, err := datapath.Read(s.cfg.DataDir, "quality-netwatch.json")
 	if err == nil {
 		_ = json.Unmarshal(raw, &m)
 	}
@@ -626,7 +624,7 @@ func (s *Server) qualityManaged() map[string][]map[string]any {
 
 func (s *Server) saveQualityManaged(m map[string][]map[string]any) {
 	raw, _ := json.MarshalIndent(m, "", "  ")
-	_ = os.WriteFile(filepath.Join(s.cfg.DataDir, "quality-netwatch.json"), append(raw, '\n'), 0600)
+	_ = datapath.Write(s.cfg.DataDir, "quality-netwatch.json", append(raw, '\n'), 0600)
 }
 
 var netwatchIntervalRe = regexp.MustCompile(`^\d+\s*(?:ms|s|m|h)$`)

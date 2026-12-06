@@ -24,6 +24,8 @@ import (
 
 	"golang.org/x/crypto/scrypt"
 	_ "modernc.org/sqlite"
+
+	"github.com/backspacem/ros-center-go/internal/datapath"
 )
 
 // DB 是认证存储。所有方法并发安全（modernc 驱动允许多个连接，写用事务）。
@@ -148,7 +150,7 @@ func resolveKey(dataDir string) ([]byte, error) {
 		}
 		return deriveScrypt(env, "ros-center-credential-key-v1"), nil
 	}
-	fp := filepath.Join(dataDir, "secret.key")
+	fp := datapath.Path(dataDir, "secret.key")
 	if raw, err := os.ReadFile(fp); err == nil {
 		s := strings.TrimSpace(string(raw))
 		if len(s) == 64 {
@@ -160,6 +162,9 @@ func resolveKey(dataDir string) ([]byte, error) {
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(fp), 0o700); err != nil {
+		return nil, fmt.Errorf("mkdir for secret.key: %w", err)
 	}
 	if err := os.WriteFile(fp, []byte(hex.EncodeToString(key)+"\n"), 0600); err != nil {
 		return nil, fmt.Errorf("write secret.key: %w (set ROS_CENTER_KEY)", err)
@@ -1004,8 +1009,8 @@ func (d *DB) RenameDevice(old, new string) error {
 		return err
 	}
 	type upd struct {
-		id    int64
-		devs  string
+		id   int64
+		devs string
 	}
 	var updates []upd
 	for rows.Next() {

@@ -13,11 +13,15 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/backspacem/ros-center-go/internal/datapath"
 	"github.com/backspacem/ros-center-go/internal/routeros"
 )
 
-/* deviceIDFromName 用设备显示名生成可读 ID：保留中文、字母数字、_ -，其余换成 -。
-   例：「主路由」→ "主路由"，"Office Router #1" → "Office-Router-1"。 */
+/*
+deviceIDFromName 用设备显示名生成可读 ID：保留中文、字母数字、_ -，其余换成 -。
+
+	例：「主路由」→ "主路由"，"Office Router #1" → "Office-Router-1"。
+*/
 func deviceIDFromName(name string) string {
 	var b strings.Builder
 	dash := false
@@ -68,7 +72,7 @@ type deviceRegistry struct {
 }
 
 func (s *Server) loadDevices() *deviceRegistry {
-	reg := &deviceRegistry{file: filepath.Join(s.cfg.DataDir, "devices.json")}
+	reg := &deviceRegistry{file: datapath.Path(s.cfg.DataDir, "devices.json")}
 	if b, err := os.ReadFile(reg.file); err == nil {
 		var raw struct {
 			Devices  []device `json:"devices"`
@@ -88,6 +92,7 @@ func (reg *deviceRegistry) save() {
 	b, _ := json.MarshalIndent(map[string]any{
 		"devices": reg.devices, "activeId": reg.activeID,
 	}, "", "  ")
+	_ = os.MkdirAll(filepath.Dir(reg.file), 0o700)
 	// 临时文件 + rename，避免进程在写入中途退出时留下半截 devices.json。
 	tmp, err := os.CreateTemp(filepath.Dir(reg.file), ".devices-*.tmp")
 	if err != nil {
@@ -683,13 +688,11 @@ func sectionPath(section string) string {
 	return m[section]
 }
 
-
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	files := map[string]string{}
 	// 配置型 JSON / 会话密钥（恢复后登录态不失效）
 	for _, name := range []string{"devices.json", "topology.json", "update.json", "settings.json", "data-policy.json", "backup-config.json", "session.secret", "secret.key", "auth.json"} {
-		fp := filepath.Join(s.cfg.DataDir, name)
-		if b, err := os.ReadFile(fp); err == nil {
+		if b, err := datapath.Read(s.cfg.DataDir, name); err == nil {
 			files[name] = base64.StdEncoding.EncodeToString(b)
 		}
 	}
@@ -710,9 +713,12 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-/* migrateDeviceIDs 启动时把历史随机 ID 的设备改成「显示名」作为 ID。
-   判定：ID 以 "dev-" 开头或形如 d_xxx，且对应的可读名称尚未被占用。
-   只迁移一次（迁移后 ID 即等于名称，不会被再次判定为随机 ID）。 */
+/*
+migrateDeviceIDs 启动时把历史随机 ID 的设备改成「显示名」作为 ID。
+
+	判定：ID 以 "dev-" 开头或形如 d_xxx，且对应的可读名称尚未被占用。
+	只迁移一次（迁移后 ID 即等于名称，不会被再次判定为随机 ID）。
+*/
 func (s *Server) migrateDeviceIDs() {
 	reg := s.loadDevices()
 	if len(reg.devices) == 0 {
@@ -744,8 +750,11 @@ func (s *Server) migrateDeviceIDs() {
 	}
 }
 
-/* renameDeviceData 在设备改名（ID 随之改变）后，把各处引用旧 ID 的数据迁移到新 ID，
-   保证历史趋势 / 用量 / 授权 / 拓扑不丢失。 */
+/*
+renameDeviceData 在设备改名（ID 随之改变）后，把各处引用旧 ID 的数据迁移到新 ID，
+
+	保证历史趋势 / 用量 / 授权 / 拓扑不丢失。
+*/
 func (s *Server) renameDeviceData(oldID, newID string) {
 	if oldID == "" || newID == "" || oldID == newID {
 		return
