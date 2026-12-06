@@ -256,6 +256,12 @@ func bytesLE(a, b []byte) bool {
 
 // Update 文件超过一天就重新下载（先写临时文件，成功后替换）。返回是否有新数据。
 func (a *AsnDB) Update(dataDir string, force bool) bool {
+	return a.UpdateFrom(dataDir, force, "")
+}
+
+// UpdateFrom 同 Update，但允许指定下载源（用户自定义 URL；空则用官方源）。
+// 这样在官方源不可达时，用户可换用任意可访问的 tsv.gz 地址。
+func (a *AsnDB) UpdateFrom(dataDir string, force bool, source string) bool {
 	a.fileMu.Lock()
 	defer a.fileMu.Unlock()
 	path := asnPath(dataDir)
@@ -271,7 +277,11 @@ func (a *AsnDB) Update(dataDir string, force bool) bool {
 		a.setErr(err.Error())
 		return false
 	}
-	if err := downloadTo(asnURL, tmp); err != nil {
+	src := strings.TrimSpace(source)
+	if src == "" {
+		src = asnURL
+	}
+	if err := downloadTo(src, tmp); err != nil {
 		a.setErr(err.Error())
 		os.Remove(tmp)
 		if a.loadedFile[0] == nil {

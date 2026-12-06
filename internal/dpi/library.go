@@ -1,6 +1,7 @@
 package dpi
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"path"
@@ -73,6 +74,7 @@ func (s *Service) apiLibList(w http.ResponseWriter, r *http.Request) {
 		"priority": order,
 		"builtin": map[string]int{"apps": builtinApps, "domains": builtinDoms},
 		"asn":     s.Asn.Status(),
+		"asn_url": s.settingOr("asn_url", ""),
 		"auto_update": s.settingOr("lib_auto_update", "1") == "1",
 		"totals": map[string]int{
 			"sources": len(list), "enabled": enabled, "entries": entries,
@@ -162,6 +164,122 @@ func (s *Service) apiRulesAll(w http.ResponseWriter, r *http.Request) {
 	}
 	s.annotateRuleClaims(rows)
 	writeJSON(w, 200, map[string]interface{}{"rows": rows, "total": total, "offset": offset, "limit": limit})
+}
+
+// apiAppRename 给应用设置显示名（支持中文），存 app_aliases 后重建识别器。
+func (s *Service) apiAppRename(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if !s.readJSON(w, r, &req) {
+		return
+	}
+	id := strings.TrimSpace(req.ID)
+	name := strings.TrimSpace(req.Name)
+	if id == "" || name == "" {
+		writeErr(w, 400, "应用 ID 和名称都不能为空")
+		return
+	}
+	var aliases map[string]string
+	if raw, ok := s.DB.GetSetting("app_aliases"); ok && raw != "" {
+		_ = json.Unmarshal([]byte(raw), &aliases)
+	}
+	if aliases == nil {
+		aliases = map[string]string{}
+	}
+	aliases[id] = name
+	raw, _ := json.Marshal(aliases)
+	if err := s.DB.PutSetting("app_aliases", string(raw)); err != nil {
+		writeErr(w, 500, "保存失败："+err.Error())
+		return
+	}
+	if err := s.ReloadClassifier(); err != nil {
+		writeErr(w, 500, "重建识别器失败："+err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]interface{}{"ok": true, "id": id, "name": name})
+}
+
+// apiAsnSource 保存用户自定义的 IP 归属库下载源（空字符串恢复默认官方源）。
+func (s *Service) apiAsnSource(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL string `json:"url"`
+	}
+	if !s.readJSON(w, r, &req) {
+		return
+	}
+	u := strings.TrimSpace(req.URL)
+	if u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		writeErr(w, 400, "下载源需要以 http:// 或 https:// 开头")
+		return
+	}
+	if err := s.DB.PutSetting("asn_url", u); err != nil {
+		writeErr(w, 500, "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]interface{}{"ok": true, "url": u, "default": asnURL})
+}
+
+// apiAsnDownload 手动下载 IP 归属库：body 可选 url（临时覆盖），并保存到设置供自动更新使用。
+func (s *Service) apiAsnDownload(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL string `json:"url"`
+	}
+	// 允许空 body（用户直接点下载）
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req)
+	u := strings.TrimSpace(req.URL)
+	if u != "" {
+		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+			writeErr(w, 400, "下载源需要以 http:// 或 https:// 开头")
+			return
+		}
+		_ = s.DB.PutSetting("asn_url", u)
+	} else {
+		u = s.settingOr("asn_url", "")
+	}
+	ok := s.Asn.UpdateFrom(s.DataDir, true, u)
+	writeJSON(w, 200, map[string]interface{}{"ok": ok, "asn": s.Asn.Status()})
+}
+
+// apiRulesStats 规则总数统计：内置域名库 + 已启用识别库条目 + 自定义规则，按匹配类型分组。
+// 前端顶部 KPI 使用；此前只统计自定义规则，用户没有自定义规则时四张卡全是 0。
+func (s *Service) apiRulesStats(w http.ResponseWriter) {
+	counts := map[string]int{"domain": 0, "cidr": 0, "port": 0}
+	db := s.DB.DB()
+	// 已启用识别库条目（domain/cidr/port），custom_rules 单独计入。
+	if rows, err := db.Query(`SELECT kind, COUNT(*) FROM lib_entries e
+		JOIN lib_sources s ON s.id=e.lib_id WHERE s.enabled=1 GROUP BY kind`); err == nil {
+		for rows.Next() {
+			var k string
+			var n int
+			if rows.Scan(&k, &n) == nil {
+				if _, ok := counts[k]; ok {
+					counts[k] += n
+				}
+			}
+		}
+		rows.Close()
+	}
+	if rows, err := db.Query(`SELECT kind, COUNT(*) FROM custom_rules GROUP BY kind`); err == nil {
+		for rows.Next() {
+			var k string
+			var n int
+			if rows.Scan(&k, &n) == nil {
+				if _, ok := counts[k]; ok {
+					counts[k] += n
+				}
+			}
+		}
+		rows.Close()
+	}
+	builtinApps, builtinDomains := s.Classifier().BuiltinStats()
+	counts["domain"] += builtinDomains
+	total := counts["domain"] + counts["cidr"] + counts["port"]
+	writeJSON(w, 200, map[string]interface{}{
+		"domain": counts["domain"], "cidr": counts["cidr"], "port": counts["port"],
+		"total": total, "builtin_apps": builtinApps, "builtin_domains": builtinDomains,
+	})
 }
 
 // annotateRuleClaims 仅当同一域名被不同来源分到不同应用时给行附加 claims，
