@@ -11,9 +11,41 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/backspacem/ros-center-go/internal/routeros"
 )
+
+/* deviceIDFromName 用设备显示名生成可读 ID：保留中文、字母数字、_ -，其余换成 -。
+   例：「主路由」→ "主路由"，"Office Router #1" → "Office-Router-1"。 */
+func deviceIDFromName(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.TrimSpace(name) {
+		ok := unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-'
+		if ok {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash && b.Len() > 0 {
+			b.WriteRune('-')
+			dash = true
+		}
+	}
+	id := strings.Trim(b.String(), "-_")
+	if id == "" {
+		return fmt.Sprintf("dev-%d", time.Now().UnixMilli())
+	}
+	return id
+}
+
+func deviceIDExists(devices []device, id string) bool {
+	for i := range devices {
+		if devices[i].ID == id {
+			return true
+		}
+	}
+	return false
+}
 
 type device struct {
 	ID       string `json:"id"`
@@ -180,7 +212,16 @@ func (s *Server) handleDeviceWrite(w http.ResponseWriter, r *http.Request) {
 			s.err(w, 400, "账号不能为空")
 			return
 		}
-		id := fmt.Sprintf("dev-%d", time.Now().UnixMilli())
+		/* 设备 ID 直接用可读名称（支持中文），便于在数据库 / 趋势数据里分辨；
+		   重名时追加短随机后缀，避免覆盖。 */
+		id := deviceIDFromName(name)
+		{
+			reg0 := s.loadDevices()
+			base := id
+			for n := 2; deviceIDExists(reg0.devices, id); n++ {
+				id = fmt.Sprintf("%s-%d", base, n)
+			}
+		}
 		d := device{
 			ID: id, Name: name, Host: host, Port: port, User: user,
 			Password: s.str(b["password"]), TLS: toBool(b["tls"]), Demo: toBool(b["demo"]),
@@ -250,6 +291,7 @@ func (s *Server) handleDeviceWrite(w http.ResponseWriter, r *http.Request) {
 	case "edit":
 		b, _ := s.readBody(r, 1<<20)
 		d := &reg.devices[idx]
+		oldID := d.ID
 		if v, ok := b["name"]; ok {
 			n := strings.TrimSpace(s.str(v))
 			if n == "" || len(n) > 60 {
@@ -257,6 +299,16 @@ func (s *Server) handleDeviceWrite(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			d.Name = n
+			/* 名称变更时，同步把数据标识改成新名称，并迁移历史数据，
+			   避免数据库 / 趋势里仍显示旧名字。 */
+			newID := deviceIDFromName(n)
+			if newID != "" && newID != oldID && !deviceIDExists(reg.devices, newID) {
+				d.ID = newID
+				if reg.activeID == oldID {
+					reg.activeID = newID
+				}
+				s.renameDeviceData(oldID, newID)
+			}
 		}
 		if v, ok := b["host"]; ok {
 			h := strings.TrimSpace(s.str(v))
@@ -656,4 +708,68 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		"avatar": s.readDirBase64(filepath.Join("user", "avatar"), `^[a-zA-Z0-9_-]+\.(png|jpe?g|gif|webp)$`),
 		"go":     true,
 	})
+}
+
+/* migrateDeviceIDs 启动时把历史随机 ID 的设备改成「显示名」作为 ID。
+   判定：ID 以 "dev-" 开头或形如 d_xxx，且对应的可读名称尚未被占用。
+   只迁移一次（迁移后 ID 即等于名称，不会被再次判定为随机 ID）。 */
+func (s *Server) migrateDeviceIDs() {
+	reg := s.loadDevices()
+	if len(reg.devices) == 0 {
+		return
+	}
+	changed := false
+	reg.mu.Lock()
+	for i := range reg.devices {
+		d := &reg.devices[i]
+		oldID := d.ID
+		isRandom := strings.HasPrefix(oldID, "dev-") || strings.HasPrefix(oldID, "d_")
+		if !isRandom || strings.TrimSpace(d.Name) == "" {
+			continue
+		}
+		newID := deviceIDFromName(d.Name)
+		if newID == "" || newID == oldID || deviceIDExists(reg.devices, newID) {
+			continue
+		}
+		d.ID = newID
+		if reg.activeID == oldID {
+			reg.activeID = newID
+		}
+		s.renameDeviceData(oldID, newID)
+		changed = true
+	}
+	reg.mu.Unlock()
+	if changed {
+		reg.save()
+	}
+}
+
+/* renameDeviceData 在设备改名（ID 随之改变）后，把各处引用旧 ID 的数据迁移到新 ID，
+   保证历史趋势 / 用量 / 授权 / 拓扑不丢失。 */
+func (s *Server) renameDeviceData(oldID, newID string) {
+	if oldID == "" || newID == "" || oldID == newID {
+		return
+	}
+	// 历史采样与用量
+	if s.cfg.Metrics != nil {
+		s.cfg.Metrics.RenameDevice(oldID, newID)
+	}
+	// 授权范围
+	if s.cfg.DB != nil {
+		s.cfg.DB.RenameDevice(oldID, newID)
+	}
+	// 拓扑：devices map 的 key
+	doc := s.loadTopo()
+	if v, ok := doc.Devices[oldID]; ok {
+		if doc.Devices == nil {
+			doc.Devices = map[string]topoDevice{}
+		}
+		if _, exists := doc.Devices[newID]; !exists {
+			doc.Devices[newID] = v
+		}
+		delete(doc.Devices, oldID)
+		s.saveTopo(doc)
+	}
+	// 断开旧 ID 的连接池条目；新 ID 会按需重连
+	s.cfg.Pool.Remove(oldID)
 }
