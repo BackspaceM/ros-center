@@ -494,7 +494,7 @@
 .ui-v2 .content.dash.pg-quickset .qs-adv-risk div div { margin-top: 4px; font-size: 11px; line-height: 1.6; color: var(--v2-ink-2); font-weight: 600; }
 .ui-v2 .content.dash.pg-quickset .qs-adv-risk div div:last-child { color: var(--v2-red); }
 .ui-v2 .content.dash.pg-quickset .qs-adv-body { padding: 14px 16px 16px; }
-/* 模板网格：两列卡片；展开项占满整行（右列展开时由 JS 挪到本行行首，保持原行号不换行） */
+/* 模板网格：两列卡片；展开项占满整行，由 JS 用 CSS order 调整显示顺序填补空洞（不动 DOM） */
 .ui-v2 .content.dash.pg-quickset .qs-adv-stack {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start;
 }
@@ -580,7 +580,10 @@
 }
 .ui-v2 .content.dash.pg-quickset .qs-adv-rows { display: grid; gap: 8px; margin-top: 12px; }
 .ui-v2 .content.dash.pg-quickset .qs-chain-idx {
-  grid-area: idx; align-self: end; display: grid; place-items: center;
+  /* 不要在这里设 grid-area: idx —— 桌面布局没有 grid-template-areas，
+     会被当成隐式具名线把序号甩到网格末尾，导致名称/网段整体错位。
+     响应式块里已有 nth-child 的显式 grid-area，不受影响。 */
+  align-self: end; display: grid; place-items: center;
   width: 22px; height: 22px; margin-bottom: 4px; border-radius: 50%;
   background: var(--v2-accent-soft); color: var(--v2-accent); font: 600 10px/1 var(--v2-mono);
 }
@@ -610,7 +613,7 @@
   background: var(--v2-surface); color: var(--v2-ink); font-size: 11.5px; outline: 0;
 }
 .ui-v2 .content.dash.pg-quickset .qs-cell select:focus { border-color: var(--v2-accent); }
-.ui-v2 .content.dash.pg-quickset .qs-cell-sm { max-width: 110px; }
+.ui-v2 .content.dash.pg-quickset .qs-cell-sm { max-width: 120px; }
 .ui-v2 .content.dash.pg-quickset .qs-rule-del {
   width: 26px; height: 30px; padding: 0; display: grid; place-items: center;
   border: 1px solid var(--v2-line-soft); border-radius: 7px;
@@ -627,14 +630,14 @@
   padding: 10px 12px; border: 1px solid var(--v2-line-soft); border-radius: 10px; background: var(--v2-surface-2); margin-top: 12px;
 }
 .ui-v2 .content.dash.pg-quickset .sg-global .qs-check { margin-top: 0; }
-.ui-v2 .content.dash.pg-quickset .sg-top { grid-template-columns: 22px minmax(180px,1.3fr) minmax(160px,1fr) 84px minmax(200px,1.4fr) 26px; }
+.ui-v2 .content.dash.pg-quickset .sg-top { grid-template-columns: 22px minmax(200px,1.3fr) minmax(180px,1fr) 96px minmax(220px,1.4fr) 26px; }
 .ui-v2 .content.dash.pg-quickset .sg-rule-row { padding: 10px 12px; }
 .ui-v2 .content.dash.pg-quickset .sg-cond,
 .ui-v2 .content.dash.pg-quickset .qs-rule-sub { display: grid; align-items: end; gap: 8px; margin-top: 8px; padding-left: 30px; }
 .ui-v2 .content.dash.pg-quickset .sg-cond-wifi { grid-template-columns: repeat(3, minmax(0,1fr)); }
 .ui-v2 .content.dash.pg-quickset .sg-cond-iface { grid-template-columns: minmax(0,1fr); }
 .ui-v2 .content.dash.pg-quickset .sg-cond-list { grid-template-columns: minmax(0,1fr); }
-.ui-v2 .content.dash.pg-quickset .qs-rule-sub { grid-template-columns: repeat(4, minmax(0,1fr)); }
+.ui-v2 .content.dash.pg-quickset .qs-rule-sub { grid-template-columns: repeat(4, minmax(140px,1fr)); }
 .ui-v2 .content.dash.pg-quickset .sg-cond[hidden],
 .ui-v2 .content.dash.pg-quickset .qs-rule-sub[hidden] { display: none !important; }
 .ui-v2 .content.dash.pg-quickset .sg-flags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding-left: 30px; }
@@ -873,11 +876,8 @@
   border: 1px solid var(--v2-line-soft); border-radius: 8px; background: var(--v2-surface-2);
 }
 .ui-v2 .content.dash.pg-quickset .ex-common label.qs-check { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; background: transparent; }
-/* 展开项保持半宽：内部网格改为可收缩列，避免固定最小宽度撑破卡片 */
+/* 展开项占满整行，沿用规则行的原始列宽，保证 VLAN ID / 网段 / 组名等输入框足够宽 */
 .ui-v2 .content.dash.pg-quickset .qs-adv-item.open .qs-adv-inline.qs-adv-inline-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ui-v2 .content.dash.pg-quickset .qs-adv-item.open .qs-rule-top { grid-template-columns: 22px repeat(4, minmax(0, 1fr)) 26px; }
-.ui-v2 .content.dash.pg-quickset .qs-adv-item.open .qs-rule-sub { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.ui-v2 .content.dash.pg-quickset .qs-adv-item.open .sg-top { grid-template-columns: 22px minmax(0, 1.3fr) minmax(0, 1fr) 64px minmax(0, 1.4fr) 26px; }
 
 /* webUI 设置：审计日志 / API Token 入口卡片（可点击） */
 .ui-v2 .content.dash .kpi.kpi-clickable { cursor: pointer; transition: border-color .16s, box-shadow .16s, transform .16s; }

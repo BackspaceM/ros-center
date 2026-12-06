@@ -479,6 +479,79 @@ func (s *Server) handleQuickSetup(w http.ResponseWriter, r *http.Request) {
 
 
 
+// ---- /api/quicksetup/apply-script：把整段 RouterOS 脚本下发到选中设备 ----
+// 进阶模板的脚本含 [find ...]、:if 等脚本语法，不能用逐行 c.Exec 执行；
+// 这里用 /system/script 建一个临时脚本再 run，让 RouterOS 自己解释，执行后删除临时脚本。
+func (s *Server) handleApplyScript(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		s.err(w, 405, "method not allowed")
+		return
+	}
+	b, _ := s.readBody(r, 1<<20)
+	script := strings.TrimSpace(s.str(b["script"]))
+	if script == "" {
+		s.err(w, 400, "脚本为空")
+		return
+	}
+	d := s.deviceFromBody(r, b)
+	if d == nil {
+		s.err(w, 400, "没有可用设备")
+		return
+	}
+	if d.Demo {
+		s.json(w, 200, map[string]any{"ok": true, "demo": true, "simulated": true, "executed": 0})
+		return
+	}
+	c, err := s.deviceClient(d)
+	if err != nil {
+		s.err(w, 400, "路由器未连接，未写入任何配置: "+err.Error())
+		return
+	}
+	name := "webui-apply-" + time.Now().Format("20060102150405") + "-" + strconv.Itoa(rand.Intn(100000))
+	// 清理可能残留的同名脚本（幂等）
+	rows, _ := execRows(c, "/system/script")
+	for _, row := range rows {
+		if strV(row, "name") == name {
+			_, _ = c.Exec("/system/script/remove", "=.id="+strV(row, ".id"))
+		}
+	}
+	// 备份：把 save 命令保留在脚本里（前端生成时已按勾选加入）
+	reply, err := c.Exec("/system/script/add", "=name="+name, "=source="+script, "=dont-require-permissions=no")
+	if err != nil || reply.Type == "trap" {
+		msg := "创建临时脚本失败"
+		if reply.Type == "trap" {
+			msg = reply.Message
+		} else if err != nil {
+			msg = err.Error()
+		}
+		s.err(w, 400, msg)
+		return
+	}
+	runReply, runErr := c.Exec("/system/script/run", "=number="+name)
+	// 无论执行成功与否都清理临时脚本
+	_, _ = c.Exec("/system/script/remove", "=numbers="+name)
+	if runErr != nil || runReply.Type == "trap" {
+		msg := "脚本执行失败"
+		if runReply.Type == "trap" {
+			msg = runReply.Message
+		} else if runErr != nil {
+			msg = runErr.Error()
+		}
+		s.err(w, 400, msg)
+		return
+	}
+	// 统计实际执行的命令数（去掉注释/空行）
+	lines := strings.Split(script, "\n")
+	executed := 0
+	for _, line := range lines {
+		t := strings.TrimSpace(line)
+		if t != "" && !strings.HasPrefix(t, "#") {
+			executed++
+		}
+	}
+	s.json(w, 200, map[string]any{"ok": true, "executed": executed, "script": name})
+}
+
 // ---- /api/wifi/scan ----
 
 func (s *Server) handleWifiScan(w http.ResponseWriter, r *http.Request) {

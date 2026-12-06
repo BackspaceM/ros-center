@@ -41,6 +41,7 @@ var routeCaps = map[string]string{
 	"GET /api/webui/backup":           "device:backup",
 	"POST /api/webui/restore":         "device:backup",
 	"POST /api/quicksetup/apply":      "quicksetup:apply",
+	"POST /api/quicksetup/apply-script": "quicksetup:apply",
 	"POST /api/routeros/import-file":  "config:write",
 	"POST /api/quicksetup/preview":    "view",
 	"POST /api/quicksetup/script":     "config:write",
@@ -459,6 +460,9 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 
 	case (p == "/api/quicksetup/preview" || p == "/api/quicksetup/script" || p == "/api/quicksetup/apply") && r.Method == "POST":
 		s.handleQuickSetup(w, r)
+
+	case p == "/api/quicksetup/apply-script" && r.Method == "POST":
+		s.handleApplyScript(w, r)
 
 	case p == "/api/update/status" && r.Method == "GET":
 		s.handleUpdateStatus(w, r)
