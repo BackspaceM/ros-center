@@ -471,6 +471,25 @@ func (s *Store) DeleteDeviceData(dev string) (int64, error) {
 	return total, nil
 }
 
+// RenameDevice 把历史采样数据里的设备标识从 old 改为 new（设备改名时用），
+// 保持趋势/用量数据连续，避免改名后统计归零。usage_selection 主键冲突时丢弃旧的。
+func (s *Store) RenameDevice(old, new string) (int64, error) {
+	if old == "" || new == "" || old == new {
+		return 0, nil
+	}
+	var total int64
+	for _, table := range []string{"traffic", "resource", "usage_selection"} {
+		res, err := s.db.Exec(`UPDATE OR IGNORE `+table+` SET device=? WHERE device=?`, new, old)
+		if err != nil {
+			continue
+		}
+		if n, e := res.RowsAffected(); e == nil {
+			total += n
+		}
+	}
+	return total, nil
+}
+
 func (s *Store) Close() error {
 	select {
 	case <-s.stop:

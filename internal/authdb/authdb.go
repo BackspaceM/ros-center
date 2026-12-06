@@ -993,3 +993,51 @@ func (d *DB) GetMeta(key string) string {
 	}
 	return v
 }
+
+// RenameDevice 把授权范围（group_device_scope.devices）里的设备 ID 从 old 改为 new。
+func (d *DB) RenameDevice(old, new string) error {
+	if old == "" || new == "" || old == new {
+		return nil
+	}
+	rows, err := d.db.Query(`SELECT group_id, devices FROM group_device_scope`)
+	if err != nil {
+		return err
+	}
+	type upd struct {
+		id    int64
+		devs  string
+	}
+	var updates []upd
+	for rows.Next() {
+		var id int64
+		var raw string
+		if rows.Scan(&id, &raw) != nil {
+			continue
+		}
+		var ids []string
+		if json.Unmarshal([]byte(raw), &ids) != nil {
+			continue
+		}
+		changed := false
+		for i, v := range ids {
+			if v == old {
+				ids[i] = new
+				changed = true
+			}
+		}
+		if changed {
+			b, _ := json.Marshal(ids)
+			updates = append(updates, upd{id: id, devs: string(b)})
+		}
+	}
+	rows.Close()
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, u := range updates {
+		tx.Exec(`UPDATE group_device_scope SET devices=? WHERE group_id=?`, u.devs, u.id)
+	}
+	return tx.Commit()
+}
