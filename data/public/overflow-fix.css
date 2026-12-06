@@ -53,3 +53,46 @@ code,
 
 /* 6. 不再对所有 title 元素强制 cursor:help。
       侧栏菜单项本身带 title，全局规则会让鼠标在整个左侧菜单上显示“问号”指针。 */
+
+/* ============================================================
+   7. 手机端（≤720px）表格两种形态统一：
+      styles.css 的通用「卡片化」只适合 td 带 data-label 的表格；
+      没有 data-label 的复杂表格（接口与地址、流量统计等）会被
+      38% 宽的空白伪元素垫片 + 旧 min-width:560px 顶出屏幕，值被裁掉。
+      A. td 带 data-label → 保持卡片化，去掉旧最小宽度，卡片按容器宽度排版；
+      B. td 无 data-label → 保留表格形态 + 横向滚动，不再套卡片布局。
+   ============================================================ */
+@media (max-width: 720px) {
+  /* A：卡片化表格适配容器宽度 */
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child[data-label]) > table.dt { min-width: 0; width: 100%; }
+
+  /* B：无 data-label 的表格恢复表格形态 + 横向滚动 */
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child:not([data-label])) { overflow-x: auto; }
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child:not([data-label])) > table.dt {
+    display: table; width: 100%; min-width: 700px; table-layout: fixed;
+  }
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child:not([data-label])) > table.dt > thead { display: table-header-group; }
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child:not([data-label])) > table.dt > tbody { display: table-row-group; }
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child:not([data-label])) > table.dt tr {
+    display: table-row; position: static; padding: 0; margin: 0;
+    border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  }
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child:not([data-label])) > table.dt th,
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child:not([data-label])) > table.dt td {
+    display: table-cell; width: auto; padding: 0 8px; height: 45px;
+    border: 0; border-bottom: 1px solid var(--v2-line-soft);
+    white-space: normal; overflow-wrap: anywhere; vertical-align: middle;
+  }
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child:not([data-label])) > table.dt td::before { display: none; }
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child:not([data-label])) > table.dt th:first-child,
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child:not([data-label])) > table.dt td:first-child { padding-left: 14px; }
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child:not([data-label])) > table.dt th:last-child,
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child:not([data-label])) > table.dt td:last-child { padding-right: 10px; }
+
+  /* 卡片化表格：行尾「更多」按钮单独靠右，不残留 38% 空白标签位 */
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child[data-label]) td:has(.row-more) { justify-content: flex-end; padding-top: 2px; }
+  .ui-v2 .content .table-scroll:has(> table.dt tbody tr td:first-child[data-label]) td:has(.row-more)::before { display: none; }
+}
+
+/* 8. WireGuard 概览卡：允许地址可能是很长的逗号列表，允许折行不裁切 */
+.ui-v2 .content.dash .route-spot .route-main b { overflow-wrap: anywhere; }

@@ -43,8 +43,9 @@
     </div>`;
     document.body.appendChild(backdrop);
     document.body.classList.add('ui-modal-open');
+    /* 点遮罩不关闭：编辑弹窗误点框外容易丢输入，只允许 ✕/取消/ESC 关闭 */
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop || e.target.closest('[data-ui-close]') || e.target.closest('[data-close]')) closeModal();
+      if (e.target.closest('[data-ui-close]') || e.target.closest('[data-close]')) closeModal();
     });
     const modal = backdrop.querySelector('.ui-modal');
     const bodyEl = modal.querySelector('.ui-modal-body');

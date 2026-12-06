@@ -15,37 +15,61 @@
   }
   function colName(th) { return th.dataset.sort || th.textContent.trim() || String([...th.parentElement.children].indexOf(th)); }
 
+  function colAt(table, idx) {
+    const cg = table.querySelector('colgroup');
+    return cg && cg.children[idx] ? cg.children[idx] : null;
+  }
+
+  /* 有 <colgroup> 的表格：列宽由 col 决定，同步写 col 才能生效 */
   function applyColWidth(table, idx, px) {
     for (const row of table.tBodies) {
       const cell = row.rows[0] && row.rows[0].cells[idx];
       if (cell) cell.style.width = px + 'px';
     }
-    const th = table.tHead.rows[0].cells[idx];
+    const th = table.tHead && table.tHead.rows[0] && table.tHead.rows[0].cells[idx];
     if (th) { th.style.width = px + 'px'; th.style.minWidth = px + 'px'; }
+    const col = colAt(table, idx);
+    if (col) col.style.width = px + 'px';
+  }
+
+  /* 拖动开始前把 colgroup 冻结为当前像素宽度，之后以 col 宽度为准 */
+  function freezeCols(table) {
+    const cg = table.querySelector('colgroup');
+    const head = table.tHead && table.tHead.rows[0];
+    if (!cg || !head) return;
+    [...cg.children].forEach((col, i) => {
+      if (col.style.width) return;
+      const th = head.cells[i];
+      if (th) col.style.width = Math.round(th.getBoundingClientRect().width) + 'px';
+    });
   }
 
   function dragCol(e, th, table, idx, key, handle) {
     e.preventDefault(); e.stopPropagation();
+    freezeCols(table);
     try { handle.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件无活动指针时忽略 */ }
     const w0 = th.getBoundingClientRect().width, x0 = e.clientX;
+    const col = colAt(table, idx);
     const move = (ev) => {
       const w = Math.max(44, Math.round(w0 + ev.clientX - x0));
       th.style.width = w + 'px'; th.style.minWidth = w + 'px';
+      if (col) col.style.width = w + 'px';
       for (const row of table.tBodies) {
         const cell = row.rows[0] && row.rows[0].cells[idx];
         if (cell) cell.style.width = w + 'px';
       }
     };
     const end = () => {
-      handle.removeEventListener('pointermove', move);
-      handle.removeEventListener('pointerup', end);
-      handle.removeEventListener('pointercancel', end);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
       colStore[key] = Math.round(th.getBoundingClientRect().width);
       write(COL_KEY, colStore);
     };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', end);
-    handle.addEventListener('pointercancel', end);
+    /* 挂 window 而非 handle：pointer capture 失效（部分触屏浏览器）时依然能拖 */
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
   }
 
   function decorateTh(th, table) {
@@ -63,6 +87,8 @@
     h.addEventListener('dblclick', (e) => {
       e.stopPropagation(); delete colStore[key]; write(COL_KEY, colStore);
       th.style.width = ''; th.style.minWidth = '';
+      const col = colAt(table, idx);
+      if (col) col.style.width = '';
       for (const row of table.tBodies) {
         const cell = row.rows[0] && row.rows[0].cells[idx];
         if (cell) cell.style.width = '';

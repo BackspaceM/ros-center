@@ -1715,14 +1715,15 @@ table tbody td { padding-top: 9px; padding-bottom: 9px; }
 .reboot-copy small { font-size: 11px; line-height: 1.5; color: var(--muted); }
 
 /* ---------- 28. 表头列宽调整手柄（卡片缩放手柄已取消） ---------- */
-.rz-col { position: absolute; right: -4px; top: 0; bottom: 0; width: 9px; cursor: col-resize; z-index: 4;
-  opacity: 0; transition: opacity .14s; touch-action: none; }
-/* 末列手柄贴住表格右缘，避免超出内容区产生 4px 横向滚动 */
-thead th:last-child > .rz-col { right: 0; }
-.rz-col::after { content: ''; position: absolute; left: 3px; top: 25%; bottom: 25%; width: 3px; border-radius: 99px;
-  background: var(--blue); }
-th:hover > .rz-col { opacity: .55; }
-.rz-col:hover { opacity: 1 !important; }
+/* 命中区 14px 完全位于表头内侧（避免被相邻 sticky 表头盖住）；
+   默认显示淡分隔线，悬停变主题色；触屏无 hover，分隔线同样常显。 */
+.rz-col { position: absolute; right: 0; top: 0; bottom: 0; width: 14px; cursor: col-resize; z-index: 6;
+  touch-action: none; }
+.rz-col::after { content: ''; position: absolute; right: 2px; top: 30%; bottom: 30%; width: 2px; border-radius: 99px;
+  background: color-mix(in srgb, var(--muted) 30%, transparent);
+  transition: background-color .12s ease, top .12s ease, bottom .12s ease; }
+th:hover > .rz-col::after { background: var(--blue); top: 22%; bottom: 22%; }
+.rz-col:hover::after, .rz-col:active::after { background: var(--blue); top: 22%; bottom: 22%; }
 
 /* ---------- 29. 连接状态精简 / 链路利用率 / 链路质量 / 安全状态 ---------- */
 .conn-panel { display: flex; flex-direction: column; }

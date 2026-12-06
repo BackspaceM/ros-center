@@ -5,6 +5,7 @@
 (function () {
   const NAV_GROUPS = [
     { id: 'overview', zh: '总览', en: 'Overview' },
+    { id: 'insight', zh: '洞察', en: 'Insight' },
     { id: 'network', zh: '网络', en: 'Network' },
     { id: 'system', zh: '系统', en: 'System' },
   ];
@@ -54,6 +55,11 @@
     { id: 'dashboard', group: 'overview', icon: 'i-gauge' },
     { id: 'topology', group: 'overview', icon: 'i-nodes' },
     { id: 'ipMonitor', group: 'overview', icon: 'i-pulse' },
+    { id: 'dpiApps', group: 'insight', icon: 'i-layers' },
+    { id: 'dpiPeople', group: 'insight', icon: 'i-users' },
+    { id: 'dpiDestinations', group: 'insight', icon: 'i-globe' },
+    { id: 'dpiProxy', group: 'insight', icon: 'i-route' },
+    { id: 'dpiRules', group: 'insight', icon: 'i-shield' },
     { id: 'logsCenter', group: 'system', icon: 'i-log' },
     { id: 'quickSetup', group: 'system', icon: 'i-sliders' },
   ];
@@ -66,6 +72,13 @@
       { kind: 'section', id: 'ipMonitor' },
     ] },
     { group: NAV_GROUPS[1], items: [
+      { kind: 'section', id: 'dpiApps' },
+      { kind: 'section', id: 'dpiPeople' },
+      { kind: 'section', id: 'dpiDestinations' },
+      { kind: 'section', id: 'dpiProxy' },
+      { kind: 'section', id: 'dpiRules' },
+    ] },
+    { group: NAV_GROUPS[2], items: [
       { kind: 'hub', id: 'ifHub' },
       { kind: 'hub', id: 'dhcpHub' },
       { kind: 'hub', id: 'routeHub' },
@@ -74,7 +87,7 @@
       { kind: 'hub', id: 'vpnHub' },
       { kind: 'hub', id: 'queueHub' },
     ] },
-    { group: NAV_GROUPS[2], items: [
+    { group: NAV_GROUPS[3], items: [
       { kind: 'hub', id: 'deviceHub' },
       { kind: 'hub', id: 'sysHub' },
       { kind: 'hub', id: 'userHub' },

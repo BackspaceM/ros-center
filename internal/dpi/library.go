@@ -1,0 +1,377 @@
+package dpi
+
+import (
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+)
+
+// 识别库：用户粘贴订阅链接（GitHub 仓库 / raw 列表），自动下载并应用。
+// 条目存放在 dpi.db 的 lib_entries，原始文件在 DATA_DIR/libraries/<id>/。
+
+func libValidURL(s string) (*url.URL, bool) {
+	u, err := url.Parse(strings.TrimSpace(s))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, false
+	}
+	return u, true
+}
+
+func libDefaultName(u *url.URL) string {
+	if owner, repo, _, ok := githubRepoRef(u); ok {
+		return owner + "/" + repo
+	}
+	base := path.Base(strings.TrimRight(u.Path, "/"))
+	if base != "" && base != "." && base != "/" {
+		if r := []rune(base); len(r) > 40 {
+			return string(r[:40])
+		}
+		return base
+	}
+	return u.Hostname()
+}
+
+func (s *Service) sourceDict(r LibSource) map[string]interface{} {
+	host := ""
+	if u, err := url.Parse(r.URL); err == nil {
+		host = u.Hostname()
+	}
+	return map[string]interface{}{
+		"id": r.ID, "name": r.Name, "url": r.URL, "host": host, "fmt": r.Fmt,
+		"enabled": r.Enabled, "entries": r.Entries, "apps": r.Apps, "bytes": r.Bytes,
+		"updated": r.Updated, "error": r.Error, "created": r.Created,
+	}
+}
+
+func (s *Service) apiLibList(w http.ResponseWriter, r *http.Request) {
+	list, err := s.DB.ListLibSources()
+	if err != nil {
+		writeErr(w, 500, "读取识别库失败："+err.Error())
+		return
+	}
+	sources := make([]map[string]interface{}, 0, len(list))
+	var enabled, entries, apps, activeApps int
+	for _, r := range list {
+		sources = append(sources, s.sourceDict(r))
+		entries += r.Entries
+		apps += r.Apps
+		if r.Enabled {
+			enabled++
+			activeApps += r.Apps
+		}
+	}
+	var unionApps, activeUnion int
+	_ = s.DB.DB().QueryRow(`SELECT COUNT(DISTINCT app_id) FROM lib_entries`).Scan(&unionApps)
+	_ = s.DB.DB().QueryRow(`SELECT COUNT(DISTINCT e.app_id) FROM lib_entries e JOIN lib_sources s ON s.id=e.lib_id WHERE s.enabled=1`).Scan(&activeUnion)
+	cl := s.Classifier()
+	builtinApps, builtinDoms := cl.BuiltinStats()
+	order, _ := s.libPriorityOrder()
+	writeJSON(w, 200, map[string]interface{}{
+		"sources": sources,
+		"priority": order,
+		"builtin": map[string]int{"apps": builtinApps, "domains": builtinDoms},
+		"asn":     s.Asn.Status(),
+		"auto_update": s.settingOr("lib_auto_update", "1") == "1",
+		"totals": map[string]int{
+			"sources": len(list), "enabled": enabled, "entries": entries,
+			"apps": apps, "union_apps": unionApps, "active_apps": activeApps, "active_union": activeUnion,
+		},
+	})
+}
+
+type libAddBody struct {
+	URL  string `json:"url"`
+	Name string `json:"name"`
+}
+
+func (s *Service) apiLibAdd(w http.ResponseWriter, r *http.Request) {
+	var req libAddBody
+	if !s.readJSON(w, r, &req) {
+		return
+	}
+	u, ok := libValidURL(req.URL)
+	if !ok {
+		writeErr(w, 400, "请粘贴有效的链接（http:// 或 https:// 开头）")
+		return
+	}
+	rawURL := strings.TrimSpace(req.URL)
+	if _, err := s.DB.LibSourceByURL(rawURL); err == nil {
+		writeErr(w, 409, "该链接已存在，可直接在列表中重新下载")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = libDefaultName(u)
+	}
+	if len([]rune(name)) > 64 {
+		writeErr(w, 400, "名称不能超过 64 个字")
+		return
+	}
+	id, err := s.DB.AddLibSource(name, rawURL)
+	if err != nil {
+		writeErr(w, 500, "保存失败："+err.Error())
+		return
+	}
+	syncErr := s.syncLibSource(id)
+	if syncErr == nil {
+		_ = s.ReloadClassifier()
+		s.kickReclassToday()
+	}
+	row, err := s.DB.GetLibSource(id)
+	if err != nil {
+		writeErr(w, 500, "读取识别库失败："+err.Error())
+		return
+	}
+	dict := s.sourceDict(*row)
+	dict["ok"] = syncErr == nil
+	if syncErr != nil {
+		dict["message"] = syncErr.Error()
+	}
+	writeJSON(w, 200, dict)
+}
+
+func (s *Service) libIDFromPath(p, suffix string) (int64, bool) {
+	rest := strings.TrimPrefix(p, "/admin/library/")
+	if suffix != "" {
+		rest = strings.TrimSuffix(rest, suffix)
+	}
+	id, err := strconv.ParseInt(strings.Trim(rest, "/"), 10, 64)
+	return id, err == nil && id > 0
+}
+
+// apiRulesAll 识别规则合并视图：自定义规则 + 已启用识别库条目（分页 / 过滤 / 搜索）。
+func (s *Service) apiRulesAll(w http.ResponseWriter, r *http.Request) {
+	qs := r.URL.Query()
+	offset, _ := strconv.Atoi(qs.Get("offset"))
+	limit, _ := strconv.Atoi(qs.Get("limit"))
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 60
+	}
+	rows, total, err := s.DB.RulesUnion(qs.Get("source"), qs.Get("kind"), strings.TrimSpace(qs.Get("q")), offset, limit)
+	if err != nil {
+		writeErr(w, 400, "读取识别规则失败："+err.Error())
+		return
+	}
+	if rows == nil {
+		rows = []RuleRow{}
+	}
+	s.annotateRuleClaims(rows)
+	writeJSON(w, 200, map[string]interface{}{"rows": rows, "total": total, "offset": offset, "limit": limit})
+}
+
+// annotateRuleClaims 仅当同一域名被不同来源分到不同应用时给行附加 claims，
+// 前端据此显示“冲突”标记与生效来源提示。
+func (s *Service) annotateRuleClaims(rows []RuleRow) {
+	var pats []string
+	seen := map[string]bool{}
+	for _, r := range rows {
+		if r.Src == "lib" && r.Kind == "domain" && !seen[r.Pattern] {
+			seen[r.Pattern] = true
+			pats = append(pats, r.Pattern)
+		}
+	}
+	if len(pats) == 0 {
+		return
+	}
+	claims, err := s.DB.PatternClaims(pats)
+	if err != nil {
+		return
+	}
+	for i := range rows {
+		r := &rows[i]
+		if r.Kind != "domain" {
+			continue
+		}
+		cl := claims[r.Pattern]
+		apps := map[string]bool{}
+		for _, c := range cl {
+			apps[c.AppID] = true
+		}
+		if len(apps) >= 2 {
+			r.Claims = cl
+		}
+	}
+}
+
+func (s *Service) apiLibRefresh(w http.ResponseWriter, r *http.Request, p string) {
+	id, ok := s.libIDFromPath(p, "/refresh")
+	if !ok {
+		writeErr(w, 400, "识别库 ID 不正确")
+		return
+	}
+	if _, err := s.DB.GetLibSource(id); err != nil {
+		writeErr(w, 404, "识别库不存在")
+		return
+	}
+	syncErr := s.syncLibSource(id)
+	if syncErr == nil {
+		_ = s.ReloadClassifier()
+		s.kickReclassToday()
+	}
+	row, err := s.DB.GetLibSource(id)
+	if err != nil {
+		writeErr(w, 500, "读取识别库失败："+err.Error())
+		return
+	}
+	dict := s.sourceDict(*row)
+	dict["ok"] = syncErr == nil
+	if syncErr != nil {
+		dict["message"] = syncErr.Error()
+	}
+	writeJSON(w, 200, dict)
+}
+
+func (s *Service) apiLibUpdate(w http.ResponseWriter, r *http.Request, p string) {
+	id, ok := s.libIDFromPath(p, "")
+	if !ok {
+		writeErr(w, 400, "识别库 ID 不正确")
+		return
+	}
+	row, err := s.DB.GetLibSource(id)
+	if err != nil {
+		writeErr(w, 404, "识别库不存在")
+		return
+	}
+	var req struct {
+		Enabled *bool   `json:"enabled"`
+		Name    *string `json:"name"`
+		URL     *string `json:"url"`
+	}
+	if !s.readJSON(w, r, &req) {
+		return
+	}
+	reload := false
+	needSync := false
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" {
+			writeErr(w, 400, "请填写名称")
+			return
+		}
+		if len([]rune(name)) > 64 {
+			writeErr(w, 400, "名称不能超过 64 个字")
+			return
+		}
+		if name != row.Name {
+			if err := s.DB.UpdateLibSourceRow(id, name, row.URL); err != nil {
+				writeErr(w, 500, "保存失败："+err.Error())
+				return
+			}
+			reload = true
+		}
+	}
+	if req.URL != nil {
+		u, ok := libValidURL(*req.URL)
+		if !ok {
+			writeErr(w, 400, "请粘贴有效的链接（http:// 或 https:// 开头）")
+			return
+		}
+		newURL := strings.TrimSpace(*req.URL)
+		if newURL != row.URL {
+			if other, err := s.DB.LibSourceByURL(newURL); err == nil && other.ID != id {
+				writeErr(w, 409, "该链接已存在")
+				return
+			}
+			_ = u
+			if err := s.DB.UpdateLibSourceRow(id, row.Name, newURL); err != nil {
+				writeErr(w, 500, "保存失败："+err.Error())
+				return
+			}
+			needSync = true
+			reload = true
+		}
+	}
+	if req.Enabled != nil && *req.Enabled != row.Enabled {
+		if err := s.DB.SetLibSourceEnabled(id, *req.Enabled); err != nil {
+			writeErr(w, 500, "保存失败："+err.Error())
+			return
+		}
+		reload = true
+	}
+	if needSync {
+		if syncErr := s.syncLibSource(id); syncErr != nil {
+			reload = true
+		}
+	}
+	if reload {
+		_ = s.ReloadClassifier()
+		s.kickReclassToday()
+	}
+	row, err = s.DB.GetLibSource(id)
+	if err != nil {
+		writeErr(w, 500, "读取识别库失败："+err.Error())
+		return
+	}
+	writeJSON(w, 200, s.sourceDict(*row))
+}
+
+func (s *Service) apiLibDelete(w http.ResponseWriter, r *http.Request, p string) {
+	id, ok := s.libIDFromPath(p, "")
+	if !ok {
+		writeErr(w, 400, "识别库 ID 不正确")
+		return
+	}
+	if _, err := s.DB.GetLibSource(id); err != nil {
+		writeErr(w, 404, "识别库不存在")
+		return
+	}
+	if err := s.DB.DeleteLibSourceRow(id); err != nil {
+		writeErr(w, 500, "删除失败："+err.Error())
+		return
+	}
+	s.removeLibDir(id)
+	_ = s.ReloadClassifier()
+	s.kickReclassToday()
+	writeJSON(w, 200, map[string]interface{}{"deleted": id})
+}
+
+// apiLibPriority 保存识别库优先级顺序（custom 始终最先、内置库固定垫底）
+func (s *Service) apiLibPriority(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Order []string `json:"order"`
+	}
+	if !s.readJSON(w, r, &req) {
+		return
+	}
+	list, err := s.DB.ListLibSources()
+	if err != nil {
+		writeErr(w, 500, "读取识别库失败："+err.Error())
+		return
+	}
+	ids := make([]int64, 0, len(list))
+	for _, r := range list {
+		ids = append(ids, r.ID)
+	}
+	order := normalizeLibPriority(strings.Join(req.Order, ","), ids)
+	if err := s.DB.PutSetting("lib_priority", strings.Join(order, ",")); err != nil {
+		writeErr(w, 500, "保存失败："+err.Error())
+		return
+	}
+	_ = s.ReloadClassifier()
+	s.kickReclassToday()
+	writeJSON(w, 200, map[string]interface{}{"ok": true, "priority": order})
+}
+
+// apiLibAuto 自动更新开关：关闭后只在手动「检查更新」时下载
+func (s *Service) apiLibAuto(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if !s.readJSON(w, r, &req) {
+		return
+	}
+	v := "0"
+	if req.Enabled {
+		v = "1"
+	}
+	if err := s.DB.PutSetting("lib_auto_update", v); err != nil {
+		writeErr(w, 500, "保存失败："+err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]interface{}{"ok": true, "enabled": req.Enabled})
+}

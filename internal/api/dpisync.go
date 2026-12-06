@@ -1,0 +1,385 @@
+package api
+
+import (
+	"log"
+	"net/netip"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/backspacem/ros-center-go/internal/dpi"
+	"github.com/backspacem/ros-center-go/internal/routeros"
+)
+
+const (
+	dpiIPFIXPort = "2055"
+	dpiTZSPPort  = "37008"
+	routerDstKey = "router_setup_dst"
+)
+
+// 定期把路由器上的 DHCP 租约 / ARP / IPv6 邻居同步进 DPI 终端库，
+// 用于展示设备主机名与内网地址（IPv4 + ULA IPv6）；
+// 同时每 10 分钟按保存的采集端地址校正一次 RouterOS 流量采集配置。
+func (s *Server) startDPIHostSync() {
+	if s.cfg.DPI == nil {
+		return
+	}
+	go func() {
+		time.Sleep(20 * time.Second)
+		for i := 0; ; i++ {
+			s.syncDPIHostsOnce()
+			if i%10 == 0 {
+				s.reconcileRouterSetup()
+			}
+			time.Sleep(60 * time.Second)
+		}
+	}()
+}
+
+func (s *Server) dpiTargetDevice() *device {
+	reg := s.loadDevices()
+	devs := reg.list()
+	var d *device
+	for i := range devs {
+		if devs[i].ID == reg.activeID {
+			d = &devs[i]
+			break
+		}
+	}
+	if d == nil {
+		for i := range devs {
+			if devs[i].Enabled {
+				d = &devs[i]
+				break
+			}
+		}
+	}
+	if d == nil || d.Demo || !d.Enabled {
+		return nil
+	}
+	return d
+}
+
+func (s *Server) syncDPIHostsOnce() {
+	d := s.dpiTargetDevice()
+	if d == nil {
+		return
+	}
+	c, err := s.deviceClient(d)
+	if err != nil {
+		return
+	}
+	s.syncDPIWANAddrs(c)
+	leases, err1 := execRows(c, "/ip/dhcp-server/lease")
+	arp, err2 := execRows(c, "/ip/arp")
+	neigh, err3 := execRows(c, "/ipv6/neighbor")
+	if err1 != nil || err2 != nil || err3 != nil {
+		return // 任一来源失败就保持上一份数据，避免把名字 / 地址清空
+	}
+	byMac := map[string]*dpi.RouterHost{}
+	var order []string
+	add := func(mac, name, addr string) {
+		mk, ok := dpi.NormMAC(mac)
+		if !ok {
+			return
+		}
+		h := byMac[mk]
+		if h == nil {
+			h = &dpi.RouterHost{Host: mk}
+			byMac[mk] = h
+			order = append(order, mk)
+		}
+		if name != "" {
+			h.Hostname = strings.TrimSpace(name)
+		}
+		if a, ok := dpi.NormIP(addr); ok {
+			h.Addrs = append(h.Addrs, a)
+		}
+	}
+	for _, row := range leases {
+		st := strings.ToLower(strV(row, "status"))
+		if st != "" && st != "bound" && st != "waiting" {
+			continue
+		}
+		add(strV(row, "mac-address"), strV(row, "host-name"), strV(row, "address"))
+	}
+	for _, row := range arp {
+		add(strV(row, "mac-address"), "", strV(row, "address"))
+	}
+	for _, row := range neigh {
+		add(strV(row, "mac-address"), "", strV(row, "address"))
+	}
+	list := make([]dpi.RouterHost, 0, len(order))
+	for _, k := range order {
+		list = append(list, *byMac[k])
+	}
+	if err := s.cfg.DPI.IngestRouterHosts(list); err != nil {
+		log.Printf("[dpi-sync] 写入终端信息失败: %v", err)
+	}
+}
+
+// syncDPIWANAddrs 识别路由器 WAN 侧（默认路由出口）的接口地址并交给 DPI 引擎排除：
+// 光猫 / 运营商 CGNAT 下发的 WAN 地址常落在私网段，默认 LAN 网段会误把它当成终端统计。
+func (s *Server) syncDPIWANAddrs(c *routeros.Client) {
+	routes, err := execRows(c, "/ip/route")
+	if err != nil {
+		return
+	}
+	addrs, err := execRows(c, "/ip/address")
+	if err != nil {
+		return
+	}
+	routes6, _ := execRows(c, "/ipv6/route")
+	addrs6, _ := execRows(c, "/ipv6/address")
+
+	ifaces := map[string]bool{}
+	collect := func(gw string) {
+		gw = strings.TrimSpace(gw)
+		if gw == "" {
+			return
+		}
+		if i := strings.IndexByte(gw, '%'); i >= 0 {
+			if face := strings.TrimSpace(gw[i+1:]); face != "" {
+				ifaces[face] = true
+			}
+			gw = strings.TrimSpace(gw[:i])
+		}
+		gwIP, perr := netip.ParseAddr(gw)
+		if perr != nil {
+			ifaces[gw] = true // 点到点链路（PPPoE 等）的网关直接是接口名
+			return
+		}
+		if gwIP.IsUnspecified() {
+			return
+		}
+		for _, a := range addrs {
+			if pfx, e := netip.ParsePrefix(strings.TrimSpace(strV(a, "address"))); e == nil && pfx.Contains(gwIP) {
+				ifaces[strV(a, "interface")] = true
+			}
+		}
+	}
+	active := func(r map[string]string) bool {
+		return !strings.EqualFold(strV(r, "disabled"), "true") && !strings.EqualFold(strV(r, "active"), "false")
+	}
+	for _, r := range routes {
+		if strings.TrimSpace(strV(r, "dst-address")) != "0.0.0.0/0" || !active(r) {
+			continue
+		}
+		for _, gw := range strings.Split(strV(r, "gateway"), ",") {
+			collect(gw)
+		}
+	}
+	for _, r := range routes6 {
+		if strings.TrimSpace(strV(r, "dst-address")) != "::/0" || !active(r) {
+			continue
+		}
+		for _, gw := range strings.Split(strV(r, "gateway"), ",") {
+			collect(gw)
+		}
+	}
+	if len(ifaces) == 0 {
+		return
+	}
+	ips := map[string]bool{}
+	take := func(rows []map[string]string) {
+		for _, a := range rows {
+			if ifaces[strV(a, "interface")] && !strings.EqualFold(strV(a, "disabled"), "true") {
+				if ip, _, ok := strings.Cut(strings.TrimSpace(strV(a, "address")), "/"); ok && ip != "" {
+					ips[ip] = true
+				}
+			}
+		}
+	}
+	take(addrs)
+	take(addrs6)
+	out := make([]string, 0, len(ips))
+	for ip := range ips {
+		out = append(out, ip)
+	}
+	sort.Strings(out)
+	s.cfg.DPI.SetWANExclude(out)
+}
+
+// ---- RouterOS 流量采集自动接入 ----
+
+func execTrap(c *routeros.Client, words ...string) error {
+	reply, err := c.Exec(words...)
+	if err != nil {
+		return err
+	}
+	if reply.Type == "trap" {
+		return apiError(reply.Message)
+	}
+	return nil
+}
+
+// reconcileRouterSetup 后台按已保存的采集端地址幂等校正 RouterOS 配置，
+// 用户手动删掉规则或重建路由器后无需再进页面操作。
+func (s *Server) reconcileRouterSetup() {
+	if s.cfg.DPI == nil {
+		return
+	}
+	dst, ok := s.cfg.DPI.DB.GetSetting(routerDstKey)
+	if !ok || strings.TrimSpace(dst) == "" {
+		return
+	}
+	actions, err := s.applyRouterDPIConfig(strings.TrimSpace(dst))
+	if err != nil {
+		if err.Error() != "没有可用的 RouterOS 设备" {
+			log.Printf("[dpi-setup] 自动接入校正失败: %v", err)
+		}
+		return
+	}
+	if len(actions) > 0 {
+		log.Printf("[dpi-setup] 已自动完成 RouterOS 采集配置: %s", strings.Join(actions, "；"))
+	}
+}
+
+// applyRouterDPIConfig 在 RouterOS 上幂等创建流量采集：
+// IPv4/IPv6 traffic-flow（IPFIX → 本机端口）、DNS/SNI 嗅探 mangle 规则（TZSP → 本机端口）。
+// 已存在的配置不会重复添加；返回本次实际执行的变更描述。
+func (s *Server) applyRouterDPIConfig(dst string) ([]string, error) {
+	d := s.dpiTargetDevice()
+	if d == nil {
+		return nil, apiError("没有可用的 RouterOS 设备")
+	}
+	c, err := s.deviceClient(d)
+	if err != nil {
+		return nil, err
+	}
+	var actions []string
+
+	// IPv4 流量采集
+	if rows, err := execRows(c, "/ip/traffic-flow"); err == nil && len(rows) > 0 {
+		en := strings.ToLower(strV(rows[0], "enabled"))
+		ifaces := strings.TrimSpace(strV(rows[0], "interfaces"))
+		if (en != "yes" && en != "true") || (ifaces != "" && !strings.EqualFold(ifaces, "all")) {
+			if err := execTrap(c, "/ip/traffic-flow/set", "=enabled=yes", "=interfaces=all",
+				"=active-flow-timeout=1m", "=inactive-flow-timeout=15s"); err != nil {
+				return actions, err
+			}
+			actions = append(actions, "启用 IPv4 流量采集")
+		}
+	} else if err != nil {
+		return actions, err
+	}
+	if added, err := ensureFlowTarget(c, "/ip/traffic-flow/target", dst, false); err != nil {
+		return actions, err
+	} else if added {
+		actions = append(actions, "添加 IPv4 IPFIX 目标 → "+dst+":"+dpiIPFIXPort)
+	}
+	n, err := ensureSniffRules(c, "/ip/firewall/mangle", dst, false)
+	if err != nil {
+		return actions, err
+	}
+	if n > 0 {
+		actions = append(actions, "添加 DNS/SNI 嗅探规则 ×"+itoa(n))
+	}
+
+	// IPv6 采集（设备不支持时静默跳过，不影响 IPv4 结果）
+	if rows, err := execRows(c, "/ipv6/traffic-flow"); err == nil && len(rows) > 0 {
+		en := strings.ToLower(strV(rows[0], "enabled"))
+		ifaces := strings.TrimSpace(strV(rows[0], "interfaces"))
+		if (en != "yes" && en != "true") || (ifaces != "" && !strings.EqualFold(ifaces, "all")) {
+			if err := execTrap(c, "/ipv6/traffic-flow/set", "=enabled=yes", "=interfaces=all",
+				"=active-flow-timeout=1m", "=inactive-flow-timeout=15s"); err == nil {
+				actions = append(actions, "启用 IPv6 流量采集")
+			}
+		}
+	}
+	if added, _ := ensureFlowTarget(c, "/ipv6/traffic-flow/target", dst, true); added {
+		actions = append(actions, "添加 IPv6 IPFIX 目标 → "+dst+":"+dpiIPFIXPort)
+	}
+	if n, _ := ensureSniffRules(c, "/ipv6/firewall/mangle", dst, true); n > 0 {
+		actions = append(actions, "添加 IPv6 DNS/SNI 嗅探规则 ×"+itoa(n))
+	}
+	return actions, nil
+}
+
+func itoa(n int) string {
+	if n <= 0 {
+		return "0"
+	}
+	var b [8]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
+
+// ensureFlowTarget 确认 IPFIX 目标已指向采集端，返回是否新增。
+func ensureFlowTarget(c *routeros.Client, base, dst string, tolerant bool) (bool, error) {
+	rows, err := execRows(c, base)
+	if err != nil {
+		if tolerant {
+			return false, nil
+		}
+		return false, err
+	}
+	for _, r := range rows {
+		if strings.EqualFold(strings.TrimSpace(strV(r, "dst-address")), dst) &&
+			strV(r, "port") == dpiIPFIXPort {
+			return false, nil
+		}
+	}
+	if err := execTrap(c, base+"/add", "=dst-address="+dst, "=port="+dpiIPFIXPort, "=version=ipfix"); err != nil {
+		if tolerant {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// ensureSniffRules 按 comment 识别自己创建过的嗅探规则，缺少才补，返回新增数量。
+// DNS：udp src-port 53（output + forward）；SNI：443 新连接首包（TCP + QUIC）。
+func ensureSniffRules(c *routeros.Client, base, dst string, tolerant bool) (int, error) {
+	rows, err := execRows(c, base)
+	if err != nil {
+		if tolerant {
+			return 0, nil
+		}
+		return 0, err
+	}
+	type sniff struct{ comment, chain, proto, portKey, portVal, extra string }
+	wanted := []sniff{
+		{"ROSDPI-DNS", "output", "udp", "src-port", "53", ""},
+		{"ROSDPI-DNS", "forward", "udp", "src-port", "53", ""},
+		{"ROSDPI-SNI", "forward", "tcp", "dst-port", "443", "connection-bytes=0-4000"},
+		{"ROSDPI-SNI", "forward", "udp", "dst-port", "443", "connection-bytes=0-4000"},
+	}
+	exists := func(w sniff) bool {
+		for _, r := range rows {
+			if strV(r, "comment") != w.comment || strV(r, "chain") != w.chain ||
+				strV(r, "protocol") != w.proto || strV(r, w.portKey) != w.portVal {
+				continue
+			}
+			return true
+		}
+		return false
+	}
+	added := 0
+	for _, w := range wanted {
+		if exists(w) {
+			continue
+		}
+		args := []string{"=chain=" + w.chain, "=protocol=" + w.proto, "=" + w.portKey + "=" + w.portVal}
+		if w.extra != "" {
+			args = append(args, "="+w.extra)
+		}
+		args = append(args, "=action=sniff-tzsp", "=sniff-target="+dst,
+			"=sniff-target-port="+dpiTZSPPort, "=comment="+w.comment)
+		words := append([]string{base + "/add"}, args...)
+		if err := execTrap(c, words...); err != nil {
+			if tolerant {
+				continue
+			}
+			return added, err
+		}
+		added++
+	}
+	return added, nil
+}

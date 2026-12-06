@@ -99,6 +99,20 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p := r.URL.Path
+	/* 流量识别（内置 DPI 服务）：读走 view，写要求 config:write */
+	if strings.HasPrefix(p, "/api/dpi/") {
+		if r.Method != "GET" && r.Method != "HEAD" && s.authEnabled() &&
+			!hasString(acc.Caps, "config:write") && !hasString(acc.Caps, "users:manage") {
+			s.err(w, 403, "权限不足 / insufficient capability: config:write")
+			return
+		}
+		if s.cfg.DPI == nil {
+			s.err(w, 503, "流量识别服务未启动")
+			return
+		}
+		s.cfg.DPI.ServeHTTP(w, r)
+		return
+	}
 	switch {
 	case p == "/api/logout" && r.Method == "POST":
 		s.cfg.DB.RevokeSession(s.sessionToken(r))

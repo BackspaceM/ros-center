@@ -65,6 +65,10 @@ mkdir -p data && docker compose up -d
 
 API（8728）默认明文，仅用于可信内网；公网请启用 API-SSL（8729）并配置证书，WebUI 前置 HTTPS 反向代理。`data/` 保存全部设置与统计，请整体持久化并限制权限。
 
+## 致谢
+
+内置流量识别（DPI）的应用规则库与分类结构参考了 [suyijun8182/ros-dpi](https://github.com/suyijun8182/ros-dpi)，并兼容其 `apps.yaml` / `apps_v2fly.yaml` 聚合规则库格式。仓库 `data/rules/` 中的规则库文件源自该项目（MIT 许可），在此表示感谢。
+
 ## 许可
 
 MIT

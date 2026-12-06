@@ -1,0 +1,429 @@
+package dpi
+
+import (
+	"fmt"
+	"log"
+	"net"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// Service 把 DPI 的存储、识别器、采集引擎、旁路代理和定时任务组装在一起，
+// 由 ros-center 主程序在 DATA_DIR 下创建并随进程启停（单容器内的原生实现）。
+
+const (
+	ipfixPort = 2055
+	tzspPort  = 37008
+
+	defaultLAN    = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fd00::/8"
+	defaultFakeIP = "198.18.0.0/15,fc00::/18"
+)
+
+type Service struct {
+	DataDir string
+	DB      *Store
+	TU      *TimeUtil
+	Asn     *AsnDB
+	Eng     *Engine
+	Proxy   *ProxyPoller
+
+	cls atomic.Pointer[Classifier]
+
+	// EnsureRouter 由 api.Server 注入：把 RouterOS 侧流量采集配置（traffic-flow +
+	// IPFIX 目标 + DNS/SNI 嗅探规则）按目标地址幂等地创建好，返回本次实际执行的变更列表。
+	EnsureRouter func(dst string) ([]string, error)
+
+	started  atomic.Bool
+	stop     chan struct{}
+	stopOnce sync.Once
+	wg       sync.WaitGroup
+}
+
+func Open(dataDir string) (*Service, error) {
+	st, err := OpenStore(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	s := &Service{DataDir: dataDir, DB: st, TU: NewTimeUtil("Asia/Shanghai"), Asn: NewAsnDB()}
+	s.Asn.Load(asnPath(dataDir))
+	SetAsnLookup(s.Asn.Lookup)
+	rules, err := st.ListRules()
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
+	libs, err := st.EnabledLibEntries()
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
+	order, libNames := s.libPriorityOrder()
+	cl, err := NewClassifier(rules, libs, s.Asn, order, libNames)
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
+	s.cls.Store(cl)
+	s.Eng = NewEngine(s)
+	s.Proxy = NewProxyPoller(s.Eng)
+	s.Eng.SetLAN(s.settingOr("lan_cidrs", defaultLAN), s.settingOr("fakeip_cidrs", defaultFakeIP),
+		s.settingOr("collector_allowed", ""))
+	s.Eng.SetWANExclude(splitList(s.settingOr("wan_exclude", "")))
+	s.applyProxy()
+	return s, nil
+}
+
+func (s *Service) settingOr(key, def string) string {
+	if v, ok := s.DB.GetSetting(key); ok && v != "" {
+		return v
+	}
+	return def
+}
+
+// SetWANExclude 持久化 RouterOS 侧检测到的 WAN 口地址，并交给引擎从终端统计中排除
+func (s *Service) SetWANExclude(ips []string) {
+	var clean []string
+	seen := map[string]bool{}
+	for _, ip := range ips {
+		if ip = strings.TrimSpace(ip); ip != "" && !seen[ip] {
+			seen[ip] = true
+			clean = append(clean, ip)
+		}
+	}
+	sort.Strings(clean)
+	cur := splitList(s.settingOr("wan_exclude", ""))
+	sort.Strings(cur)
+	if strings.Join(clean, ",") != strings.Join(cur, ",") {
+		if err := s.DB.PutSetting("wan_exclude", strings.Join(clean, ",")); err != nil {
+			log.Printf("[dpi] 保存 WAN 地址排除表失败：%v", err)
+		}
+	}
+	s.Eng.SetWANExclude(clean)
+}
+
+func (s *Service) Classifier() *Classifier { return s.cls.Load() }
+
+// Bounds 返回统计区间 [start, end)；未知区间按今天处理
+func (s *Service) Bounds(rng string) (int64, int64) {
+	if !s.TU.ValidRange(rng) {
+		rng = "today"
+	}
+	return s.TU.RangeBounds(rng, time.Now().Unix())
+}
+
+// ReloadClassifier 规则 / 识别库变化后重建识别器（原子换指针，进行中的请求不受影响）
+func (s *Service) ReloadClassifier() error {
+	rules, err := s.DB.ListRules()
+	if err != nil {
+		return err
+	}
+	libs, err := s.DB.EnabledLibEntries()
+	if err != nil {
+		return err
+	}
+	order, libNames := s.libPriorityOrder()
+	cl, err := NewClassifier(rules, libs, s.Asn, order, libNames)
+	if err != nil {
+		return err
+	}
+	s.cls.Store(cl)
+	ClearInsightCache()
+	return nil
+}
+
+// libPriorityOrder 读取并规范化识别库优先级（token：custom / lib:<id>），
+// 同时返回 token → 库名称映射，用于应用来源标注。
+func (s *Service) libPriorityOrder() ([]string, map[string]string) {
+	list, err := s.DB.ListLibSources()
+	if err != nil {
+		list = nil
+	}
+	ids := make([]int64, 0, len(list))
+	names := map[string]string{}
+	for _, r := range list {
+		ids = append(ids, r.ID)
+		names["lib:"+strconv.FormatInt(r.ID, 10)] = r.Name
+	}
+	return normalizeLibPriority(s.settingOr("lib_priority", ""), ids), names
+}
+
+// normalizeLibPriority 规范化优先级列表：保留合法 token 的原顺序，
+// custom 始终最先（设计稿约定），缺失的库按 id 从新到旧插在 custom 之后。
+func normalizeLibPriority(raw string, ids []int64) []string {
+	valid := map[string]bool{"custom": true}
+	for _, id := range ids {
+		valid["lib:"+strconv.FormatInt(id, 10)] = true
+	}
+	seen := map[string]bool{"custom": true}
+	out := []string{"custom"}
+	var rest []string
+	for _, tok := range strings.Split(raw, ",") {
+		tok = strings.TrimSpace(tok)
+		if tok == "" || tok == "custom" || tok == "builtin" || seen[tok] || !valid[tok] {
+			continue
+		}
+		seen[tok] = true
+		rest = append(rest, tok)
+	}
+	sorted := append([]int64(nil), ids...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] > sorted[j] })
+	for _, id := range sorted {
+		tok := "lib:" + strconv.FormatInt(id, 10)
+		if !seen[tok] {
+			seen[tok] = true
+			out = append(out, tok)
+		}
+	}
+	return append(out, rest...)
+}
+
+// ---------------------------------------------------------------- 设置
+
+func (s *Service) applyProxy() {
+	url := s.settingOr("singbox_url", "")
+	secret := s.settingOr("singbox_secret", "")
+	s.Proxy.Configure(url, secret)
+	ips := splitList(s.settingOr("proxy_ips", ""))
+	if len(ips) == 0 {
+		if h := s.Proxy.HostIP(); h != "" {
+			ips = []string{h}
+		}
+	}
+	s.Eng.SetProxy(ips, s.Proxy.Enabled())
+}
+
+func splitList(text string) []string {
+	var out []string
+	for _, part := range strings.FieldsFunc(text, func(r rune) bool {
+		return r == ',' || r == '\n' || r == ' ' || r == '\t'
+	}) {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// SettingsView 管理页读的配置：端口 + mihomo 集成（不含密钥本身）
+func (s *Service) SettingsView() map[string]interface{} {
+	url := s.settingOr("singbox_url", "")
+	return map[string]interface{}{
+		"ports": map[string]interface{}{"http": 0, "ipfix": ipfixPort, "tzsp": tzspPort},
+		"integrations": map[string]interface{}{
+			"singbox_url": url,
+			"has_secret":  s.settingOr("singbox_secret", "") != "",
+			"proxy_ips":   s.settingOr("proxy_ips", ""),
+			"proxy_auto":  hostIPOf(url),
+		},
+	}
+}
+
+// SaveSettings 更新 mihomo 集成（地址 / 密钥 / 代理主机 IP）和可选 LAN 网段，返回最新视图
+func (s *Service) SaveSettings(body map[string]interface{}) (map[string]interface{}, error) {
+	proxyChanged := false
+	if v, ok := body["singbox_url"].(string); ok {
+		v = strings.TrimSpace(v)
+		if v != "" && !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "https://") {
+			return nil, fmt.Errorf("地址要以 http:// 或 https:// 开头，例如 http://192.168.1.2:9090")
+		}
+		if err := s.DB.PutSetting("singbox_url", v); err != nil {
+			return nil, err
+		}
+		proxyChanged = true
+	}
+	if v, ok := body["singbox_secret"].(string); ok {
+		if v = strings.TrimSpace(v); v != "" {
+			if err := s.DB.PutSetting("singbox_secret", v); err != nil {
+				return nil, err
+			}
+			proxyChanged = true
+		}
+	}
+	if v, ok := body["proxy_ips"].(string); ok {
+		text := strings.Join(splitList(v), ",")
+		if err := s.DB.PutSetting("proxy_ips", text); err != nil {
+			return nil, err
+		}
+		proxyChanged = true
+	}
+	if v, ok := body["lan_cidrs"].(string); ok {
+		text := strings.Join(splitList(v), ",")
+		if text != "" {
+			bad := 0
+			for _, part := range strings.Split(text, ",") {
+				if part == "" {
+					continue
+				}
+				if len(parseCIDRs(part)) == 0 {
+					bad++
+				}
+			}
+			if bad > 0 {
+				return nil, fmt.Errorf("无效网段：%s", text)
+			}
+		}
+		if err := s.DB.PutSetting("lan_cidrs", text); err != nil {
+			return nil, err
+		}
+		if text == "" {
+			text = defaultLAN
+		}
+		s.Eng.SetLAN(text, s.settingOr("fakeip_cidrs", defaultFakeIP), s.settingOr("collector_allowed", ""))
+	}
+	if proxyChanged {
+		s.applyProxy()
+	}
+	return s.SettingsView(), nil
+}
+
+// ---------------------------------------------------------------- 启停
+
+func (s *Service) Start() {
+	if s.started.Swap(true) {
+		return
+	}
+	s.stop = make(chan struct{})
+	s.Eng.LoadState()
+	s.Proxy.Configure(s.settingOr("singbox_url", ""), s.settingOr("singbox_secret", ""))
+	s.listenUDP(ipfixPort, s.Eng.OnIPFIX)
+	s.listenUDP(tzspPort, s.Eng.OnTZSP)
+
+	s.wg.Add(1)
+	go s.flushLoop()
+	s.wg.Add(1)
+	go s.asnLoop()
+	s.wg.Add(1)
+	go s.reclassLoop()
+	s.wg.Add(1)
+	go s.libAutoLoop()
+}
+
+func (s *Service) listenUDP(port int, handle func([]byte, string)) {
+	conn, err := net.ListenPacket("udp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		conn, err = net.ListenPacket("udp4", fmt.Sprintf("0.0.0.0:%d", port))
+	}
+	if err != nil {
+		log.Printf("[dpi] 监听 udp/%d 失败：%v", port, err)
+		return
+	}
+	udp, ok := conn.(*net.UDPConn)
+	if !ok {
+		conn.Close()
+		return
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		<-s.stop
+		udp.Close()
+	}()
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		buf := make([]byte, 65535)
+		for {
+			n, addr, err := udp.ReadFromUDP(buf)
+			if err != nil {
+				select {
+				case <-s.stop:
+					return
+				default:
+					continue
+				}
+			}
+			ip := ""
+			if addr != nil {
+				ip = addr.IP.String()
+			}
+			handle(buf[:n], ip)
+		}
+	}()
+}
+
+func (s *Service) flushLoop() {
+	defer s.wg.Done()
+	flush := time.NewTicker(10 * time.Second)
+	mem := time.NewTicker(5 * time.Minute)
+	clean := time.NewTicker(time.Hour)
+	proxy := time.NewTicker(5 * time.Second)
+	defer flush.Stop()
+	defer mem.Stop()
+	defer clean.Stop()
+	defer proxy.Stop()
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-flush.C:
+			s.Eng.Flush(false)
+		case <-proxy.C:
+			s.Proxy.Poll()
+		case <-mem.C:
+			s.Eng.CleanupMemory()
+			s.Eng.DNS.Purge(time.Now().Unix())
+			s.Eng.Names.Purge(time.Now().Unix())
+		case <-clean.C:
+			if err := s.DB.Cleanup(nil); err != nil {
+				log.Printf("[dpi] 清理过期数据失败：%v", err)
+			}
+		}
+	}
+}
+
+func (s *Service) asnLoop() {
+	defer s.wg.Done()
+	select {
+	case <-s.stop:
+		return
+	case <-time.After(time.Minute):
+	}
+	s.Asn.Update(s.DataDir, false)
+	t := time.NewTicker(6 * time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-t.C:
+			s.Asn.Update(s.DataDir, false)
+		}
+	}
+}
+
+func (s *Service) reclassLoop() {
+	defer s.wg.Done()
+	select {
+	case <-s.stop:
+		return
+	case <-time.After(15 * time.Minute):
+	}
+	s.AutoReclassify()
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-t.C:
+			s.AutoReclassify()
+		}
+	}
+}
+
+func (s *Service) Close() {
+	s.stopOnce.Do(func() {
+		if s.stop != nil {
+			close(s.stop)
+		}
+	})
+	s.wg.Wait()
+	if s.started.Load() {
+		s.Eng.Flush(true)
+	}
+	s.DB.Close()
+}

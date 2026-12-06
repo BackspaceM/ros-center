@@ -16,8 +16,34 @@ services:
       TZ: Asia/Shanghai
       # 应用内替换二进制后靠该策略自动拉起；不映射 docker.sock 时也需要它。
       ROS_RESTART_POLICY: unless-stopped
+      # 流量洞察：反向代理同 compose 网络内的 ros-dpi（见下方服务）
+      DPI_URL: http://ros-dpi:8080
+      DPI_USER: admin
+      DPI_PASSWORD: ${DPI_PASSWORD:?请在 .env 中设置 DPI_PASSWORD（同时作为 ros-dpi 的 admin 密码）}
+    depends_on:
+      - ros-dpi
+
+  # 流量识别 sidecar（FastAPI + IPFIX/TZSP 采集 + 识别库），Web 端口不对外发布，
+  # 仅由 ros-center 通过 compose 内网 http://ros-dpi:8080 访问。
+  ros-dpi:
+    image: suyijun8182/ros-dpi:latest
+    container_name: ros-dpi
+    restart: unless-stopped
+    ports:
+      - "2055:2055/udp"     # IPFIX / NetFlow：RouterOS Traffic Flow 发到这里
+      - "37008:37008/udp"   # TZSP：RouterOS 镜像的 DNS 应答与 TLS/QUIC 握手包
+    volumes:
+      - ./ros-dpi-data:/app/data
+    environment:
+      TZ: Asia/Shanghai
+      DATABASE_URL: sqlite:////app/data/rosdpi.db
+      # admin 账号初始密码（与 ros-center 的 DPI_PASSWORD 保持一致）
+      ADMIN_PASSWORD: ${DPI_PASSWORD:?请在 .env 中设置 DPI_PASSWORD}
+      # LAN_CIDRS 留空使用默认值 10/8, 172.16/12, 192.168/16, fd00::/8，可按需覆盖：
+      # LAN_CIDRS: 192.168.88.0/24
 
 # First run: open http://<host-ip>:10086 and create the first administrator,
 # then add your RouterOS device under "Devices & firmware".
 # All settings and stats live in ./data — persist it and restrict its permissions.
+# 流量洞察数据保存在 ./ros-dpi-data（SQLite），与应用数据分开备份。
 # To change the port, update both "ports" and PORT (e.g. 8080:8080 / PORT: 8080).

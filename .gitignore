@@ -11,4 +11,5 @@ data/auth.json
 # Build artifacts / local drafts — not part of the release
 /ros-center
 /design/
+/.trash-dead/
 *.syso

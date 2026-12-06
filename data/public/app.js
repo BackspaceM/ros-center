@@ -443,7 +443,11 @@ const qualityShared = createSharedLoader('quality-data', (q) => {
     + (p.device ? '&device=' + encodeURIComponent(p.device) : '')
     + (p.targets ? '&targets=' + p.targets : '');
 }, 6000);
-window.sharedData = { logs: logsShared, devices: devicesShared, update: updateShared, interfaces: interfacesShared, quality: qualityShared, ipAddresses: ipAddressesShared, ipv6Addresses: ipv6AddressesShared, netwatch: netwatchShared, audit: auditShared };
+/* DPI 统计/管理读接口也纳入共享源：按 path 分桶（含 query），TTL 内并发去重。
+   后端每 10s 落库一次，读取 TTL 取 2500ms：既挡住同一时刻的重复请求，
+   又能让前端 5s 轮询稳定拿到新数据。写操作后由 clearDpiData 强制失效。 */
+const dpiShared = createSharedLoader('dpi-data', (p) => '/api/dpi' + (p || ''), 2500);
+window.sharedData = { logs: logsShared, devices: devicesShared, update: updateShared, interfaces: interfacesShared, quality: qualityShared, ipAddresses: ipAddressesShared, ipv6Addresses: ipv6AddressesShared, netwatch: netwatchShared, audit: auditShared, dpi: dpiShared };
 /* 切换设备时清空按设备隔离的缓存，避免 TTL 内显示上一台设备的数据 */
 window.clearSharedData = () => Object.values(window.sharedData).forEach((x) => x.clear());
 window.loadLogsData = (force) => logsShared.load(force);
@@ -455,6 +459,9 @@ window.loadIpv6AddressesData = (force) => ipv6AddressesShared.load(force);
 window.loadNetwatchData = (force) => netwatchShared.load(force);
 window.loadAuditData = (force) => auditShared.load(force);
 window.loadQualityData = (q, force) => qualityShared.load(force, q);
+/* DPI：loadDpiData(path, force) 读；写操作后 clearDpiData() 让所有分桶立即失效 */
+window.loadDpiData = (p, force) => dpiShared.load(force, p);
+window.clearDpiData = () => dpiShared.clear();
 
 /* ================= 主题：配色风格 × 深浅模式 两套独立维度 =================
    theme = 配色风格；mode = light / dark / system，可任意组合，例如「深色 + 樱粉」。 */
@@ -647,7 +654,7 @@ function openModal(title, bodyHtml, footHtml, onMount) {
   if (onMount) onMount($('modal'));
 }
 function closeModal() { $('modalMask').hidden = true; $('modal').innerHTML = ''; }
-$('modalMask').addEventListener('click', (e) => { if (e.target === $('modalMask')) closeModal(); });
+/* 点遮罩不关闭：编辑弹窗误点框外容易丢输入，只允许 ✕/取消/ESC 关闭 */
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('modalMask').hidden) closeModal(); });
 
 function confirmModal(title, msg, danger, onConfirm) {
@@ -765,6 +772,7 @@ document.addEventListener('keydown', (e) => {
 /* 按分类 id 匹配图标，未命中时按名称关键字兜底 */
 const SECTION_ICONS = {
   dashboard: 'gauge', trafficStats: 'chart', connections: 'link', ipMonitor: 'speed',
+  dpiApps: 'layers', dpiPeople: 'users', dpiDestinations: 'globe', dpiProxy: 'route', dpiRules: 'shield',
   quickSetup: 'sliders', updates: 'package',
   interfaces: 'ethernet', ipAddresses: 'ip', dhcpClients: 'monitor', dhcpServers: 'server',
   dhcpNetworks: 'subnet', dhcpLeases: 'clipboard', dhcpOptions: 'tag', dhcpOptionSets: 'clipboard', dns: 'globe', dnsStatic: 'pin',
@@ -810,6 +818,7 @@ function iconSvg(name) {
     chart: '<path d="M2 14V8M6 14V4M10 14v-4M14 14V6" stroke="currentColor" stroke-width="2" fill="none"/>',
     tools: '<path d="M13.2 2.8a3.5 3.5 0 0 0-4.6 4.5L3.4 12.5a1.3 1.3 0 0 0 1.8 1.8l5.2-5.2a3.5 3.5 0 0 0 4.6-4.6l-2.4 2.4-2-.5-.6-1.8z"/>',
     link: '<path d="M6 10l4-4"/><path d="M7.5 4.5 9 3a3 3 0 0 1 4.2 4.2l-1.7 1.7"/><path d="M8.5 11.5 7 13a3 3 0 0 1-4.2-4.2l1.7-1.7"/>',
+    layers: '<path d="M8 2 14 5 8 8 2 5z"/><path d="M2 8l6 3 6-3M2 11l6 3 6-3"/>',
     ethernet: '<rect x="2" y="5" width="12" height="7" rx="1"/><path d="M5 2v3M8 2v3M11 2v3M5 12v2M8 12v2M11 12v2"/>',
     ip: '<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"/>',
     monitor: '<rect x="2" y="3" width="12" height="8" rx="1"/><path d="M1 13h14M6 11h4"/>',
@@ -1495,8 +1504,15 @@ async function boot() {
   /* WebUI 权限：按能力裁剪菜单，缺少 config:write 时关闭所有写操作 */
   filterSchemaByAccess();
   const urlSection = new URLSearchParams(location.search).get('section');
-  const saved = urlSection || localStorage.getItem('ros-traffic-section');
+  const DPI_OLD = { dpiInsight: 'dpiApps' };
+  const saved0 = urlSection || localStorage.getItem('ros-traffic-section');
+  const saved = DPI_OLD[saved0] || saved0;
   if (saved && state.schema.sections.some((s) => s.id === saved)) state.section = saved;
+  if (DPI_OLD[urlSection]) {
+    const u = new URL(location.href);
+    u.searchParams.set('section', DPI_OLD[urlSection]);
+    history.replaceState(null, '', u);
+  }
   if (state.section === 'dataPolicy' || state.section === 'webuiBackup' || state.section === 'updates') state.section = 'webuiSettings';
   if (!localStorage.getItem('ros-traffic-groups')) {
     state.collapsedGroups = new Set(state.schema.groups.filter((g) => g.id !== 'overview').map((g) => g.id));
