@@ -172,7 +172,7 @@
   const isIpv4 = (s) => /^(\d{1,3}\.){3}\d{1,3}$/.test(s) && s.split('.').every((n) => Number(n) <= 255);
   const lineList = (id) => String(($(id) || {}).value || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   /* ================= 扩展模块 6/7/8/9/10/11/12/13/15/17/18（数据驱动） =================
-     每个模块独立开关、独立生成 .rsc、独立撤销注释标记；统一支持「下发前备份 + 回滚提示」。 */
+     每个模块独立生成 .rsc、独立撤销注释标记；统一支持「下发前备份 + 回滚提示」。 */
   const TL = (s) => { const p = String(s).split('|'); return L(p[0], p[1] || p[0]); };
   /* ---- fake-ip + 静态路由（置于进阶配置第一位）----
      原理：ROS 把指定域名的 DNS 查询 FWD 到网关上的 fake-ip DNS（如 198.18.0.2）→
@@ -182,7 +182,6 @@
     title: 'fake-ip + 静态路由|fake-ip + static route',
     sub: '域名交给网关 fake-ip DNS，假 IP 段走静态路由|Forward domains to gateway fake-ip DNS, route the fake-IP range via a static route',
     fields: [
-      { id: 'tgwOn', t: 'check', l: '启用此模块|Enable module', d: true },
       { id: 'tgwDomains', t: 'area', l: '分流域名（一行一个，自动覆盖子域）|Domains (one per line, subdomains included)', d: 'google.com', rows: 6, ph: 'google.com\nyoutube.com' },
       { id: 'tgwDns', t: 'text', l: 'fake-ip DNS 地址（网关监听）|fake-ip DNS address (listening on gateway)', d: '198.18.0.2', ph: '198.18.0.2' },
       { id: 'tgwGateway', t: 'text', l: '旁路网关 IP（静态路由下一跳）|Bypass gateway IP (static route next hop)', d: '192.168.88.66', ph: '192.168.88.66' },
@@ -191,7 +190,6 @@
     note: '生成 /ip dns static FWD（match-subdomain=yes）+ 假 IP 段静态路由 + srcnat masquerade。网关需运行 Clash/Mihomo 等支持 fake-ip 的程序并监听该 DNS 地址；ROS 需开启 allow-remote-requests（脚本内给提示）。客户端 DoH/DoT 会绕过 DNS 转发，本方案对其不生效。规则统一注释 #webui-tgw，可精准撤销。',
     gen: (g) => {
       const { v, c, rq, L, lines, warns, lineList } = g;
-      if (!c('tgwOn')) return { skip: true };
       const fakeDns = String(v('tgwDns') || '').trim();
       const gw = String(v('tgwGateway') || '').trim();
       const cidr = String(v('tgwFakeCidr') || '').trim();
@@ -224,13 +222,180 @@
       return {};
     },
   };
+  /* ---- 子网 SOCKS5 / L2TP 出口路由（紧跟 fake-ip 之后）----
+     来源：RouterOS 基于子网的 SOCKS5 / L2TP 出口路由方案。
+     原理：按子网/VLAN 分组 → mangle 打 routing-mark → 独立 routing table
+           默认路由指向 L2TP 接口或 SOCKS5 容器 veth 网关；lookup-only-in-table
+           保证隧道/容器断了不回落主 WAN；MSS clamp 与组间隔离可选。 */
+  const SUBEG_MODULE = {
+    id: 'subeg', icon: 'i-route', tag: 'webui-subeg', apply: true,
+    title: '子网 SOCKS5 / L2TP 出口路由|Subnet SOCKS5 / L2TP egress',
+    sub: '按子网/VLAN 分组，每组独立出口；断线即断网防 IP 漂移|Per-subnet/VLAN groups, independent egress; fail-close prevents IP drift',
+    fields: [
+      { id: 'subegMode', t: 'sel', l: '出口模式|Egress mode', d: 'both', o: [
+        ['both', 'L2TP + SOCKS5（SOCKS5 自动建容器）|L2TP + SOCKS5 (auto-create container)'],
+        ['l2tp', '仅 L2TP|L2TP only'],
+        ['socks', '仅 SOCKS5（自动建容器）|SOCKS5 only (auto-create container)'],
+      ] },
+      { id: 'subegTrunk', t: 'text', l: 'LAN trunk 接口（接 AP/交换机）|LAN trunk interface (to AP/switch)', d: 'ether2', ph: 'ether2' },
+      { id: 'subegWan', t: 'text', l: 'WAN 接口|WAN interface', d: 'ether1', ph: 'ether1' },
+      { id: 'subegRows', t: 'area', rows: 8,
+        l: '出口分组（每行：组名,VLAN ID,网段,网关IP,出口类型,出口端点）<br>l2tp 端点=接口名；socks 端点留空=自动用容器 IP|Groups (name,vlan,cidr,gateway,type,endpoint)<br>l2tp: interface name; socks: blank endpoint = auto container IP',
+        d: 'l2tp-1,12,10.1.1.0/24,10.1.1.1,l2tp,l2tp-01\nsocks-1,11,10.0.1.0/24,10.0.1.1,socks,' },
+      /* ---- L2TP：仅 L2TP / 两者都支持时显示 ---- */
+      { id: 'subegL2tpServer', t: 'text', l: 'L2TP 服务器（留空则复用已建接口）|L2TP server (blank = reuse existing interface)', d: '', ph: '1.2.3.4', show: { id: 'subegMode', in: ['both', 'l2tp'] } },
+      { id: 'subegL2tpUser', t: 'text', l: 'L2TP 账号|L2TP username', d: '', ph: 'user01', show: { id: 'subegMode', in: ['both', 'l2tp'] } },
+      { id: 'subegL2tpPass', t: 'pass', l: 'L2TP 密码|L2TP password', d: '', ph: '', show: { id: 'subegMode', in: ['both', 'l2tp'] } },
+      { id: 'subegL2tpSecret', t: 'text', l: 'IPsec PSK（use-ipsec=yes 时必填）|IPsec PSK (required with use-ipsec)', d: '', ph: '', show: { id: 'subegMode', in: ['both', 'l2tp'] } },
+      /* ---- SOCKS5 容器：仅 SOCKS5 / 两者都支持时显示 ---- */
+      { id: 'subegSocksImage', t: 'text', l: 'SOCKS5 隧道容器镜像|Container image', d: 'wiktorbgu/hev-socks5-tunnel-mikrotik:latest', ph: 'wiktorbgu/hev-socks5-tunnel-mikrotik:latest', show: { id: 'subegMode', in: ['both', 'socks'] } },
+      { id: 'subegSocksAddr', t: 'text', l: '上游 SOCKS5 地址（必填）|Upstream SOCKS5 address (required)', d: '', ph: '1.2.3.4', show: { id: 'subegMode', in: ['both', 'socks'] } },
+      { id: 'subegSocksPort', t: 'num', l: '上游 SOCKS5 端口|Upstream SOCKS5 port', d: '1080', show: { id: 'subegMode', in: ['both', 'socks'] } },
+      { id: 'subegSocksUser', t: 'text', l: '上游 SOCKS5 账号（可选）|Upstream username (optional)', d: '', ph: '', show: { id: 'subegMode', in: ['both', 'socks'] } },
+      { id: 'subegSocksPass', t: 'pass', l: '上游 SOCKS5 密码（可选）|Upstream password (optional)', d: '', ph: '', show: { id: 'subegMode', in: ['both', 'socks'] } },
+      { id: 'subegSocksUdp', t: 'sel', l: 'UDP 转发模式|UDP mode', d: 'udp', o: [['udp', 'UDP（推荐）|UDP (recommended)'], ['tcp', 'TCP']], show: { id: 'subegMode', in: ['both', 'socks'] } },
+      { id: 'subegSocksNet', t: 'text', l: '容器网段（网关=.1 / 容器=.2）|Container subnet (gw=.1 / container=.2)', d: '172.18.1.0/24', ph: '172.18.1.0/24', show: { id: 'subegMode', in: ['both', 'socks'] } },
+      { id: 'subegSocksBridge', t: 'text', l: '容器桥名|Container bridge', d: 'br-subeg-s5', ph: 'br-subeg-s5', show: { id: 'subegMode', in: ['both', 'socks'] } },
+      { id: 'subegSocksVeth', t: 'text', l: '容器 veth 接口|Container veth interface', d: 'veth-subeg-s5', ph: 'veth-subeg-s5', show: { id: 'subegMode', in: ['both', 'socks'] } },
+      { id: 'subegSocksRoot', t: 'text', l: '容器 root-dir（按实际存储改，如 disk1/subeg-s5）|Container root-dir (match your storage)', d: 'disk1/subeg-s5', ph: 'disk1/subeg-s5', show: { id: 'subegMode', in: ['both', 'socks'] } },
+      /* ---- 通用 ---- */
+      { id: 'subegDns', t: 'text', l: ' DHCP 下发给客户端的 DNS|DNS served to DHCP clients', d: '223.5.5.5,119.29.29.29', ph: '223.5.5.5' },
+      { id: 'subegMss', t: 'text', l: 'TCP MSS 钳制值（0=不启用）|TCP MSS clamp (0 = disabled)', d: '1360', ph: '1360' },
+      { id: 'subegFailClose', t: 'check', l: '断线即断网（防出口 IP 漂移）|Fail-close (prevent egress IP drift)', d: true },
+      { id: 'subegIsolate', t: 'check', l: '禁止出口组之间互访|Block traffic between egress groups', d: false },
+    ],
+    note: '一键应用会把整段脚本交给 RouterOS 原生执行（支持 [find]）：建 VLAN/地址池/DHCP、L2TP 客户端、SOCKS5 隧道容器、routing table、mangle、默认路由、NAT 与可选 MSS。出口模式可选 L2TP+SOCKS5 / 仅 L2TP / 仅 SOCKS5。SOCKS5 会自动拉取 hev-socks5-tunnel 容器并按填好的上游地址/端口/账号密码配置，网关指向容器 IP；首次需你在 ROS 上手工执行 /system/device-mode/update container=yes 并重启确认（device-mode 是 ROS 安全机制，脚本无法代做），合同步生成好容器只需下发后启动。隧道断了用 lookup-only-in-table 阻止回落主 WAN。统一注释 #webui-subeg 可精准撤销。',
+    gen: (g) => {
+      const { v, c, rq, rs, L, lines, warns, lineList, isCidr, isIpv4 } = g;
+      const mode = String(v('subegMode') || 'both');
+      const wantL2tp = mode !== 'socks';
+      const wantSocks = mode !== 'l2tp';
+      const trunk = String(v('subegTrunk') || '').trim() || 'ether2';
+      const wan = String(v('subegWan') || '').trim() || 'ether1';
+      const l2tpServer = String(v('subegL2tpServer') || '').trim();
+      const l2tpUser = String(v('subegL2tpUser') || '').trim();
+      const l2tpPass = String(v('subegL2tpPass') || '').trim();
+      const l2tpSecret = String(v('subegL2tpSecret') || '').trim();
+      const dns = String(v('subegDns') || '').trim() || '223.5.5.5';
+      const mss = Number(v('subegMss')) || 0;
+      const failClose = !!c('subegFailClose');
+      const isolate = !!c('subegIsolate');
+      const TAG = '#webui-subeg';
+      /* SOCKS5 容器参数 */
+      const s5Image = String(v('subegSocksImage') || '').trim() || 'wiktorbgu/hev-socks5-tunnel-mikrotik:latest';
+      const s5Addr = String(v('subegSocksAddr') || '').trim();
+      const s5Port = Number(v('subegSocksPort')) || 1080;
+      const s5User = String(v('subegSocksUser') || '').trim();
+      const s5Pass = String(v('subegSocksPass') || '').trim();
+      const s5Udp = String(v('subegSocksUdp') || 'udp') || 'udp';
+      const s5Net = String(v('subegSocksNet') || '').trim() || '172.18.1.0/24';
+      const s5Bridge = String(v('subegSocksBridge') || '').trim() || 'br-subeg-s5';
+      const s5Veth = String(v('subegSocksVeth') || '').trim() || 'veth-subeg-s5';
+      const s5Root = String(v('subegSocksRoot') || '').trim() || 'disk1/subeg-s5';
+      const s5Parts = s5Net.split('/');
+      const s5Base = s5Parts[0].split('.').slice(0, 3).join('.');
+      const s5Mask = s5Parts[1] || '24';
+      const s5Gw = s5Base + '.1';        /* ROS 桥地址 */
+      const s5ContainerIp = s5Base + '.2'; /* 容器 veth 地址 = 分组出口网关 */
+      const s5Env = 'subeg-s5';          /* /container/envs 配置名 */
+      if (wantSocks && !isCidr(s5Net)) { warns.push('# ⚠ ' + L('容器网段无效，SOCKS5 部分已跳过', 'Invalid container subnet — SOCKS5 skipped')); }
+      if (wantSocks && !s5Addr) { warns.push('# ⚠ ' + L('未填写上游 SOCKS5 地址，SOCKS5 部分已跳过', 'No upstream SOCKS5 address — SOCKS5 skipped')); }
+      /* 分组解析与校验 */
+      const raw = lineList('subegRows').map((s) => s.split(',').map((x) => x.trim()));
+      const groups = raw.filter((p) => {
+        if (p.length < 6) { warns.push('# ⚠ ' + L('分组行字段不足，已跳过：', 'Group row has too few fields — skipped: ') + p.join(',')); return false; }
+        if (!/^[A-Za-z0-9_-]+$/.test(p[0])) { warns.push('# ⚠ ' + L('组名只能用字母数字/下划线/连字符，已跳过：', 'Invalid group name — skipped: ') + p[0]); return false; }
+        if (p[1] && (!/^\d+$/.test(p[1]) || Number(p[1]) < 1 || Number(p[1]) > 4094)) { warns.push('# ⚠ ' + L('VLAN ID 无效，已跳过：', 'Invalid VLAN ID — skipped: ') + p[0]); return false; }
+        if (!isCidr(p[2]) || !isIpv4(p[3])) { warns.push('# ⚠ ' + L('网段或网关无效，已跳过：', 'Invalid subnet or gateway — skipped: ') + p[0]); return false; }
+        const ty = p[4].toLowerCase();
+        if (['l2tp', 'socks'].indexOf(ty) < 0) { warns.push('# ⚠ ' + L('出口类型须为 l2tp 或 socks，已跳过：', 'Egress type must be l2tp or socks — skipped: ') + p[0]); return false; }
+        /* 按出口模式过滤：仅 L2TP 时忽略 socks 组，反之亦然 */
+        if (ty === 'l2tp' && !wantL2tp) return false;
+        if (ty === 'socks' && (!wantSocks || !s5Addr || !isCidr(s5Net))) return false;
+        if (ty === 'l2tp' && !p[5]) { warns.push('# ⚠ ' + L('L2TP 组出口端点为空，已跳过：', 'L2TP group has empty endpoint — skipped: ') + p[0]); return false; }
+        return true;
+      }).map((p) => {
+        const ty = p[4].toLowerCase();
+        return { name: p[0].replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 20), vlan: p[1], cidr: p[2], gw: p[3], type: ty,
+          ep: ty === 'socks' ? (p[5] || s5ContainerIp) : p[5] };
+      });
+      if (!groups.length) { warns.push('# ⚠ ' + L('没有合法的出口分组，已跳过。', 'No valid egress groups — skipped.')); return { skip: true }; }
+      if (groups.some((x) => x.type === 'l2tp' && l2tpServer && !l2tpUser)) {
+        warns.push('# ⚠ ' + L('填写了 L2TP 服务器但账号为空，将复用已建接口。', 'L2TP server set without username — reusing existing interfaces.'));
+      }
+      lines.push('# ' + L('子网出口路由：按 VLAN/子网分流到 L2TP / SOCKS5 出口', 'Subnet egress: steer VLAN/subnet groups to L2TP / SOCKS5 exits'));
+      lines.push('# ' + L('出口模式：', 'Egress mode: ') + (mode === 'both' ? 'L2TP + SOCKS5' : mode.toUpperCase()));
+      /* 幂等清理：按 comment 精准移除旧规则 */
+      ['/ip/firewall/mangle', '/ip/firewall/nat', '/ip/firewall/filter', '/ip/route', '/routing/rule', '/routing/table',
+        '/ip/dhcp-server', '/ip/pool', '/ip/dhcp-server/network', '/ip/address', '/interface/vlan', '/interface/l2tp-client'].forEach((path) => {
+        lines.push(path + ' remove [find comment~"' + TAG + '"]');
+      });
+      /* L2TP 客户端：按组创建，接口名取分组端点 */
+      if (wantL2tp && l2tpServer && l2tpUser) {
+        groups.filter((x) => x.type === 'l2tp').forEach((x) => {
+          const cmd = '/interface/l2tp-client add name=' + rs(x.ep) + ' connect-to=' + rs(l2tpServer) + ' user=' + rs(l2tpUser) + ' password=' + rs(l2tpPass) + ' use-ipsec=yes ipsec-secret=' + rs(l2tpSecret);
+          lines.push(cmd + ' comment="' + TAG + ' l2tp ' + x.name + '"');
+        });
+      }
+      /* SOCKS5 容器：bridge + veth + env + container，自动拉取镜像 */
+      if (wantSocks && s5Addr && isCidr(s5Net)) {
+        lines.push('# ' + L('SOCKS5 隧道容器：自动拉取镜像并把上游 SOCKS5 暴露为 veth 网关', 'SOCKS5 tunnel container: pull image and expose upstream SOCKS5 as veth gateway'));
+        lines.push('# ' + L('前提（仅需一次）：/system/device-mode/update container=yes 然后重启并在 30 秒内确认。', 'One-time prerequisite: /system/device-mode/update container=yes, reboot and confirm within 30s.'));
+        lines.push('/interface/bridge add name=' + rs(s5Bridge) + ' port-cost-mode=short comment="' + TAG + ' s5-bridge"');
+        lines.push('/ip/address add address=' + rs(s5Gw + '/' + s5Mask) + ' interface=' + rs(s5Bridge) + ' comment="' + TAG + ' s5-gw"');
+        lines.push('/interface/veth add name=' + rs(s5Veth) + ' address=' + rs(s5ContainerIp + '/' + s5Mask) + ' gateway=' + rs(s5Gw) + ' comment="' + TAG + ' s5-veth"');
+        lines.push('/interface/bridge/port add bridge=' + rs(s5Bridge) + ' interface=' + rs(s5Veth) + ' comment="' + TAG + ' s5-port"');
+        lines.push('/container/config set registry-url=https://registry-1.docker.io');
+        lines.push('/container/envs remove [find name="' + s5Env + '"]');
+        lines.push('/container/envs add key=SOCKS5_ADDR name=' + rs(s5Env) + ' value=' + rs(s5Addr));
+        lines.push('/container/envs add key=SOCKS5_PORT name=' + rs(s5Env) + ' value=' + rs(String(s5Port)));
+        lines.push('/container/envs add key=SOCKS5_UDP_MODE name=' + rs(s5Env) + ' value=' + rs(s5Udp));
+        if (s5User) lines.push('/container/envs add key=SOCKS5_USERNAME name=' + rs(s5Env) + ' value=' + rs(s5User));
+        if (s5Pass) lines.push('/container/envs add key=SOCKS5_PASSWORD name=' + rs(s5Env) + ' value=' + rs(s5Pass));
+        lines.push('/container/remove [find comment~"' + TAG + ' s5-container"]');
+        lines.push('/container/add remote-image=' + rs(s5Image) + ' interface=' + rs(s5Veth) + ' root-dir=' + rs(s5Root) + ' envlist=' + rs(s5Env) + ' start-on-boot=yes comment="' + TAG + ' s5-container"');
+        /* 容器回程：从桥走 WAN 出去 */
+        lines.push('/ip/firewall/nat add chain=srcnat out-interface=' + rs(wan) + ' src-address=' + rs(s5Net) + ' action=masquerade comment="' + TAG + ' s5-nat"');
+      }
+      /* 通用：主 WAN masquerade（仅一条，保证回包） */
+      lines.push('/ip/firewall/nat add chain=srcnat out-interface=' + rs(wan) + ' action=masquerade comment="' + TAG + ' wan-masquerade"');
+      groups.forEach((x) => {
+        const iface = x.vlan ? ('v-' + x.name) : x.name;
+        const rt = 'rt-' + x.name;
+        const mask = x.cidr.split('/')[1] || '24';
+        lines.push('# ' + L('出口组', 'Egress group') + ' ' + x.name + ' (' + x.type + ')');
+        if (x.vlan) lines.push('/interface/vlan add name=' + rs(iface) + ' vlan-id=' + Number(x.vlan) + ' interface=' + rs(trunk) + ' comment="' + TAG + ' ' + x.name + '"');
+        lines.push('/ip/address add address=' + rs(x.gw + '/' + mask) + ' interface=' + rs(iface) + ' comment="' + TAG + ' ' + x.name + '"');
+        const poolLast = x.cidr.split('/')[0].split('.').slice(0, 3).join('.');
+        lines.push('/ip/pool add name=' + rs('pool-' + x.name) + ' ranges=' + rs(poolLast + '.10-' + poolLast + '.200') + ' comment="' + TAG + ' ' + x.name + '"');
+        lines.push('/ip/dhcp-server add name=' + rs('dhcp-' + x.name) + ' interface=' + rs(iface) + ' address-pool=' + rs('pool-' + x.name) + ' comment="' + TAG + ' ' + x.name + '"');
+        lines.push('/ip/dhcp-server/network add address=' + rs(x.cidr) + ' gateway=' + rs(x.gw) + ' dns-server=' + rs(dns) + ' comment="' + TAG + ' ' + x.name + '"');
+        lines.push('/routing/table add name=' + rs(rt) + ' fib comment="' + TAG + ' ' + x.name + '"');
+        lines.push('/ip/firewall/mangle add chain=prerouting in-interface=' + rs(iface) + ' action=mark-routing new-routing-mark=' + rs(rt) + ' passthrough=no comment="' + TAG + ' ' + x.name + '"');
+        lines.push('/ip/route add dst-address=0.0.0.0/0 gateway=' + rs(x.ep) + ' routing-table=' + rs(rt) + ' comment="' + TAG + ' ' + x.name + '"');
+        if (failClose) lines.push('/routing/rule add action=lookup-only-in-table routing-mark=' + rs(rt) + ' table=' + rs(rt) + ' comment="' + TAG + ' ' + x.name + '"');
+        if (mss > 0) {
+          const outIf = x.type === 'socks' ? s5Veth : x.ep;
+          lines.push('/ip/firewall/mangle add chain=forward out-interface=' + rs(outIf) + ' protocol=tcp tcp-flags=syn action=change-mss new-mss=' + mss + ' passthrough=yes comment="' + TAG + ' ' + x.name + ' mss"');
+        }
+      });
+      if (isolate && groups.length > 1) {
+        lines.push('# ' + L('禁止出口组之间互访', 'Block traffic between egress groups'));
+        for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) {
+          lines.push('/ip/firewall/filter add chain=forward src-address=' + rs(groups[i].cidr) + ' dst-address=' + rs(groups[j].cidr) + ' action=drop comment="' + TAG + ' isolate"');
+          lines.push('/ip/firewall/filter add chain=forward src-address=' + rs(groups[j].cidr) + ' dst-address=' + rs(groups[i].cidr) + ' action=drop comment="' + TAG + ' isolate"');
+        }
+      }
+      lines.push('# ' + L('撤销：按 comment~"' + TAG + '" 清理以上所有条目；容器需额外 /container/remove 与 /container/envs remove。', 'Undo: remove all entries by comment~"' + TAG + '"; also remove container and envs.'));
+      return { secret: !!(l2tpPass || l2tpSecret || s5Pass) };
+    },
+  };
   const EXTRA_MODULES = [
     /* ---- 6. DDNS 动态域名 ---- */
     {
       id: 'ddns', icon: 'i-globe', tag: 'webui-ddns',
       title: 'DDNS 动态域名|DDNS dynamic DNS', sub: '公网 IP 变化自动更新域名解析（Cloudflare / No-IP / DuckDNS / MikroTik）|Auto-update DNS records when the public IP changes',
       fields: [
-        { id: 'ddnsOn', t: 'check', l: '启用此模块|Enable module', d: true },
         { id: 'ddnsProvider', t: 'sel', l: '服务商|Provider', d: 'cloudflare', o: [['cloudflare', 'Cloudflare'], ['noip', 'No-IP'], ['duckdns', 'DuckDNS'], ['mikrotik', 'MikroTik DDNS']] },
         { id: 'ddnsDomain', t: 'text', l: '域名|Domain', d: '', ph: 'home.example.com / myname.ddns.net' },
         { id: 'ddnsToken', t: 'pass', l: '账号 / Token|Account / token', d: '', ph: 'Cloudflare Token / No-IP user:pass / DuckDNS token' },
@@ -243,7 +408,6 @@
       note: '生成 /system script + scheduler 定时更新，脚本内自动读取 WAN 口当前 IP。Cloudflare 未填 Zone/Record ID 时通过 API 按域名自动发现。',
       gen: (g) => {
         const { v, c, n, rq, rs, L, lines, warns } = g;
-        if (!c('ddnsOn')) return { skip: true };
         const p = v('ddnsProvider') || 'cloudflare', dom = v('ddnsDomain'), tok = v('ddnsToken');
         const wan = v('ddnsWan') || 'ether1', itv = Math.max(1, n('ddnsInterval', 5));
         if (!dom) { warns.push('# ⚠ ' + L('缺少域名，已跳过', 'No domain — skipped')); return { skip: true }; }
@@ -290,7 +454,6 @@
       id: 'acl', icon: 'i-shield', tag: 'webui-acl',
       title: '简易访问控制（放行/阻断）|Simple access control', sub: '比端口映射更通用：入站/出站/转发 + 允许/拒绝/丢弃 + 优先级|WAN/LAN/forward filter rules with priority',
       fields: [
-        { id: 'aclOn', t: 'check', l: '启用此模块|Enable module', d: true },
         { id: 'aclNote', t: 'text', l: '备注|Note', d: 'webui rule', ph: 'block-scan' },
         { id: 'aclDir', t: 'sel', l: '方向|Direction', d: 'in', o: [['in', '入站 WAN→ROS|WAN→ROS'], ['out', '出站 ROS→WAN|ROS→WAN'], ['fwd', '转发 LAN↔WAN|LAN↔WAN']] },
         { id: 'aclAction', t: 'sel', l: '动作|Action', d: 'drop', o: [['accept', '允许|Accept'], ['reject', '拒绝|Reject'], ['drop', '丢弃|Drop']] },
@@ -304,7 +467,6 @@
       note: '生成单条 filter 规则并带 #webui-acl 注释。多条规则可用不同备注重复生成，清理时按 comment 精确删除。',
       gen: (g) => {
         const { v, c, n, rq, L, lines, warns, isCidr } = g;
-        if (!c('aclOn')) return { skip: true };
         const chain = ({ in: 'input', out: 'output', fwd: 'forward' })[v('aclDir')] || 'input';
         const src = v('aclSrc'), dst = v('aclDst'), port = v('aclPort');
         if (src && !isCidr(src)) { warns.push('# ⚠ ' + L('源地址不是合法 CIDR，已忽略', 'Invalid source CIDR — ignored')); }
@@ -330,7 +492,6 @@
       id: 'bp', icon: 'i-route', tag: 'webui-bypass',
       title: '父路由 / 旁路模式|Parent router / bypass mode', sub: 'ROS 作为旁路网关：静态 IP、关闭自身 DHCP、DNS 代理、回程路由提示|Bypass gateway with return-route hint',
       fields: [
-        { id: 'bpOn', t: 'check', l: '启用此模块|Enable module', d: true },
         { id: 'bpIp', t: 'text', l: '旁路网关 IP（含掩码）|Bypass gateway IP (CIDR)', d: '192.168.1.2/24' },
         { id: 'bpUp', t: 'text', l: '上游主路由网关 IP|Upstream gateway IP', d: '192.168.1.1' },
         { id: 'bpLan', t: 'text', l: 'ROS 内网接口|LAN interface', d: 'bridge-lan' },
@@ -341,7 +502,6 @@
       note: '旁路模式下 ROS 不应做网关/NAT；本模板只配置静态 IP、可选关闭 DHCP、DNS 代理，并生成给主路由的回程静态路由「仅供复制，不下发到 ROS」。',
       gen: (g) => {
         const { v, c, rq, L, lines, warns, isCidr } = g;
-        if (!c('bpOn')) return { skip: true };
         const ip = v('bpIp'), up = v('bpUp'), lan = v('bpLan') || 'bridge-lan', cidr = v('bpLanCidr');
         if (!isCidr(ip)) { warns.push('# ⚠ ' + L('旁路 IP 不是合法 CIDR，已跳过', 'Invalid bypass IP CIDR — skipped')); return { skip: true }; }
         lines.push('/ip address add address=' + rq(ip) + ' interface=' + rq(lan) + ' comment="#webui-bypass gateway"');
@@ -360,7 +520,6 @@
       id: 'dns', icon: 'i-dns', tag: 'webui-dns',
       title: 'DNS 增强（缓存/转发/DoH/DoT）|DNS boost (cache / forward / DoH / DoT)', sub: 'DNS 缓存、上游转发、防外泄、53 端口劫持、查询日志|Cache, upstream, leak guard, port-53 redirect',
       fields: [
-        { id: 'dnsOn', t: 'check', l: '启用此模块|Enable module', d: true },
         { id: 'dnsMode', t: 'sel', l: '模式|Mode', d: 'forward', o: [['forward', '普通转发|Plain forward'], ['doh', 'DoH|DNS over HTTPS'], ['dot', 'DoT|DNS over TLS']] },
         { id: 'dnsServers', t: 'area', l: '上游 DNS（一行一个）|Upstream DNS (one per line)', d: '223.5.5.5\n119.29.29.29', rows: 3 },
         { id: 'dnsCache', t: 'num', l: '缓存大小（KiB）|Cache size (KiB)', d: '512' },
@@ -372,7 +531,6 @@
       note: '生成 /ip dns 配置；DoH 使用 ROS 7.5+ 的 use-doh-server；DoT 在 ROS 7 上通过受限出站 853 提示实现。防外泄/劫持用 filter + dst-nat。',
       gen: (g) => {
         const { v, c, n, rq, L, lines, warns, lineList, isIpv4 } = g;
-        if (!c('dnsOn')) return { skip: true };
         const servers = lineList('dnsServers').filter(isIpv4);
         if (!servers.length) { warns.push('# ⚠ ' + L('没有合法的上游 DNS，已跳过', 'No valid upstream DNS — skipped')); return { skip: true }; }
         const mode = v('dnsMode') || 'forward';
@@ -401,7 +559,6 @@
       id: 'bh', icon: 'i-clock', tag: 'webui-behavior',
       title: '上网行为管控|Internet behavior control', sub: '按 IP/网段 + 多时间段 阻断上网或限速|Time-based block or speed limit per IP/subnet',
       fields: [
-        { id: 'bhOn', t: 'check', l: '启用此模块|Enable module', d: true },
         { id: 'bhType', t: 'sel', l: '管控对象|Target type', d: 'subnet', o: [['ip', '单 IP|Single IP'], ['subnet', '网段|Subnet']] },
         { id: 'bhTarget', t: 'text', l: 'IP / 网段|IP / subnet', d: '192.168.88.0/24', ph: '192.168.88.10 或 192.168.88.0/24' },
         { id: 'bhTimes', t: 'area', l: '生效时段（每行一段，如 08:00-12:00 或 mon-fri 20:00-22:00）|Time windows (one per line)', d: '08:00-12:00\n20:00-23:00', rows: 3 },
@@ -412,7 +569,6 @@
       note: 'ROS 的 filter/queue 支持 time 参数（如 08:00-12:00、mon,fri 20:00-22:00）。每个时间段生成一条规则，带 #webui-behavior 注释便于撤销。',
       gen: (g) => {
         const { v, c, rq, L, lines, warns, lineList, isCidr, isIpv4 } = g;
-        if (!c('bhOn')) return { skip: true };
         const target = v('bhTarget');
         const ok = v('bhType') === 'ip' ? isIpv4(target) : isCidr(target);
         if (!ok) { warns.push('# ⚠ ' + L('管控对象地址无效，已跳过', 'Invalid target address — skipped')); return { skip: true }; }
@@ -440,7 +596,6 @@
       id: 'pcc', icon: 'i-route', tag: 'webui-pcc',
       title: '多宽带负载均衡 / 双线备份（PCC）|Multi-WAN PCC / failover', sub: '隐藏复杂 mangle：按连接分流或主备切换；探测线路、故障恢复自动切回|Simplified PCC with probes and failover',
       fields: [
-        { id: 'pccOn', t: 'check', l: '启用此模块|Enable module', d: true },
         { id: 'pccMode', t: 'sel', l: '模式|Mode', d: 'balance', o: [['balance', '负载均衡（按连接分流）|Load balance'], ['failover', '主备故障切换|Active/backup failover']] },
         { id: 'pccLan', t: 'text', l: '内网接口 / 网段|LAN interface / subnet', d: 'bridge-lan', ph: 'bridge-lan' },
         { id: 'pccWans', t: 'area', l: 'WAN 列表（每行：接口,网关,权重，权重仅负载均衡有效）|WAN list (per line: iface,gateway,weight)', d: 'ether1,192.0.2.1,1\nether2,198.51.100.1,1', rows: 3 },
@@ -451,7 +606,6 @@
       note: '使用 per-connection-classifier（PCC）按连接分流，不用 ECMP，避免同会话跳 IP。每条 WAN 生成独立路由标记与默认路由；主备模式用 netwatch 探测切换。',
       gen: (g) => {
         const { v, c, n, rq, L, lines, warns, lineList, isIpv4 } = g;
-        if (!c('pccOn')) return { skip: true };
         const wans = lineList('pccWans').map((l) => l.split(',').map((x) => x.trim())).filter((a) => a.length >= 2 && a[0] && isIpv4(a[1]));
         if (wans.length < 2) { warns.push('# ⚠ ' + L('至少需要两条有效 WAN（接口,网关），已跳过', 'Need at least 2 valid WAN lines (iface,gateway) — skipped')); return { skip: true }; }
         const lan = v('pccLan') || 'bridge-lan', mode = v('pccMode') || 'balance';
@@ -482,7 +636,6 @@
       id: 'wifi', icon: 'i-wifi', tag: 'webui-wifi',
       title: '无线简易统一管理|Simple WiFi management', sub: '单 AP 场景：SSID / 密码 / 频段 / 信道 / 带宽 / 客户端隔离|Single-AP SSID, band, channel, width, client isolation',
       fields: [
-        { id: 'wifiOn', t: 'check', l: '启用此模块|Enable module', d: true },
         { id: 'wifiIface', t: 'text', l: '无线接口|Wireless interface', d: 'wifi1', ph: 'wifi1 / wlan1' },
         { id: 'wifiSsid', t: 'text', l: 'SSID', d: '', ph: 'Studio-Game' },
         { id: 'wifiPass', t: 'pass', l: '密码|Password', d: '', ph: '≥8 位' },
@@ -495,7 +648,6 @@
       note: '使用 ROS 7 的 /interface wifi；执行前请确认接口名正确（/interface wifi print）。含明文密码，请妥善保管脚本。',
       gen: (g) => {
         const { v, c, rq, L, lines, warns } = g;
-        if (!c('wifiOn')) return { skip: true };
         const iface = v('wifiIface') || 'wifi1', ssid = v('wifiSsid'), pass = v('wifiPass');
         if (!ssid) { warns.push('# ⚠ ' + L('缺少 SSID，已跳过', 'No SSID — skipped')); return { skip: true }; }
         if (pass && pass.length < 8) warns.push('# ⚠ ' + L('WiFi 密码少于 8 位，可能导致配置失败', 'WiFi password shorter than 8 chars may fail'));
@@ -517,7 +669,6 @@
       id: 'sec', icon: 'i-lock', tag: 'webui-sec',
       title: 'SSH / Winbox 安全加固|SSH / Winbox hardening', sub: '自定义管理端口、限制来源网段、禁止 WAN 管理、暴破封禁|Custom ports, source ACL, no WAN management, brute-force ban',
       fields: [
-        { id: 'secOn', t: 'check', l: '启用此模块|Enable module', d: true },
         { id: 'secSshPort', t: 'num', l: 'SSH 端口|SSH port', d: '22' },
         { id: 'secWinPort', t: 'num', l: 'Winbox 端口|Winbox port', d: '8291' },
         { id: 'secSources', t: 'area', l: '允许管理的来源网段（一行一个，空=任意）|Allowed source subnets (one per line, empty=any)', d: '192.168.88.0/24', rows: 3 },
@@ -530,7 +681,6 @@
       note: '先确认已把新管理端口/来源加入允许列表，再执行本脚本，否则可能把自己锁在门外；建议先在 safe-mode 下执行。',
       gen: (g) => {
         const { v, c, n, rq, L, lines, warns, lineList, isCidr } = g;
-        if (!c('secOn')) return { skip: true };
         const ssh = n('secSshPort', 22), win = n('secWinPort', 8291);
         if (ssh < 1 || ssh > 65535 || win < 1 || win > 65535) { warns.push('# ⚠ ' + L('管理端口无效，已跳过', 'Invalid management port — skipped')); return { skip: true }; }
         const sources = lineList('secSources').filter(isCidr);
@@ -558,7 +708,6 @@
       id: 'ntp', icon: 'i-clock', tag: 'webui-ntp',
       title: 'NTP 时间同步|NTP time sync', sub: '时间同步、时区、作为内网 NTP 服务器|Time sync, timezone, serve LAN clients',
       fields: [
-        { id: 'ntpOn', t: 'check', l: '启用此模块|Enable module', d: true },
         { id: 'ntpServers', t: 'area', l: 'NTP 服务器（一行一个）|NTP servers (one per line)', d: 'time.cloudflare.com\nntp.aliyun.com', rows: 3 },
         { id: 'ntpTz', t: 'sel', l: '时区|Timezone', d: 'Asia/Shanghai', o: [['Asia/Shanghai', 'Asia/Shanghai (UTC+8)'], ['Asia/Hong_Kong', 'Asia/Hong_Kong'], ['Asia/Tokyo', 'Asia/Tokyo'], ['UTC', 'UTC'], ['America/New_York', 'America/New_York'], ['Europe/London', 'Europe/London']] },
         { id: 'ntpServe', t: 'check', l: '本地时间作为服务器（内网设备同步 ROS）|Serve time to LAN', d: true },
@@ -566,7 +715,6 @@
       note: 'DoH / 证书校验依赖正确时间，建议把本模块与 DNS 模块一起下发。',
       gen: (g) => {
         const { v, c, rq, L, lines, warns, lineList } = g;
-        if (!c('ntpOn')) return { skip: true };
         const servers = lineList('ntpServers');
         if (!servers.length) { warns.push('# ⚠ ' + L('未填写 NTP 服务器，已跳过', 'No NTP server — skipped')); return { skip: true }; }
         lines.push('/system ntp client set enabled=yes server=' + rq(servers.join(',')));
@@ -581,7 +729,6 @@
       id: 'mac', icon: 'i-filter', tag: 'webui-mac',
       title: 'MAC 过滤（白名单/黑名单）|MAC filtering', sub: '按 MAC 控制上网：白名单仅列表内可上网，黑名单禁止列表内|Allowlist / blocklist by MAC',
       fields: [
-        { id: 'macOn', t: 'check', l: '启用此模块|Enable module', d: true },
         { id: 'macMode', t: 'sel', l: '模式|Mode', d: 'black', o: [['white', '白名单（仅列表内允许上网）|Allowlist'], ['black', '黑名单（列表内禁止上网）|Blocklist']] },
         { id: 'macList', t: 'area', l: 'MAC 列表（每行：MAC,备注）|MAC list (per line: MAC,note)', d: 'AA:BB:CC:DD:EE:FF,game-pc', rows: 4 },
         { id: 'macIface', t: 'text', l: '生效接口（内网桥/接口）|LAN interface', d: 'bridge-lan' },
@@ -589,7 +736,6 @@
       note: '白名单模式会先为列表内 MAC 生成 accept（place-before=0），再追加一条针对该接口的 drop，执行前请确认列表完整，否则会阻断全网。',
       gen: (g) => {
         const { v, c, rq, L, lines, warns, lineList } = g;
-        if (!c('macOn')) return { skip: true };
         const iface = v('macIface') || 'bridge-lan';
         const entries = lineList('macList').map((l) => l.split(',').map((x) => x.trim())).filter((a) => /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(a[0]));
         if (!entries.length) { warns.push('# ⚠ ' + L('没有合法 MAC，已跳过', 'No valid MAC — skipped')); return { skip: true }; }
@@ -609,7 +755,6 @@
       id: 'qos', icon: 'i-gauge', tag: 'webui-qos',
       title: '简单 QoS 流量优先|Simple QoS priority', sub: '游戏 / 视频 / VoIP / 自定义端口 打优先级，mangle + queue tree|Game / video / VoIP / custom ports with mangle + queue tree',
       fields: [
-        { id: 'qosOn', t: 'check', l: '启用此模块|Enable module', d: true },
         { id: 'qosType', t: 'sel', l: '优先类型（选择后自动填端口）|Priority type', d: 'game', o: [['game', '游戏|Game'], ['video', '视频|Video'], ['voip', 'VoIP'], ['custom', '自定义端口|Custom']] },
         { id: 'qosProto', t: 'sel', l: '协议|Protocol', d: 'udp', o: [['udp', 'UDP'], ['tcp', 'TCP']] },
         { id: 'qosPorts', t: 'text', l: '端口范围（可手动修改）|Port range (editable)', d: '3478-3480,5000-6000,7000-9000' },
@@ -619,7 +764,6 @@
       note: 'queue tree 的 priority 只在同一 parent 内生效；上传优先请填 WAN 接口，下载优先需另建 parent= global-in（本模板不覆盖复杂场景）。',
       gen: (g) => {
         const { v, c, n, rq, L, lines, warns } = g;
-        if (!c('qosOn')) return { skip: true };
         const ports = v('qosPorts'), prio = n('qosPrio', 1), wan = v('qosWan') || 'ether1';
         if (!ports) { warns.push('# ⚠ ' + L('未填写端口范围，已跳过', 'No port range — skipped')); return { skip: true }; }
         if (prio < 1 || prio > 8) { warns.push('# ⚠ ' + L('优先级应为 1~8，已按 1 处理', 'Priority must be 1-8 — using 1')); }
@@ -629,6 +773,57 @@
         lines.push('/queue tree add name=' + rq('qos-' + p) + ' parent=' + rq(wan) + ' packet-mark=' + pm + ' priority=' + p + ' queue=default comment="#webui-qos tree"');
         lines.push('# ' + L('撤销：按 comment~"#webui-qos" 删除 mangle / queue tree。', 'Undo: remove mangle/queue tree matching #webui-qos.'));
         return {};
+      },
+    },
+    /* ---- 19. WireGuard 点对点组网 ---- */
+    {
+      id: 'wg', icon: 'i-conn', tag: 'webui-wg', apply: true,
+      title: 'WireGuard 点对点组网|WireGuard site-to-site',
+      sub: '一键建接口 / peer / 隧道地址 / 路由，打通两端内网|Interface, peer, tunnel address and routes in one go',
+      fields: [
+        { id: 'wgIf', t: 'text', l: '接口名|Interface name', d: 'wireguard1', ph: 'wireguard1' },
+        { id: 'wgPort', t: 'num', l: '监听端口|Listen port', d: '13231' },
+        { id: 'wgMtu', t: 'num', l: 'MTU', d: '1420' },
+        { id: 'wgPriv', t: 'text', l: '本端私钥（留空=由 ROS 自动生成）|Local private key (blank = auto-generated)', d: '', ph: '' },
+        { id: 'wgPub', t: 'text', l: '对端公钥|Peer public key', d: '', ph: 'Base64 公钥' },
+        { id: 'wgTunnel', t: 'text', l: '本端隧道地址|Local tunnel address', d: '10.9.0.1/30', ph: '10.9.0.1/30' },
+        { id: 'wgAllowed', t: 'area', l: '对端内网网段（一行一个）|Peer LAN subnets (one per line)', d: '192.168.2.0/24', rows: 3 },
+        { id: 'wgEndpoint', t: 'text', l: '对端地址:端口（留空=被动模式）|Peer endpoint host:port (blank = passive)', d: '', ph: '1.2.3.4:13231' },
+        { id: 'wgKeepalive', t: 'num', l: '持久保持秒数（0=关闭）|Persistent keepalive seconds (0 = off)', d: '25' },
+        { id: 'wgFirewall', t: 'check', l: '防火墙放行监听端口（UDP）|Allow listen port on firewall (UDP)', d: true },
+      ],
+      note: '两端各生成一次，把对端公钥填进「对端公钥」、隧道地址用同段不同 IP（如 A=10.9.0.1/30、B=10.9.0.2/30）。私钥留空时 /interface/wireguard/add 会让 ROS 自动生成，用 /interface/wireguard/print 查看 public-key 给对端。本模板不配置 endpoint 指向的公网 IP 白名单。',
+      secret: true,
+      gen: (g) => {
+        const { v, n, c, rq, L, lines, warns, lineList } = g;
+        const TAG_WG = '#webui-wg';
+        const ifName = v('wgIf') || 'wireguard1';
+        const port = n('wgPort', 13231), mtu = n('wgMtu', 1420);
+        const pub = String(v('wgPub') || '').trim();
+        const tunnel = String(v('wgTunnel') || '').trim();
+        const allowed = lineList('wgAllowed').filter(Boolean);
+        if (!pub) { warns.push('# ⚠ ' + L('未填写对端公钥，已跳过', 'No peer public key — skipped')); return { skip: true }; }
+        if (!tunnel) { warns.push('# ⚠ ' + L('未填写本端隧道地址，已跳过', 'No tunnel address — skipped')); return { skip: true }; }
+        if (!allowed.length) { warns.push('# ⚠ ' + L('未填写对端内网网段，已跳过', 'No peer subnets — skipped')); return { skip: true }; }
+        const ka = n('wgKeepalive', 25);
+        /* 幂等清理：只删本模板打标记的资源 */
+        lines.push('/interface/wireguard/remove [find comment~"' + TAG_WG + '"]');
+        lines.push('/ip/address/remove [find comment~"' + TAG_WG + '"]');
+        lines.push('/ip/route/remove [find comment~"' + TAG_WG + '"]');
+        lines.push('/ip/firewall/filter/remove [find comment~"' + TAG_WG + '"]');
+        let add = '/interface/wireguard/add name=' + rq(ifName) + ' listen-port=' + port + ' mtu=' + mtu + ' comment="' + TAG_WG + ' if"';
+        if (String(v('wgPriv') || '').trim()) add += ' private-key=' + rq(v('wgPriv').trim());
+        lines.push(add);
+        lines.push('/ip/address/add address=' + rq(tunnel) + ' interface=' + rq(ifName) + ' comment="' + TAG_WG + ' tunnel"');
+        let peer = '/interface/wireguard/peers/add interface=' + rq(ifName) + ' public-key=' + rq(pub) + ' allowed-address=' + rq(allowed.join(','));
+        if (String(v('wgEndpoint') || '').trim()) peer += ' endpoint=' + rq(v('wgEndpoint').trim());
+        if (ka > 0) peer += ' persistent-keepalive=' + ka + 's';
+        peer += ' comment="' + TAG_WG + ' peer"';
+        lines.push(peer);
+        allowed.forEach((sub) => lines.push('/ip/route/add dst-address=' + rq(sub) + ' gateway=' + rq(ifName) + ' comment="' + TAG_WG + ' route"'));
+        if (c('wgFirewall')) lines.push('/ip/firewall/filter/add chain=input protocol=udp dst-port=' + port + ' action=accept comment="' + TAG_WG + ' input" place-before=0');
+        lines.push('# ' + L('撤销：按 comment~"#webui-wg" 删除 interface / address / route / filter。', 'Undo: remove interface / address / route / filter matching #webui-wg.'));
+        return { secret: !!String(v('wgPriv') || '').trim() };
       },
     },
   ];
@@ -644,7 +839,7 @@
       /* 基线默认强制启用相关模块，并给空的上游填安全默认值，保证「一键」即可用 */
       const force = (id) => { const el = $(id); if (el) el.checked = true; };
       const def = (id, value) => { const el = $(id); if (el && !String(el.value || '').trim()) el.value = value; };
-      force('ntpOn'); force('dnsOn'); force('secOn'); force('dnsNoLeak'); force('secNoWan');
+      force('dnsNoLeak'); force('secNoWan');
       def('ntpServers', 'time.cloudflare.com\nntp.aliyun.com');
       def('dnsServers', '223.5.5.5\n119.29.29.29');
       const byId = (id) => EXTRA_MODULES.find((m) => m.id === id);
@@ -659,10 +854,11 @@
       return {};
     },
   };
-  const ALL_EXTRA = [TGW_MODULE, EXTRA_BASELINE].concat(EXTRA_MODULES);
+  const ALL_EXTRA = [TGW_MODULE, SUBEG_MODULE, EXTRA_BASELINE].concat(EXTRA_MODULES);
   /* 模板分类与色标：与左侧图标同色系，便于在网格中区分用途 */
   const ADV_META = {
     tgw: { tone: 'blue', cat: '出口 · fake-ip|Egress · fake-ip' },
+    subeg: { tone: 'blue', cat: '出口 · 子网分流|Egress · subnet steering' },
     baseline: { tone: 'green', cat: '安全 · 基线|Security · baseline' },
     ddns: { tone: 'violet', cat: 'DNS · 域名|DNS · domains' },
     acl: { tone: 'red', cat: '安全 · 访问控制|Security · access control' },
@@ -675,6 +871,7 @@
     ntp: { tone: 'slate', cat: '系统 · 时间|System · time' },
     mac: { tone: 'red', cat: '安全 · MAC|Security · MAC' },
     qos: { tone: 'amber', cat: '优化 · QoS|Optimize · QoS' },
+    wg: { tone: 'blue', cat: '组网 · VPN|Networking · VPN' },
   };
   const extraCardsHtml = (list) => (list || ALL_EXTRA).map((m) => {
     const meta = ADV_META[m.id] || { tone: 'blue', cat: '进阶模板|Advanced' };
@@ -706,6 +903,7 @@
         <div class="qs-adv-actions">
           <button class="btn primary" id="${m.id}Gen" type="button">${esc(L('生成脚本', 'Generate script'))}</button>
           <span class="qs-adv-spacer"></span>
+          <button class="btn" id="${m.id}Apply" type="button" disabled>${esc(L('一键应用', 'Apply now'))}</button>
           <button class="btn" id="${m.id}Copy" type="button" disabled>${esc(L('复制', 'Copy'))}</button>
           <button class="btn" id="${m.id}Dl" type="button" disabled>${esc(L('下载 .rsc', 'Download .rsc'))}</button>
         </div>
@@ -755,9 +953,10 @@
   }
   /* ---------- 进阶设置：四个工作室专用模板（客户端生成 RouterOS 脚本，不直接写路由器） ---------- */
   function bindAdvancedTools() {
-    /* 展开卡片占满整行（grid-column:1/-1）时，右列卡片若留在原位会被挤到下一行。
-       这里在每次折叠状态变化后重排 DOM：展开项挪到它原本所在行的行首（同行左卡顺延），
-       关闭时全部恢复原始顺序。两张同排卡片都展开时第二张自然顺延到下一行。 */
+    /* 展开卡片占满整行（grid-column:1/-1）时，右列卡片若留在原位会在网格里留下空洞、
+       同行左卡被挤到下一行。这里在每次折叠状态变化后用 CSS order 调整显示顺序：
+       展开项挪到它原本所在行的行首（同行左卡顺延），关闭时全部恢复原始顺序。
+       用 order 而非 appendChild 移动 DOM——不改变节点位置，按钮不会失焦、页面不会往上弹。 */
     const advStack = document.querySelector('.pg-quickset .qs-adv-stack');
     let advOrder = [];
     if (advStack) {
@@ -770,34 +969,72 @@
         const b = el.querySelector('.qs-adv-toggle');
         return b && b.getAttribute('aria-expanded') === 'true';
       });
+      let result;
       if (!openSet.length) {
-        advOrder.forEach((el) => advStack.appendChild(el));
-        return;
+        result = advOrder;
+      } else {
+        const opened = {};
+        result = [];
+        openSet.forEach((el) => { opened[el.dataset.qsOrder] = true; });
+        advOrder.forEach((el, i) => {
+          if (opened[String(i)]) {
+            if (result.indexOf(el) < 0) {
+              const rowHead = i % 2 === 0 ? i : i - 1;
+              result.splice(Math.min(rowHead, result.length), 0, el);
+            }
+          } else result.push(el);
+        });
       }
-      const opened = {}, result = [];
-      openSet.forEach((el) => { opened[el.dataset.qsOrder] = true; });
-      advOrder.forEach((el, i) => {
-        if (opened[String(i)]) {
-          if (result.indexOf(el) < 0) {
-            const rowHead = i % 2 === 0 ? i : i - 1;
-            result.splice(Math.min(rowHead, result.length), 0, el);
-          }
-        } else result.push(el);
-      });
-      result.forEach((el) => advStack.appendChild(el));
+      result.forEach((el, i) => { el.style.order = String(i); });
+    };
+    /* 一键应用：只下发真正的 ROS 命令（以 / 开头），剔除所有 # 说明、
+       备份提示、safe-mode 回滚提示——那些是给人看的，ROS 脚本里多余。
+       一次性交给 RouterOS 原生脚本执行，支持 [find] / :if 等语法。 */
+    const applyScript = async (cmdLines, btn) => {
+      const script = (cmdLines || []).filter((l) => /^\s*\//.test(String(l))).join('\n');
+      if (!script) { toast(L('没有可下发的命令', 'No commands to apply'), 'err'); return; }
+      const danger = L('此操作会立即修改所选路由器的网络、防火墙、NAT 与 DNS 等配置，可能导致当前连接中断。',
+        'This immediately changes network, firewall, NAT and DNS on the selected router and may drop the connection.');
+      const target = (state.devices || []).find((x) => x.id === state.deviceId);
+      const devName = target ? target.name : L('当前设备', 'current device');
+      const containerTip = /\/container\/add/.test(script)
+        ? `<br><b style="color:var(--v2-amber, #d99b2b)">${esc(L('⚠ 本脚本含容器创建：请先在 ROS 上手工执行 /system/device-mode/update container=yes，重启后 30 秒内物理确认；否则容器命令会被拒绝。', '⚠ This script creates a container: first run /system/device-mode/update container=yes on the router, reboot and physically confirm within 30s — otherwise container commands will be rejected.'))}</b>`
+        : '';
+      confirmModal(L('确认一键应用', 'Confirm one-click apply'),
+        `<b>${esc(danger)}</b>${containerTip}<br><span class="form-hint">${esc(L('目标设备：', 'Target: ') + devName + ' · ' + L('请先自行导出配置备份；脚本由 RouterOS 原生执行，取消请去掉待下发命令。', 'Export a config backup first; commands run natively on RouterOS.'))}</span>`,
+        true, async () => {
+          if (btn) { btn.disabled = true; btn.textContent = L('执行中…', 'Applying…'); }
+          try {
+            const r = await api('/api/quicksetup/apply-script', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ script, device: state.deviceId || '' }),
+            });
+            toast(r.ok ? (r.demo ? L('演示模式：未写入', 'DEMO: nothing written') : L(`已下发 ${r.executed || 0} 条命令`, `Applied ${r.executed || 0} commands`))
+              : L('下发失败', 'Apply failed'), r.ok ? 'ok' : 'err');
+            if (!r.ok && r.error) toast(String(r.error), 'err');
+          } catch (e) { toast(e.message || L('下发失败', 'Apply failed'), 'err'); }
+          if (btn) { btn.disabled = false; btn.textContent = L('一键应用', 'Apply now'); }
+        });
     };
     const finish = (outId, copyId, dlId, title, lines, warns, secret, filename) => {
       const warnings = (warns || []).filter(Boolean);
       const cmds = (lines || []).filter(Boolean);
       if (!cmds.some((l) => l.startsWith('/'))) {
         advOutput(outId, (warnings.length ? warnings.join('\n') + '\n' : '') + '# ⚠ ' + L('没有可生成的命令，请检查输入。', 'No commands generated — check your input.'), true);
-        const c = $(copyId), d = $(dlId);
+        const c = $(copyId), d = $(dlId), a = $(dlId.replace(/Dl$/, 'Apply'));
         if (c) c.disabled = true;
         if (d) d.disabled = true;
+        if (a) a.disabled = true;
         return;
       }
       const text = advHeader(title) + (warnings.length ? warnings.join('\n') + '\n\n' : '') + cmds.join('\n') + '\n';
       advOutput(outId, text, true);
+      const applyId = dlId.replace(/Dl$/, 'Apply');
+      const apply = $(applyId);
+      if (apply) {
+        apply.disabled = false;
+        apply.onclick = () => applyScript(cmds, apply);
+      }
       const copy = $(copyId), dl = $(dlId);
       if (copy) { copy.disabled = false; copy.onclick = () => copyAdv(text, copy); }
       if (dl) {
@@ -1364,26 +1601,21 @@
       if (!gen) return;
       gen.onclick = () => {
         const lines = [], warns = [];
-        /* 若模块开关未勾选：临时按“启用”生成参考脚本，并在头部明确提示，避免点了只显示一行“模块未启用”。 */
-        const onEl = $(m.id + 'On');
-        const wasOff = !!(onEl && !onEl.checked);
-        if (wasOff && onEl) onEl.checked = true;
         const g = { v: (id) => val(id), c: (id) => checked(id), n: (id, d) => num(id, d), rq, rs, lineList, isCidr, isIpv4, L, lines, warns };
         let meta = {};
         try { meta = m.gen(g) || {}; }
         catch (e) { warns.push('# ⚠ ' + L('生成失败：' + (e.message || e), 'Generation error: ' + (e.message || e))); }
-        finally { if (wasOff && onEl) onEl.checked = false; }
         const cmds = lines.filter(Boolean);
         if (!cmds.some((l) => l.startsWith('/'))) {
           const msg = warns.length ? warns.join('\n') : '# ⚠ ' + L('没有可生成的命令，请检查输入字段（例如域名、SSID、目标地址）。', 'No commands generated — check required fields (domain, SSID, target, etc.).');
-          advOutput(m.id + 'Out', msg + '\n\n# ' + L('提示：点“生成脚本”会按当前填写内容预览；若模块未启用，开关会自动临时打开以生成参考脚本。', 'Tip: Generate previews from current fields; a disabled module is temporarily enabled for preview.'), true);
-          const cp = $(m.id + 'Copy'), dl = $(m.id + 'Dl');
+          advOutput(m.id + 'Out', msg + '\n\n# ' + L('提示：点“生成脚本”会按当前填写内容预览。', 'Tip: Generate previews from current fields'), true);
+          const cp = $(m.id + 'Copy'), dl = $(m.id + 'Dl'), ap = $(m.id + 'Apply');
           if (cp) cp.disabled = true;
           if (dl) dl.disabled = true;
+          if (ap) ap.disabled = true;
           return;
         }
         const head = [];
-        if (wasOff) head.push('# ⚠ ' + L('该模块当前【未启用】，以下脚本仅供预览参考；如需生效请在页面勾选“启用此模块”并重新生成。', 'This module is DISABLED — script below is for preview only. Tick "Enable module" and regenerate to apply.'));
         if (checked(m.id + 'Backup')) {
           head.push('# ' + L('下发前备份（取消请去掉本行）', 'Backup before apply (remove this line to skip)'));
           head.push('/system backup save name=pre-' + m.tag);
@@ -1622,7 +1854,7 @@
         </div>
         <div class="qs-adv-body" id="qsAdvBody">
           <div class="qs-adv-stack">
-            ${extraCardsHtml([TGW_MODULE])}
+            ${extraCardsHtml([TGW_MODULE, SUBEG_MODULE])}
             <article class="qs-adv-item" id="mwanTool" data-tone="blue">
               <button class="qs-adv-toggle" id="mwanToggle" type="button" aria-expanded="false" aria-controls="mwanBody">
                 <span class="qs-adv-ico"><svg class="i" aria-hidden="true"><use href="#i-route"/></svg></span>
@@ -1644,6 +1876,7 @@
                   <button class="btn primary" id="mwanGen" type="button">${esc(L('生成脚本', 'Generate script'))}</button>
                   <span class="qs-adv-spacer"></span>
                   <button class="btn" id="mwanCopy" type="button" disabled>${esc(L('复制', 'Copy'))}</button>
+                  <button class="btn" id="mwanApply" type="button" disabled>${esc(L('一键应用', 'Apply now'))}</button>
                   <button class="btn" id="mwanDl" type="button" disabled>${esc(L('下载 .rsc', 'Download .rsc'))}</button>
                 </div>
                 <div class="qs-out" id="mwanOutWrap" hidden>
@@ -1673,6 +1906,7 @@
                   <button class="btn primary" id="vlanGen" type="button">${esc(L('生成脚本', 'Generate script'))}</button>
                   <span class="qs-adv-spacer"></span>
                   <button class="btn" id="vlanCopy" type="button" disabled>${esc(L('复制', 'Copy'))}</button>
+                  <button class="btn" id="vlanApply" type="button" disabled>${esc(L('一键应用', 'Apply now'))}</button>
                   <button class="btn" id="vlanDl" type="button" disabled>${esc(L('下载 .rsc', 'Download .rsc'))}</button>
                 </div>
                 <div class="qs-out" id="vlanOutWrap" hidden>
@@ -1698,6 +1932,7 @@
                   <button class="btn primary" id="snatGen" type="button">${esc(L('生成脚本', 'Generate script'))}</button>
                   <span class="qs-adv-spacer"></span>
                   <button class="btn" id="snatCopy" type="button" disabled>${esc(L('复制', 'Copy'))}</button>
+                  <button class="btn" id="snatApply" type="button" disabled>${esc(L('一键应用', 'Apply now'))}</button>
                   <button class="btn" id="snatDl" type="button" disabled>${esc(L('下载 .rsc', 'Download .rsc'))}</button>
                 </div>
                 <div class="qs-out" id="snatOutWrap" hidden>
@@ -1735,6 +1970,7 @@
                   <button class="btn primary" id="redialGen" type="button">${esc(L('生成脚本', 'Generate script'))}</button>
                   <span class="qs-adv-spacer"></span>
                   <button class="btn" id="redialCopy" type="button" disabled>${esc(L('复制', 'Copy'))}</button>
+                  <button class="btn" id="redialApply" type="button" disabled>${esc(L('一键应用', 'Apply now'))}</button>
                   <button class="btn" id="redialDl" type="button" disabled>${esc(L('下载 .rsc', 'Download .rsc'))}</button>
                 </div>
                 <div class="qs-out" id="redialOutWrap" hidden>
@@ -1777,6 +2013,7 @@
                   <button class="btn primary" id="sgGen" type="button">${esc(L('生成脚本', 'Generate script'))}</button>
                   <span class="qs-adv-spacer"></span>
                   <button class="btn" id="sgCopy" type="button" disabled>${esc(L('复制', 'Copy'))}</button>
+                  <button class="btn" id="sgApply" type="button" disabled>${esc(L('一键应用', 'Apply now'))}</button>
                   <button class="btn" id="sgDl" type="button" disabled>${esc(L('下载 .rsc', 'Download .rsc'))}</button>
                 </div>
                 <div class="qs-out" id="sgOutWrap" hidden>
@@ -1786,7 +2023,7 @@
                 <div class="qs-adv-note">${esc(L('⚠ 风险：原生 socksify 主要支持 TCP，UDP 游戏（模拟器/手游）需 redsocks 旁挂；独立 LAN 口模式会把该网口从原 LAN 划走，其下设备会断网重连。所有规则统一注释 #webui-studio-group-socks，可精准删除单组。', 'Warning: native socksify mainly handles TCP; UDP games need a redsocks sidecar. Dedicated LAN port mode removes that port from the original LAN. All rules carry #webui-studio-group-socks for precise per-group removal.'))}</div>
               </div>
             </article>
-            ${extraCardsHtml(ALL_EXTRA.filter((m) => m.id !== 'tgw'))}
+            ${extraCardsHtml(ALL_EXTRA.filter((m) => m.id !== 'tgw' && m.id !== 'subeg'))}
           </div>
         </div>
       </section>`;
