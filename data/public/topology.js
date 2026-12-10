@@ -32,13 +32,11 @@
   /* 拓扑速率统一用字节单位（B/s、KB/s、MB/s、GB/s），与 BT 客户端口径一致 */
   const fmtRate = (b) => { const r = fmtBytesRate(b); return r.v + r.u; };
 
-  /* ---------- 链路类型 / 统计分类 / 链路质量设置（设计稿复刻） ----------
-     linkType / category 随 nodes 一起 POST 到 /api/topology。
-     注意：后端 server.js 的 clean() 会丢弃未知字段（实测两个字段都不保存），
-     所以同时按设备把这两个字段存进 localStorage 作回退：
+  /* ---------- 链路类型 / 链路质量设置（设计稿复刻） ----------
+     linkType 随 nodes 一起 POST 到 /api/topology。
+     注意：后端 clean() 会丢弃未知字段，所以同时按设备把 linkType 存进 localStorage 作回退：
      读取时节点字段优先，其次是本地映射，最后才按设备类型推断。 */
   const LINK_LOCAL_KEY = () => 'rosCenter.topologyLinkTypes.' + currentDeviceId();
-  const CAT_LOCAL_KEY = () => 'rosCenter.topologyCategories.' + currentDeviceId();
   const LINK_TYPES = ['physical', 'wireless', 'tunnel'];
   const linkTypeLabel = (v) => v === 'wireless'
     ? L('无线链路', 'Wireless') : v === 'tunnel'
@@ -61,17 +59,6 @@
     if (LINK_TYPES.includes(saved)) return saved;
     return (n.type === 'ap' || n.type === 'client') ? 'wireless' : 'physical';
   }
-  /* 统计条分类：终端 / AP / 节点。编辑弹窗里可直接选择；旧数据按 type 推断。 */
-  const CAT_ZH = { client: '终端', ap: 'AP', node: '节点' };
-  const CAT_EN = { client: 'Client', ap: 'AP', node: 'Node' };
-  function categoryOf(n) {
-    if (!n) return 'node';
-    if (n.category === 'client' || n.category === 'ap' || n.category === 'node') return n.category;
-    const saved = readLocalMap(CAT_LOCAL_KEY())[n.id];
-    if (saved === 'client' || saved === 'ap' || saved === 'node') return saved;
-    return n.type === 'client' ? 'client' : n.type === 'ap' ? 'ap' : 'node';
-  }
-  const categoryLabel = (c) => L(CAT_ZH[c] || CAT_ZH.node, CAT_EN[c] || CAT_EN.node);
   /* 拓扑链路质量：全站唯一配置入口。仪表盘探测目标（1 个）单独存仪表盘键，拓扑检测目标（2 个）存拓扑键；
      两类目标合并后全量写入 RouterOS /tool/netwatch（按地址去重）。阈值存共用键。 */
   const TOPO_Q_KEY = () => 'rosCenter.topologyQuality.' + currentDeviceId();
@@ -396,7 +383,6 @@
           </div>
           <div class="topo-foot">
             <div class="topo-legend" id="topoLegend"></div>
-            <span class="topo-foot-count" id="topoFootCount"></span>
           </div>
         </div>
         <div class="topo-tab-panel" data-topo-panel="links">
@@ -511,7 +497,7 @@
       return `<tr data-node="${esc(child.id)}">
         <td><div class="topo-link-pair"><b>${esc(parent.name)}</b><span>→</span><b>${esc(child.name)}</b></div></td>
         <td><div class="topo-link-meta"><span>${esc(child.parentPort || child.iface || '—')}</span><small>${esc(typeLabel(parent.type))} → ${esc(typeLabel(child.type))} · ${esc(linkTypeLabel(linkTypeOf(child)))}</small></div></td>
-        <td class="r"><div class="cell-num"><b data-link-rate="${esc(child.id)}">${has ? '↓ ' + fmtRate(r.rxBps) : '—'}</b><small data-link-up="${esc(child.id)}">${has ? '↑ ' + fmtRate(r.txBps) : ''}</small></div></td>
+        <td class="r"><div class="cell-num"><b class="rate-down" data-link-rate="${esc(child.id)}">${has ? '↓ ' + fmtRate(r.rxBps) : '—'}</b><small class="rate-up" data-link-up="${esc(child.id)}">${has ? '↑ ' + fmtRate(r.txBps) : ''}</small></div></td>
         <td><span class="topo-link-status ${state}"><i></i>${esc(stateLabel)}</span></td>
         <td class="topo-link-act"><button class="topo-locate" type="button" aria-label="${esc(L('定位节点', 'Locate node'))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></td>
       </tr>`;
@@ -690,10 +676,13 @@
     const map = new Map();
     for (const n of (data && data.auto) || []) if (!hidden.has(n.id)) map.set(n.id, { ...n, auto: true });
     for (const n of customList) if (!n.deleted) {
-      /* 主机名以 DHCP 租约为准：租约上报了 host-name 时覆盖本地自定义名 */
+      /* DHCP 租约为权威、MAC 为锚点：租约的 host-name / address 覆盖本地保存的旧值，
+         拓扑中的 IP 与主机名随租约变化，不在此处手工维护。后端已校正一次，这里再兜底。 */
       const l = leaseForNode(n);
       const host = l && l.hostname ? String(l.hostname) : '';
-      map.set(n.id, { ...n, name: host || n.name, auto: false });
+      const ip = l && l.address ? leaseIpKey(l.address) : '';
+      const mac = l && l.mac ? String(l.mac) : '';
+      map.set(n.id, { ...n, name: host || n.name, ip: ip || n.ip, mac: mac || n.mac, auto: false });
     }
     return [...map.values()];
   }
@@ -1020,10 +1009,9 @@
     const matchedNodes = nodes.filter((n) => !!leaseForNode(n)).length;
     const notes = (data.discovery || {}).notes || [];
     const customCount = (data.custom || []).filter((n) => !n.deleted).length;
-    const typeCount = {}, catCount = { client: 0, ap: 0, node: 0 }, linkTypeCount = { physical: 0, wireless: 0, tunnel: 0 };
+    const typeCount = {}, linkTypeCount = { physical: 0, wireless: 0, tunnel: 0 };
     for (const n of nodes) {
       typeCount[n.type] = (typeCount[n.type] || 0) + 1;
-      catCount[categoryOf(n)]++;
       if (n.parent) linkTypeCount[linkTypeOf(n)]++;
     }
     let legend = `<span class="lk-phys"><i></i>${esc(L('物理链路', 'Physical'))}</span><span class="lk-wifi"><i></i>${esc(L('无线链路', 'Wireless'))}</span><span class="lk-tunnel"><i></i>${esc(L('代理隧道', 'Proxy tunnel'))}</span>`;
@@ -1038,9 +1026,6 @@
       <span class="topo-meta-soft">${esc(L('自动发现', 'Discovered'))} ${Number(counts.neighbors) || 0} ${esc(L('邻居', 'neighbors'))} · ${customCount} ${esc(L('自定义', 'custom'))}</span>
       ${leaseError ? `<span class="topo-warn" title="${esc(leaseError)}">${esc(L('租约刷新失败', 'Lease refresh failed'))}</span>` : ''}
       ${notes.length ? `<span class="topo-warn" title="${esc(notes.join('; '))}">${esc(L('部分自动发现不可用', 'Some discovery unavailable'))}</span>` : ''}`;
-    const footCount = $('topoFootCount');
-    /* 统计条改为设备类型数量（终端 / AP / 节点），分类来自双击编辑弹窗 */
-    if (footCount) footCount.textContent = L(`${catCount.client} 台终端 · ${catCount.ap} 个 AP · ${catCount.node} 个节点`, `${catCount.client} clients · ${catCount.ap} APs · ${catCount.node} nodes`);
     const cardStatus = $('topoCardStatus');
     if (cardStatus) {
       const warn = leaseError || notes.length;
@@ -1056,7 +1041,6 @@
       custom: customCount,
       manualLinks: links.filter((l) => !l.child.auto).length,
       typeCount,
-      categoryCount: catCount,
       linkTypes: linkTypeCount,
       boundNodes,
       waitingNodes,
@@ -1151,8 +1135,26 @@
     });
   }
 
+  /* DHCP 租约变化后，按 MAC 就地更新已渲染节点的 IP / 主机名并重绘文本，
+     不重建布局、不动用户摆放的位置（pos）。以租约为唯一权威。 */
+  function applyLeasesToRenderedNodes() {
+    let changed = false;
+    for (const n of nodes) {
+      const l = leaseForNode(n);
+      if (!l) continue;
+      const ip = l.address ? leaseIpKey(l.address) : '';
+      const host = l.hostname ? String(l.hostname) : '';
+      const mac = l.mac ? String(l.mac) : '';
+      if (ip && n.ip !== ip) { n.ip = ip; changed = true; }
+      if (host && n.name !== host) { n.name = host; changed = true; }
+      if (mac && n.mac !== mac) { n.mac = mac; changed = true; }
+    }
+    if (changed && topoTab === 'map') draw();
+  }
+
   function syncDhcpChrome() {
     const st = leaseStats();
+    applyLeasesToRenderedNodes();
     paintLeaseDots();
     if (data) renderFoot();
     window.__topoDhcp = { ...st, updatedAt: leaseAt, error: leaseError };
@@ -1363,10 +1365,9 @@
     try {
       const d = await api('/api/topology', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nodes: nodes2 }) });
       if (data) { data.custom = d.nodes || nodes2; data.updatedAt = d.updatedAt; }
-      /* linkType/category 已随 nodes 提交给 /api/topology；后端 clean() 会丢弃这两个字段，
-         所以用提交前的 nodes2 另存本地映射，保证线型和统计分类能跨刷新保留 */
+      /* linkType 已随 nodes 提交给 /api/topology；后端 clean() 会丢弃该字段，
+         所以用提交前的 nodes2 另存本地映射，保证线型能跨刷新保留 */
       saveLocalMap(LINK_LOCAL_KEY(), nodes2, 'linkType');
-      saveLocalMap(CAT_LOCAL_KEY(), nodes2, 'category');
       buildLayout(); draw(); syncIpAllSwitch();
       if (typeof window.__v2TopoKpiRefresh === 'function') window.__v2TopoKpiRefresh();
       return true;
@@ -1539,7 +1540,7 @@
       parentPort: n.parentPort || '', ports: Array.isArray(n.ports) ? n.ports.slice() : [],
       iface: n.iface || '', icon: n.icon || '', note: n.note || '',
       ipRate: !!n.ipRate,
-      linkType: linkTypeOf(n), category: categoryOf(n),
+      linkType: linkTypeOf(n),
       calcFrom: Array.isArray(n.calcFrom) ? n.calcFrom.slice() : [],
       order: Number(n.order) || 0,
       deleted: false, x: n.x || 0, y: n.y || 0 };
@@ -1651,35 +1652,32 @@
     const calcRows = calcList.map(({ node: d, depth }) => `<label class="calc-opt" style="padding-left:${Math.min(depth, 6) * 12}px"><input type="checkbox" class="calc-chk" value="${esc(d.id)}"${calcSelected.includes(d.id) ? ' checked' : ''}><span>${esc(d.name)}</span><small>${esc(d.iface || typeLabel(d.type))}</small></label>`).join('');
     const section = (num, title, sub, inner) => `<section class="te-sec"><div class="te-sec-head"><span class="te-sec-num">${num}</span><div><h4>${esc(title)}</h4><p>${esc(sub)}</p></div></div><div class="te-sec-body">${inner}</div></section>`;
     const field = (label, ctrl, hint) => `<div class="te-field"><label>${esc(label)}</label>${ctrl}${hint ? `<div class="te-hint">${esc(hint)}</div>` : ''}</div>`;
+    /* 租约权威字段：主机名 / 备注 / IP / MAC 一律只读展示，不做成输入框（避免误以为能改） */
+    const roVal = (v, empty) => v ? `<div class="te-ro">${esc(v)}</div>` : `<div class="te-ro te-ro-empty">${esc(empty || '—')}</div>`;
     const introHtml = `<div class="ui-intro"><div class="ui-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg></div>
-      <div><b>${esc(L('编辑网络设备', 'Edit network device'))}</b><p>${esc(L('设备由 RouterOS 邻居与 DHCP 租约自动发现；主机名、备注来自租约。新增或删除租约请在「DHCP 与 DNS」页操作。', 'Devices are auto-discovered from RouterOS neighbours and DHCP leases; hostname and comment come from the lease. Add or delete leases in DHCP & DNS.'))}</p></div></div>`;
+      <div><b>${esc(L('编辑网络设备', 'Edit network device'))}</b><p>${esc(L('设备由 RouterOS 邻居与 DHCP 租约自动发现；主机名、备注、IP 与 MAC 均来自租约且不可修改。增删改租约请在「DHCP 与 DNS」页操作。', 'Devices are auto-discovered from RouterOS neighbours and DHCP leases; hostname, comment, IP and MAC all come from the lease and are read-only. Manage leases in DHCP & DNS.'))}</p></div></div>`;
     const body = introHtml + `<div class="topo-editor">
-      ${section('1', L('基本信息', 'Basic info'), L('主机名、备注、类型与地址', 'Hostname, comment, type and address'), `
+      ${section('1', L('基本信息', 'Basic info'), L('主机名、备注与地址来自 DHCP 租约，类型可调整', 'Hostname, comment and address come from the DHCP lease; type is editable'), `
         <div class="te-grid-2">
-          ${field(L('主机名', 'Hostname'), `<input id="tnName" type="text" value="${esc(hostName)}" readonly>`, L('来自该设备 DHCP 租约的 host-name，与「DHCP 与 DNS」页一致，不可在此修改', 'Hostname from the DHCP lease of this device, consistent with DHCP & DNS and read-only here'))}
-          ${field(L('备注', 'Comment'), `<input id="tnComment" type="text" maxlength="120" value="${esc(leaseComment)}" placeholder="${esc(lease ? L('RouterOS 租约 comment', 'RouterOS lease comment') : L('未匹配 DHCP 租约', 'No matching DHCP lease'))}"${lease ? '' : ' disabled'}>`, lease ? L('自动读取租约 comment，保存后同步写回 RouterOS', 'Read from the lease; saved back to the RouterOS comment') : L('该设备未匹配 DHCP 租约，无法写入 RouterOS comment', 'No matching DHCP lease; RouterOS comment is unavailable'))}
+          ${field(L('主机名', 'Hostname'), roVal(hostName, L('未匹配 DHCP 租约', 'No matching DHCP lease')), L('来自该设备 DHCP 租约的 host-name，与「DHCP 与 DNS」页一致，不可修改', 'Hostname from the DHCP lease of this device, consistent with DHCP & DNS and read-only'))}
+          ${field(L('备注', 'Comment'), roVal(leaseComment, L('未匹配 DHCP 租约', 'No matching DHCP lease')), L('自动读取 DHCP 租约的 comment，不可修改；如需修改请到「DHCP 与 DNS」页', 'Read from the DHCP lease comment and read-only; edit it in DHCP & DNS'))}
         </div>
         <div class="te-grid-2">
           ${field(L('类型', 'Type'), `<select id="tnType">${TYPES.map((tp) => `<option value="${tp}"${node.type === tp ? ' selected' : ''}>${esc(typeLabel(tp))}</option>`).join('')}</select>`)}
-          ${field(L('IP / 地址', 'IP / address'), `<input id="tnIp" type="text" maxlength="64" value="${esc(node.ip || '')}" placeholder="192.168.1.1">`, L('自动来自 DHCP 租约 / 邻居发现，仅用于匹配与显示，不改写 RouterOS', 'Auto-filled from leases / neighbours; used for matching and display only'))}
+          ${field(L('IP / 地址', 'IP / address'), roVal(node.ip, L('未发现地址', 'No address')), L('以 DHCP 租约为准（按 MAC 匹配），随租约自动变化，不可编辑；如需改地址请到「DHCP 与 DNS」页修改租约', 'Authoritative from the DHCP lease (matched by MAC), auto-updates with the lease and read-only; edit the lease in DHCP & DNS to change the address'))}
         </div>
-        ${field(L('MAC 地址', 'MAC address'), `<input id="tnMac" type="text" maxlength="32" value="${esc(node.mac || '')}" placeholder="AA:BB:CC:DD:EE:FF">`, L('自动来自 DHCP 租约 / 邻居发现；租约以 MAC 为锚点匹配本设备，同时用于图标复用与按 IP 测速', 'Auto-filled from leases / neighbours; leases match this device by MAC and it is used for icon reuse and per-IP monitoring'))}`)}
+        ${field(L('MAC 地址', 'MAC address'), roVal(node.mac, L('未发现 MAC', 'No MAC')), L('设备唯一标识，来自 DHCP 租约 / 邻居发现，是租约匹配的锚点，不可编辑', 'Unique device identity from DHCP leases / neighbours; it is the lease match key and read-only'))}`)}
       ${section('2', L('层级与连接', 'Hierarchy & links'), L('决定设备在拓扑中的位置与连线', 'Where the device sits and how it connects'), `
         ${field(L('层级关系', 'Hierarchy'), `<select id="tnRelation">
           <option value="child"${relationDefault === 'child' ? ' selected' : ''}>${esc(L('作为目标设备的下级', 'Child of selected device'))}</option>
           <option value="parent">${esc(L('作为目标设备的上级', 'Parent of selected device'))}</option>
           <option value="top"${relationDefault === 'top' ? ' selected' : ''}>${esc(L('独立顶层', 'Standalone top level'))}</option>
         </select>`, L('选择「上级」可把现有设备挂到新设备下面，例如给主路由加光猫', 'Choose "Parent" to put a device under this one (e.g. ONT above router)'))}
-        <div class="te-grid-2">
-          ${field(L('链路类型', 'Link type'), `<select id="tnLinkType">
+        ${field(L('链路类型', 'Link type'), `<select id="tnLinkType">
             <option value="physical"${linkTypeOf(node) === 'physical' ? ' selected' : ''}>${esc(L('物理链路（实线）', 'Physical (solid)'))}</option>
             <option value="wireless"${linkTypeOf(node) === 'wireless' ? ' selected' : ''}>${esc(L('无线链路（虚线）', 'Wireless (dashed)'))}</option>
             <option value="tunnel"${linkTypeOf(node) === 'tunnel' ? ' selected' : ''}>${esc(L('代理隧道（品红虚线）', 'Proxy tunnel (magenta dashed)'))}</option>
           </select>`, L('决定与上级设备之间连线的样式与颜色', 'Sets the style and color of the line to the parent'))}
-          ${field(L('统计分类', 'Category'), `<select id="tnCategory">
-            ${['client', 'ap', 'node'].map((c) => `<option value="${c}"${categoryOf(node) === c ? ' selected' : ''}>${esc(categoryLabel(c))}</option>`).join('')}
-          </select>`, L('用于拓扑图下方的终端 / AP / 节点数量统计', 'Used by the topology summary counts'))}
-        </div>
         <div class="te-grid-2">
           ${field(L('目标设备', 'Target device'), `<select id="tnParent">${parentOpts}</select>`)}
           ${field(L('上级端口', 'Parent port'), `<input id="tnParentPort" type="text" maxlength="32" list="tnKnownPorts" value="${esc(node.parentPort || '')}" placeholder="${esc(L('接在上级的哪个口', 'Upstream port'))}"><datalist id="tnKnownPorts">${((parentNode && parentNode.ports) || []).map((p) => `<option value="${esc(p)}"></option>`).join('')}</datalist>`)}
@@ -1748,30 +1746,15 @@
         if (parent === myId || (parent && isDescendantOf(parent, myId))) {
           toast(L('该层级关系会形成循环', 'This hierarchy would create a cycle'), 'err'); return;
         }
-        /* 备注写回 RouterOS 租约 comment；未匹配租约时输入框为禁用，不会写入 */
-        const commentEl = $('tnComment');
-        const commentVal = commentEl && !commentEl.disabled ? commentEl.value.trim() : null;
-        if (lease && commentVal != null && commentVal !== leaseComment) {
-          try {
-            await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ section: 'dhcpLeases', action: 'set', ids: [lease.id], values: { comment: commentVal }, device: currentDeviceId() }) });
-          } catch (e) {
-            toast(L('备注写入 RouterOS 失败：', 'Failed to update RouterOS comment: ') + ((e && e.message) || 'unknown'), 'err');
-            return;
-          }
-          lease.comment = commentVal;
-          const row = leaseRows.find((l) => l.id === lease.id);
-          if (row) row.comment = commentVal;
-        }
         const item = {
           id: myId,
-          name: hostName, type: $('tnType').value, ip: $('tnIp').value.trim(), mac: ($('tnMac') && $('tnMac').value.trim()) || '',
+          /* 主机名 / 备注 / IP / MAC 均以 DHCP 租约为准（allNodes 已按 MAC 校正），只读且不在此写回 */
+          name: hostName, type: $('tnType').value, ip: node.ip || '', mac: node.mac || '',
           parent, parentPort: $('tnParentPort').value.trim(),
           ports: $('tnPorts').value.split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 64),
           iface: node.iface || '', icon: iconUrl, note: node.note || '',
           ipRate: !!($('tnIpRate') && $('tnIpRate').checked),
           linkType: ($('tnLinkType') && $('tnLinkType').value) || linkTypeOf(node),
-          category: ($('tnCategory') && $('tnCategory').value) || categoryOf(node),
           calcFrom: [...document.querySelectorAll('.calc-chk:checked')].map((x) => x.value),
           order: Math.max(0, Math.min(999, Math.round(Number($('tnOrder').value) || 0))),
           x: Number(node.x) || 0, y: Number(node.y) || 0,
@@ -1787,7 +1770,7 @@
             const override = { id: target.id, name: target.name, type: target.type, ip: target.ip || '',
               parent: item.id, parentPort: target.parentPort || '', ports: Array.isArray(target.ports) ? target.ports : [],
               iface: target.iface || '', icon: target.icon || '', note: target.note || '',
-              linkType: linkTypeOf(target), category: categoryOf(target),
+              linkType: linkTypeOf(target),
               calcFrom: Array.isArray(target.calcFrom) ? target.calcFrom.slice() : [], order: Number(target.order) || 0,
               deleted: false, x: target.x || 0, y: target.y || 0 };
             const ti = custom.findIndex((n) => n.id === targetId);
@@ -1796,7 +1779,7 @@
         }
         if (await saveCustom(custom)) { closeModal(); selectedId = item.id; toast(L('已保存', 'Saved'), 'ok'); }
       };
-      setTimeout(() => { const el = $('tnComment'); if (el && !el.disabled) el.focus(); }, 40);
+      setTimeout(() => { const el = $('tnType'); if (el) el.focus(); }, 40);
     });
   }
 

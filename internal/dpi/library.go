@@ -26,7 +26,7 @@ func libValidURL(s string) (*url.URL, bool) {
 }
 
 func libDefaultName(u *url.URL) string {
-	if owner, repo, _, ok := githubRepoRef(u); ok {
+	if owner, repo, _, _, ok := githubRepoRef(u); ok {
 		return owner + "/" + repo
 	}
 	base := path.Base(strings.TrimRight(u.Path, "/"))
@@ -39,14 +39,134 @@ func libDefaultName(u *url.URL) string {
 	return u.Hostname()
 }
 
-func (s *Service) libSourceDir(id int64) string {
-	return filepath.Join(s.DataDir, "libraries", fmt.Sprintf("%d", id))
+// ros-dpi 默认启用的三个第三方分类库：已有同仓库来源时不重复添加。
+var defaultLibSpecs = []struct {
+	name string
+	url  string
+}{
+	{"blackmatrix7/ios_rule_script", "https://github.com/blackmatrix7/ios_rule_script/tree/master/rule/Clash"},
+	{"hagezi/dns-blocklists", "https://github.com/hagezi/dns-blocklists/tree/main/wildcard"},
+	{"olbat/ut1-blacklists", "https://github.com/olbat/ut1-blacklists/tree/master/blacklists"},
+}
+
+func libRepoKey(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	owner, repo, _, _, ok := githubRepoRef(u)
+	if !ok {
+		return ""
+	}
+	return strings.ToLower(owner + "/" + repo)
+}
+
+// seedDefaultLibs 补齐 ros-dpi 默认第三方库；下载与重算异步进行，不阻塞启动。
+func (s *Service) seedDefaultLibs() {
+	rows, err := s.DB.ListLibSources()
+	if err != nil {
+		return
+	}
+	have := map[string]bool{}
+	for _, r := range rows {
+		if k := libRepoKey(r.URL); k != "" {
+			have[k] = true
+		}
+	}
+	for _, spec := range defaultLibSpecs {
+		k := libRepoKey(spec.url)
+		if k == "" || have[k] {
+			continue
+		}
+		id, err := s.DB.AddLibSource(spec.name, spec.url)
+		if err != nil {
+			continue
+		}
+		have[k] = true
+		go func(id int64) {
+			if s.syncLibSource(id) == nil {
+				s.ReloadClassifier()
+			}
+		}(id)
+	}
+}
+
+// libSourceSlug 根据来源（作者/仓库名或上传文件名）生成稳定的目录名。
+// 优先级调整只改 lib_sources 的排序，不影响 URL/名称，因此目录名稳定，不会错位。
+func libSourceSlug(r LibSource) string {
+	raw := ""
+	if u, err := url.Parse(strings.TrimSpace(r.URL)); err == nil {
+		if owner, repo, _, _, ok := githubRepoRef(u); ok {
+			raw = owner + "-" + repo
+		} else if strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.URL)), "upload://") {
+			// upload://<escaped filename>?t=... ：取文件名部分
+			q := strings.SplitN(strings.TrimPrefix(r.URL, "upload://"), "?", 2)[0]
+			if dec, e := url.QueryUnescape(q); e == nil {
+				raw = dec
+			} else {
+				raw = q
+			}
+		} else {
+			base := path.Base(strings.TrimRight(u.Path, "/"))
+			if base != "" && base != "." && base != "/" {
+				raw = u.Hostname() + "-" + base
+			} else {
+				raw = u.Hostname()
+			}
+		}
+	}
+	if raw == "" {
+		raw = r.Name
+	}
+	// 只保留安全的 ASCII 字符，中文名回退到 URL 编码可读形式
+	var b strings.Builder
+	for _, ch := range strings.ToLower(raw) {
+		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' {
+			b.WriteRune(ch)
+		} else if ch == '.' || ch == '/' || ch == ' ' {
+			b.WriteByte('-')
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if len(slug) > 80 {
+		slug = slug[:80]
+	}
+	if slug == "" {
+		slug = "lib"
+	}
+	// 用短 id 后缀避免同名冲突（不同作者同名仓库、重复上传同名文件），但主体可读
+	return fmt.Sprintf("%s-%d", slug, r.ID)
+}
+
+func (s *Service) libSourceDir(r LibSource) string {
+	return filepath.Join(s.DataDir, "libraries", libSourceSlug(r))
+}
+
+// 兼容旧的数字目录：升级时把 <id> 目录搬到可读 slug 目录。
+func (s *Service) migrateLibDirs() {
+	root := filepath.Join(s.DataDir, "libraries")
+	list, err := s.DB.ListLibSources()
+	if err != nil {
+		return
+	}
+	for _, r := range list {
+		old := filepath.Join(root, fmt.Sprintf("%d", r.ID))
+		info, err := os.Stat(old)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		newDir := s.libSourceDir(r)
+		if _, err := os.Stat(newDir); err == nil {
+			continue // 新目录已存在，不覆盖
+		}
+		_ = os.Rename(old, newDir)
+	}
 }
 
 // libSourcePresent 检查宿主机上该库的原始文件是否还在。
 // 条目仍存在 dpi.db 里可以继续生效，但源文件被删后自动更新会重新下载，UI 要能提示。
-func (s *Service) libSourcePresent(id int64) bool {
-	entries, err := os.ReadDir(s.libSourceDir(id))
+func (s *Service) libSourcePresent(r LibSource) bool {
+	entries, err := os.ReadDir(s.libSourceDir(r))
 	if err != nil {
 		return false
 	}
@@ -66,12 +186,12 @@ func (s *Service) sourceDict(r LibSource) map[string]interface{} {
 			host = u.Hostname()
 		}
 	}
-	present := s.libSourcePresent(r.ID)
+	present := s.libSourcePresent(r)
 	return map[string]interface{}{
 		"id": r.ID, "name": r.Name, "url": r.URL, "host": host, "fmt": r.Fmt, "local": local,
 		"enabled": r.Enabled, "entries": r.Entries, "apps": r.Apps, "bytes": r.Bytes,
 		"updated": r.Updated, "error": r.Error, "created": r.Created,
-		"file":         "data/libraries/" + fmt.Sprintf("%d", r.ID) + "/",
+		"file":         "data/libraries/" + libSourceSlug(r) + "/",
 		"file_present": present,
 		"file_missing": !present && r.Entries > 0,
 	}
@@ -97,16 +217,16 @@ func (s *Service) apiLibList(w http.ResponseWriter, r *http.Request) {
 	var unionApps, activeUnion int
 	_ = s.DB.DB().QueryRow(`SELECT COUNT(DISTINCT app_id) FROM lib_entries`).Scan(&unionApps)
 	_ = s.DB.DB().QueryRow(`SELECT COUNT(DISTINCT e.app_id) FROM lib_entries e JOIN lib_sources s ON s.id=e.lib_id WHERE s.enabled=1`).Scan(&activeUnion)
-	cl := s.Classifier()
-	builtinApps, builtinDoms := cl.BuiltinStats()
+	// 规则数据已全部改为识别库下载，不再随版本内置；分类骨架仍在 taxonomy.go。
 	order, _ := s.libPriorityOrder()
 	writeJSON(w, 200, map[string]interface{}{
-		"sources":     sources,
-		"priority":    order,
-		"builtin":     map[string]int{"apps": builtinApps, "domains": builtinDoms},
-		"asn":         s.Asn.Status(s.DataDir),
-		"asn_url":     s.settingOr("asn_url", ""),
-		"auto_update": s.settingOr("lib_auto_update", "1") == "1",
+		"sources":       sources,
+		"priority":      order,
+		"builtin":       map[string]int{"apps": 0, "domains": 0},
+		"builtin_v2fly": map[string]int{"apps": 0, "domains": 0},
+		"asn":           s.Asn.Status(s.DataDir),
+		"asn_url":       s.settingOr("asn_url", ""),
+		"auto_update":   s.settingOr("lib_auto_update", "1") == "1",
 		"totals": map[string]int{
 			"sources": len(list), "enabled": enabled, "entries": entries,
 			"apps": apps, "union_apps": unionApps, "active_apps": activeApps, "active_union": activeUnion,
@@ -208,7 +328,7 @@ func (s *Service) apiLibUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "名称不能超过 64 个字")
 		return
 	}
-	entries, fmtStr, err := s.parseLibFiles([]libFile{{Name: filename, Data: data}})
+	entries, fmtStr, err := s.parseLibFiles([]libFile{{Name: filename, Path: filename, Data: data}}, libParseOpts{})
 	if err != nil {
 		writeErr(w, 400, "解析失败："+err.Error())
 		return
@@ -219,7 +339,8 @@ func (s *Service) apiLibUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "保存失败："+err.Error())
 		return
 	}
-	dir := s.libSourceDir(id)
+	newlyAdded, _ := s.DB.GetLibSource(id)
+	dir := s.libSourceDir(*newlyAdded)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		_ = s.DB.DeleteLibSourceRow(id)
 		writeErr(w, 500, "创建目录失败："+err.Error())
@@ -568,7 +689,8 @@ func (s *Service) apiLibDelete(w http.ResponseWriter, r *http.Request, p string)
 		writeErr(w, 400, "识别库 ID 不正确")
 		return
 	}
-	if _, err := s.DB.GetLibSource(id); err != nil {
+	row, err := s.DB.GetLibSource(id)
+	if err != nil {
 		writeErr(w, 404, "识别库不存在")
 		return
 	}
@@ -576,7 +698,7 @@ func (s *Service) apiLibDelete(w http.ResponseWriter, r *http.Request, p string)
 		writeErr(w, 500, "删除失败："+err.Error())
 		return
 	}
-	s.removeLibDir(id)
+	s.removeLibDir(*row)
 	_ = s.ReloadClassifier()
 	s.kickReclassToday()
 	writeJSON(w, 200, map[string]interface{}{"deleted": id})

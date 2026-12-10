@@ -288,6 +288,8 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 		if leases == nil {
 			leases = []map[string]any{}
 		}
+		/* DHCP 租约为权威：按 MAC 校正自定义节点的 IP / 主机名，拓扑地址随租约变化 */
+		refreshCustomFromLeases(custom, leases)
 		s.json(w, 200, map[string]any{
 			"deviceId": idOf(d), "auto": auto, "custom": custom, "leases": leases,
 			"discovery": map[string]any{"ok": ok, "notes": notes, "counts": counts},

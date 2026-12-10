@@ -4,4 +4,4 @@ package api
 // file at the repository root and the git tag. The updater compares this value
 // with the latest GitHub Release / Docker Hub tag, so all three must use the
 // same numbering scheme (vX.Y.Z).
-const Version = "v2.0.23"
+const Version = "v2.0.24"

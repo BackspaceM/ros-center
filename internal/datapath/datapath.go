@@ -48,19 +48,32 @@ var categories = map[string]string{
 	"secret.key":     DirSecret,
 	"auth.json":      DirSecret,
 	// SQLite 数据库：WAL/SHM/journal/pending 必须与主库同目录，统一归类。
-	"ros-center.db":            DirDB,
-	"ros-center.db-wal":        DirDB,
-	"ros-center.db-shm":        DirDB,
-	"ros-center.db-journal":    DirDB,
-	"metrics.db":               DirDB,
-	"metrics.db-wal":           DirDB,
-	"metrics.db-shm":           DirDB,
-	"metrics.db-journal":       DirDB,
-	"dpi.db":                   DirDB,
-	"dpi.db-wal":               DirDB,
-	"dpi.db-shm":               DirDB,
-	"dpi.db-journal":           DirDB,
-	".backup-snapshot.db":      DirState,
+	"ros-center.db":         DirDB,
+	"ros-center.db-wal":     DirDB,
+	"ros-center.db-shm":     DirDB,
+	"ros-center.db-journal": DirDB,
+	"metrics.db":            DirDB,
+	"metrics.db-wal":        DirDB,
+	"metrics.db-shm":        DirDB,
+	"metrics.db-journal":    DirDB,
+	"dpi.db":                DirDB,
+	"dpi.db-wal":            DirDB,
+	"dpi.db-shm":            DirDB,
+	"dpi.db-journal":        DirDB,
+	".backup-snapshot.db":   DirState,
+}
+
+// EnsureDirs 在进程启动时一次性创建所有分类子目录。
+// 全新数据卷首次启动时目录为空，SQLite / 配置文件直接写分类路径会因父目录
+// 不存在而失败（"unable to open database file"），必须在任何组件打开前建好。
+func EnsureDirs(dataDir string) error {
+	subs := []string{DirConfig, DirState, DirSecret, DirDB, DirArchive, "libraries", "icons", "asn"}
+	for _, sub := range subs {
+		if err := os.MkdirAll(filepath.Join(dataDir, sub), 0o700); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Path 返回逻辑文件名在 dataDir 下的真实路径。

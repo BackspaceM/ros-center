@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/netip"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -674,7 +675,46 @@ func portBucket(proto, port int) int {
 	return HighPort
 }
 
+// TeachHostAddrs 把同一台设备的 MAC 与其全部内网地址（IPv4 + ULA/GUA IPv6）关联起来。
+// IPFIX/TZSP 不一定带源 MAC（尤其 IPv6 流量），有了这张映射，hostKey 就能把
+// fdac::/2408:: 等地址归一到该 MAC，避免同一设备被拆成多台、流量重复计数。
+func (e *Engine) TeachHostAddrs(mac string, addrs []string) {
+	if mac == "" || isFakeMAC(mac) {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, a := range addrs {
+		if len(e.ip2mac) >= 200000 {
+			break
+		}
+		ip := strings.TrimSpace(a)
+		if ip == "" || isIP(ip) == false {
+			continue
+		}
+		// link-local 地址每台设备都有且会变化，不作为设备锚点，避免误归属。
+		if x, err := netip.ParseAddr(strings.Split(ip, "%")[0]); err == nil && x.IsLinkLocalUnicast() {
+			continue
+		}
+		e.ip2mac[ip] = mac
+	}
+}
+
+// isFakeMAC 识别邻居发现里常见的伪 MAC（全 0 / 全 F / 组播位），这类不能当设备身份。
+func isFakeMAC(mac string) bool {
+	h := strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(mac, ":", ""), "-", ""))
+	if h == "" || h == "000000000000" || h == "FFFFFFFFFFFF" {
+		return true
+	}
+	// 第一个字节最低位为 1 表示组播 MAC，不是单播设备
+	b, err := strconv.ParseUint(h[:2], 16, 8)
+	return err == nil && b&1 == 1
+}
+
 func (e *Engine) hostKey(ip, mac string) (string, string) {
+	if isFakeMAC(mac) {
+		mac = ""
+	}
 	m := e.ip2mac[ip]
 	if mac != "" && m != mac {
 		if m == "" && len(e.ip2mac) >= 200000 {
@@ -932,6 +972,13 @@ func (e *Engine) AddProxyConn(src string, sport int, host, dst string, dport int
 	e.buf[bufKey{key, app}] = b
 	if qname != "" {
 		e.dom[domKey{key, qname, app}] += up + down
+		/* mihomo 代理连接的 DNS 由 mihomo 自己解析（可能是 fake-ip / sniff），
+		   RouterOS 的 TZSP 抓不到应答，导致访问目标排行里这些域名没有 IP、没有国家。
+		   这里用 /connections 上报的 host → destinationIP 补一条域名→公网 IP：
+		   落库进 domain_geo，并让访问目标按域名查 IP / 国家时命中。 */
+		if isGlobalIP(remote) && len(e.domIP) < 50000 {
+			e.domIP[qname] = remote
+		}
 	} else if dst != "" {
 		e.ipdest[ipdstKey{key, dst, app}] += up + down
 	}

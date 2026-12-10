@@ -29,7 +29,7 @@ const asnMaxAge = 86400
 const asnDirName = "libraries/asn"
 const asnFileName = "ip2asn-combined.tsv.gz"
 
-func asnPath(dataDir string) string { return filepath.Join(dataDir, asnDirName, asnFileName) }
+func asnPath(dataDir string) string       { return filepath.Join(dataDir, asnDirName, asnFileName) }
 func legacyAsnPath(dataDir string) string { return filepath.Join(dataDir, asnFileName) }
 
 // migrateAsnFile 把历史版本放在数据根目录的 ASN 文件移到专用目录，不覆盖新位置已有文件。
@@ -51,20 +51,21 @@ func migrateAsnFile(dataDir string) {
 
 // AsnDB 全局一份，分类器和接口都用它
 type AsnDB struct {
-	mu       sync.Mutex
-	v4Starts []uint32
-	v4Ends   []uint32
-	v4ASN    []uint32
-	v4CC     []string
-	v6Starts []byte
-	v6Ends   []byte
-	v6ASN    []uint32
-	v6CC     []string
-	names    map[uint32]string
-	Rows     int
-	Updated  int64
-	Err      string
-	cache    map[string]asnHit
+	mu        sync.Mutex
+	v4Starts  []uint32
+	v4Ends    []uint32
+	v4ASN     []uint32
+	v4CC      []string
+	v6Starts  []byte
+	v6Ends    []byte
+	v6ASN     []uint32
+	v6CC      []string
+	names     map[uint32]string
+	Rows      int
+	Updated   int64
+	Err       string // 库本身不可用（无文件 / 解析失败）——真正影响识别
+	UpdateErr string // 自动更新失败，但本地库仍可用——仅作提示，不算失败
+	cache     map[string]asnHit
 
 	fileMu     sync.Mutex
 	loadedFile [4]interface{}
@@ -86,8 +87,8 @@ type asnProgress struct {
 }
 
 type asnHit struct {
-	ASN uint32
-	CC  string
+	ASN  uint32
+	CC   string
 	Name string
 }
 
@@ -307,9 +308,19 @@ func (a *AsnDB) UpdateFrom(dataDir string, force bool, source string) bool {
 		}
 	}
 	tmp := path + ".part"
+	// updateFail 记录“下载/更新失败”：本地库若已可用，只作提示，不标成失败（Err 留给真正的加载失败）。
+	updateFail := func(errMsg string) {
+		a.mu.Lock()
+		if a.Rows > 0 {
+			a.UpdateErr = errMsg
+		} else {
+			a.Err = errMsg
+		}
+		a.mu.Unlock()
+		a.setProgress(asnProgress{Stage: "error", Error: errMsg})
+	}
 	if err := os.MkdirAll(filepath.Dir(tmp), 0o750); err != nil {
-		a.setErr(err.Error())
-		a.setProgress(asnProgress{Stage: "error", Error: err.Error(), Active: false})
+		updateFail(err.Error())
 		return false
 	}
 	src := strings.TrimSpace(source)
@@ -320,26 +331,23 @@ func (a *AsnDB) UpdateFrom(dataDir string, force bool, source string) bool {
 	if err := downloadTo(src, tmp, func(done, total int64) {
 		a.setProgress(asnProgress{Stage: "downloading", Bytes: done, Total: total, Percent: progressPercent(done, total), Active: true})
 	}); err != nil {
-		a.setErr(err.Error())
 		os.Remove(tmp)
 		if a.loadedFile[0] == nil {
 			a.loadIfChanged(path)
 		}
-		a.setProgress(asnProgress{Stage: "error", Error: err.Error()})
+		updateFail(err.Error())
 		return false
 	}
 	a.setProgress(asnProgress{Stage: "verifying", Active: true})
 	downloaded, err := fileDigest(tmp)
 	if err != nil {
-		a.setErr(err.Error())
 		os.Remove(tmp)
-		a.setProgress(asnProgress{Stage: "error", Error: err.Error()})
+		updateFail(err.Error())
 		return false
 	}
 	if err := validateAsnFile(tmp); err != nil {
-		a.setErr(err.Error())
 		os.Remove(tmp)
-		a.setProgress(asnProgress{Stage: "error", Error: err.Error()})
+		updateFail(err.Error())
 		return false
 	}
 	previous, prevErr := fileDigest(path)
@@ -352,19 +360,20 @@ func (a *AsnDB) UpdateFrom(dataDir string, force bool, source string) bool {
 			a.mu.Lock()
 			a.Updated = now.Unix()
 			a.Err = ""
+			a.UpdateErr = ""
 			a.mu.Unlock()
 		}
 		a.setProgress(asnProgress{Stage: "done", Percent: 100})
 		return false
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		a.setErr(err.Error())
 		os.Remove(tmp)
-		a.setProgress(asnProgress{Stage: "error", Error: err.Error()})
+		updateFail(err.Error())
 		return false
 	}
 	a.mu.Lock()
 	a.Err = ""
+	a.UpdateErr = ""
 	a.mu.Unlock()
 	a.setProgress(asnProgress{Stage: "loading", Active: true})
 	ok = a.loadIfChanged(path)
@@ -507,7 +516,13 @@ func fileDigest(path string) ([]byte, error) {
 
 func (a *AsnDB) Status(dataDir string) map[string]interface{} {
 	a.mu.Lock()
-	out := map[string]interface{}{"rows": a.Rows, "updated": a.Updated, "error": a.Err, "asns": len(a.names)}
+	err := a.Err
+	updateErr := a.UpdateErr
+	out := map[string]interface{}{
+		"rows": a.Rows, "updated": a.Updated, "asns": len(a.names),
+		"error": err, "update_error": updateErr,
+		"loaded": a.Rows > 0 && err == "",
+	}
 	a.mu.Unlock()
 	_, statErr := os.Stat(asnPath(dataDir))
 	out["file"] = "data/" + asnDirName + "/" + asnFileName

@@ -1013,6 +1013,14 @@ tr.row-fail td { color: var(--red); }
   border-radius: 7px; background: var(--input); color: var(--ink); font-size: 12.5px; outline: 0;
 }
 .te-field input:focus, .te-field select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 12%, transparent); }
+/* 租约权威字段的只读展示：灰底、不可聚焦，明确区分于可编辑输入框 */
+.te-field .te-ro { min-height: 34px; box-sizing: border-box; display: flex; align-items: center; padding: 0 10px;
+  border: 1px dashed var(--line); border-radius: 7px; background: var(--soft); color: var(--ink);
+  font-size: 12.5px; font-variant-numeric: tabular-nums; word-break: break-all; user-select: text; }
+.te-field .te-ro-empty { color: var(--muted); font-style: italic; }
+/* 实时拓扑节点/链路的上下行速率文字配色：上行 accent 蓝 / 下行 teal 青。仅作用于拓扑内的显式加类元素。 */
+.rate-up { color: var(--v2-accent) !important; font-variant-numeric: tabular-nums; }
+.rate-down { color: var(--v2-teal) !important; font-variant-numeric: tabular-nums; }
 .te-hint { font-size: 10.5px; color: var(--muted); line-height: 1.5; }
 /* 拓扑编辑器：按 IP 测速滑动开关（复用 .upd-switch 轨道，主题自适应） */
 .te-switch-row { display:flex; align-items:center; justify-content:space-between; gap:12px;
@@ -1581,6 +1589,9 @@ details.panel, details.upd-help { border-radius: var(--ui-radius); }
 .ipm-card-title { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
 .ipm-card-title b { display:flex; align-items:center; gap:7px; font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ipm-icon { width:18px; height:18px; flex:none; object-fit:contain; border-radius:5px; }
+/* 同一设备的 IPv6 副地址：显示在主 IPv4 下方，弱化区分，不单独成行 */
+.ipm-ipv6 { color:var(--v2-faint); opacity:.85; }
+.ui-v2 .content.pg-dpi .dpi-un-row .dpi-cell small .dpi-un-v6 { color:var(--v2-faint); opacity:.85; }
 .ipm-card-title small { font-size:10.5px; color:var(--muted); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
 .ipm-edit { width:26px; height:26px; flex:none; border:1px solid var(--line); border-radius:7px; background:var(--input);
   color:var(--muted); cursor:pointer; font-size:12px; }

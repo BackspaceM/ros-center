@@ -475,7 +475,7 @@
       const icon = iconFor(r);
       const h = history.get(r.ip) || [];
       return `<tr>
-        <td><div class="if-name"><span><b>${icon ? `<img class="ipm-icon" src="${esc(icon)}" alt="" loading="lazy">` : ''}${esc(r.name || r.ip)}</b><small class="mono">${esc(r.ip)}</small></span></div></td>
+        <td><div class="if-name"><span><b>${icon ? `<img class="ipm-icon" src="${esc(icon)}" alt="" loading="lazy">` : ''}${esc(r.name || r.ip)}</b><small class="mono">${esc(r.ip)}${r.ipv6 ? `<br><span class="ipm-ipv6">${esc(String(r.ipv6).split(/\s+/)[0])}</span>` : ''}</small></span></div></td>
         <td class="r"><span class="num">${int(r.connections)}</span></td>
         <td class="r"><span class="cell-num"><b>${mbps(r.rxBps)} Mbps</b><small>${esc(L('下行', 'Down'))}</small></span></td>
         <td class="r"><span class="cell-num"><b>${mbps(r.txBps)} Mbps</b><small>${esc(L('上行', 'Up'))}</small></span></td>

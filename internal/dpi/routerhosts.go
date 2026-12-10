@@ -46,7 +46,18 @@ func (s *Service) IngestRouterHosts(list []RouterHost) error {
 		m.Addrs = addrs
 		out = append(out, *m)
 	}
-	return s.DB.ReplaceRouterHosts(out)
+	if err := s.DB.ReplaceRouterHosts(out); err != nil {
+		return err
+	}
+	// 把 DHCP 租约 / ARP / IPv6 邻居学到的「MAC ↔ 全部地址」教给引擎，
+	// 让 IPv4 / ULA IPv6 流量都归一到同一台设备：
+	// 否则 IPv6 流量因 IPFIX 无 MAC 会生成孤儿 IP:fdac::… 设备，并被重复计数。
+	if s.Eng != nil {
+		for _, rh := range out {
+			s.Eng.TeachHostAddrs(rh.Host, rh.Addrs)
+		}
+	}
+	return nil
 }
 
 // lanDisplayAddrs 展示用的本机内网地址：IPv4 + ULA IPv6（fc00::/7），

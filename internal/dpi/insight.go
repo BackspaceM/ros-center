@@ -13,10 +13,10 @@ import (
 // 时长按访问日志的时段计算：同一应用的重叠时段先合并，再和“工作时间”“深夜”窗口求交集；单次访问不足 1 分钟按 1 分钟算。
 
 type Scenario struct {
-	WorkDays string      `json:"work_days"`
-	Work     [][2]string `json:"work"`
-	Leisure  []string    `json:"leisure"`
-	Night    [2]string   `json:"night"`
+	WorkDays string         `json:"work_days"`
+	Work     [][2]string    `json:"work"`
+	Leisure  []string       `json:"leisure"`
+	Night    [2]string      `json:"night"`
 	Limits   map[string]int `json:"limits"`
 }
 
@@ -702,10 +702,10 @@ func lowerBound(xs []int64, x int64) int {
 // ---------------------------------------------------------------- 缓存
 
 type insightKey struct {
-	hosts     string
-	start     int64
-	end       int64
-	cfg       string
+	hosts string
+	start int64
+	end   int64
+	cfg   string
 }
 
 type insightCacheEntry struct {

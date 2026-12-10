@@ -205,7 +205,7 @@
 .ui-v2 #modal .dpi-detail-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 8px; border: 1px solid var(--v2-line-soft); border-radius: 8px; background: var(--v2-surface-2); font-size: 11px; }
 .ui-v2 #modal .dpi-detail-name { flex: 1; min-width: 0; color: var(--v2-ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-v2 #modal .dpi-detail-name small { display: block; margin-top: 1px; color: var(--v2-faint); font-weight: 400; font-size: 9.5px; font-variant-numeric: tabular-nums; }
-.ui-v2 #modal .dpi-detail-bytes { flex: none; min-width: 72px; text-align: right; padding: 2px 7px; border-radius: 6px; background: var(--v2-accent-soft); color: var(--v2-accent-ink); font-size: 10.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ui-v2 #modal .dpi-detail-bytes { flex: none; min-width: 0; text-align: right; padding: 2px 7px; border-radius: 6px; background: var(--v2-accent-soft); color: var(--v2-accent-ink); font-size: 10.5px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ui-v2 #modal .dpi-detail-online { flex: none; font-size: 10px; color: var(--v2-faint); }
 .ui-v2 #modal .dpi-detail-online.on { color: var(--v2-green); }
 .ui-v2 #modal .dpi-detail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -337,7 +337,18 @@
 .ui-v2 .content.pg-dpi .dpi-sw.on i { left: 15px; }
 
 .ui-v2 .content.pg-dpi .dpi-lib-examples { gap: 6px; }
+.ui-v2 .content.pg-dpi .dpi-lib-examples .chip { text-decoration: none; }
 .ui-v2 .content.pg-dpi .dpi-break { word-break: break-all; }
+
+/* 识别库「立即检查更新」的持久结果条 */
+.ui-v2 .content.pg-dpi .dpi-lib-checkres { display: flex; align-items: center; gap: 8px; margin: 8px 18px 0; padding: 9px 12px; border: 1px solid var(--v2-line-soft); border-radius: 9px; background: color-mix(in srgb, var(--v2-green) 8%, var(--v2-surface)); font-size: 11px; line-height: 1.5; color: var(--v2-green); }
+.ui-v2 .content.pg-dpi .dpi-lib-checkres.warn { background: color-mix(in srgb, var(--v2-amber) 9%, var(--v2-surface)); color: var(--v2-amber); }
+.ui-v2 .content.pg-dpi .dpi-lib-checkres .i { flex: none; width: 14px; height: 14px; }
+.ui-v2 .content.pg-dpi .dpi-lib-checkres span { flex: 1; min-width: 0; font-weight: 600; }
+.ui-v2 .content.pg-dpi .dpi-lib-checkres small { flex: none; color: var(--v2-faint); font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .ui-v2 .content.pg-dpi .dpi-lib-checkres { margin: 8px 14px 0; }
+}
 
 .ui-v2 .content.pg-dpi .dpi-maptip { position: absolute; left: 0; top: 0; z-index: 5; min-width: 128px; max-width: 200px; pointer-events: none; opacity: 0; transform: translateY(2px); transition: opacity .12s ease, transform .12s ease; background: color-mix(in srgb, var(--v2-surface) 88%, transparent); border: 1px solid var(--v2-line-soft); border-radius: 8px; padding: 7px 9px; box-shadow: 0 8px 22px rgba(0, 0, 0, .28); backdrop-filter: blur(6px); display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
 .ui-v2 .content.pg-dpi .dpi-maptip.on { opacity: 1; transform: translateY(0); }

@@ -24,6 +24,11 @@ func main() {
 		port = "10086"
 	}
 
+	// 全新数据卷首次启动：先建好全部分类子目录，否则 SQLite 直接写 db/ 会因父目录缺失失败。
+	if err := datapath.EnsureDirs(dataDir); err != nil {
+		log.Fatalf("[datapath] 创建数据目录失败：%v", err)
+	}
+
 	/* 一次性整理数据目录：把历史上散放在根目录的 JSON / 密钥按用途归入
 	   config/ state/ secret/ 子目录，避免宿主机上一大堆文件难以分辨。
 	   必须在任何组件读取这些文件之前执行；幂等且不覆盖已有文件。 */

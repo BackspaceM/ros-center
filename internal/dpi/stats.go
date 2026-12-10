@@ -215,7 +215,7 @@ func (e *Engine) HostMeta(keys []string) map[string]map[string]interface{} {
 			out[key] = map[string]interface{}{
 				"key": key, "mac": nullStrOf(mac), "ip": nullStrOf(ip), "hostname": nullStrOf(hostname),
 				"alias": nullStrOf(aliasName), "alias_by": nullStrOf(by),
-				"name": firstNonEmpty(aliasName, hostname, ip, key),
+				"name":       firstNonEmpty(aliasName, hostname, ip, key),
 				"first_seen": nullInt(firstSeen), "last_seen": nullInt(lastSeen), "online": online, "online_since": os,
 				"dtype": dt, "dtype_manual": nullStr(dtype), "dtype_auto": nullStr(dtypeAuto), "vendor": nullStr(vendor),
 			}
@@ -334,8 +334,8 @@ func (e *Engine) TopHosts(start, end int64, app string, limit int) []map[string]
 		return nil
 	}
 	type row struct {
-		host                 string
-		up, down, flows      int64
+		host            string
+		up, down, flows int64
 	}
 	var rs []row
 	for rows.Next() {
@@ -755,8 +755,8 @@ func (e *Engine) Destinations(start, end int64, q string, merge bool, kind strin
 		return nil
 	}
 	type cand struct {
-		dest  string
-		b, h  int64
+		dest string
+		b, h int64
 	}
 	var cands []cand
 	for rows.Next() {

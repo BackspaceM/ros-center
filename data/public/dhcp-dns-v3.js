@@ -473,14 +473,13 @@
     if (s === 'disabled') return `<span class="status"><span class="dot is-muted"></span>${esc(L('已禁用', 'Disabled'))}</span>`;
     return `<span class="status"><span class="dot is-amber"></span>${ex(v || L('未知', 'Unknown'))}</span>`;
   }
-  /* 租约主机名复用拓扑图标：MAC 与 IP 都对得上才复用，避免串到别的设备 */
+  /* 租约主机名复用拓扑图标：以 DHCP 租约为主、MAC 为唯一锚点。
+     IP 会随租约变化，不作为匹配条件，避免换地址后图标丢失。 */
   function leaseTopoNode(r) {
     const n = topoNodeForMac(r, r['mac-address']);
     if (!n || !n.icon) return null;
     const rmac = macKeyOf(r['mac-address']), nmac = macKeyOf(n.mac);
-    const rip = ipKeyOf(r.address), nip = ipKeyOf(n.ip);
     if (rmac && nmac && rmac !== nmac) return null;
-    if (rip && nip && rip !== nip) return null;
     return n;
   }
   function cellHtml(sec, c, r) {

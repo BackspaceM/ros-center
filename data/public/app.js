@@ -78,6 +78,7 @@ const I18N = {
     conn_tls: '使用 API-SSL (TLS)', conn_demo: '演示模式（不连接真实路由器）', conn_test: '测试连接',
     conn_save: '保存并连接', conn_saved: '连接设置已保存，正在重新连接', conn_test_ok: '连接成功', conn_test_fail: '连接失败',
     conn_tip: '填写后点"测试连接"验证，再点"保存并连接"。设置保存在容器的 /app/data/devices.json，重启不会丢失。首次使用演示模式可先熟悉界面。',
+    sniff_auto_ok: '已自动配置 RouterOS 流量嗅探（IPFIX + DNS/SNI），无需手动设置', sniff_auto_fail: '流量嗅探自动配置暂未成功，后台会自动重试',
     conn_current: '当前状态', conn_security: '访问安全建议',
     conn_sec_title: 'WebUI 访问安全', conn_login_card: 'WebUI 账户与登录保护', conn_cli_title: 'RouterOS CLI 只读账号配置',
     conn_security_tip: '请在 RouterOS 上为 WebUI 单独建只读账号，并用防火墙限制 API 端口来源，切勿把服务暴露到公网。',
@@ -199,6 +200,7 @@ const I18N = {
     conn_tls: 'Use API-SSL (TLS)', conn_demo: 'Demo mode (do not connect to a real router)', conn_test: 'Test connection',
     conn_save: 'Save & connect', conn_saved: 'Settings saved, reconnecting', conn_test_ok: 'Connection successful', conn_test_fail: 'Connection failed',
     conn_tip: 'Click "Test connection" to verify, then "Save & connect". Settings persist in /app/data/devices.json. Demo mode is handy for a first look.',
+    sniff_auto_ok: 'RouterOS traffic sniffing auto-configured (IPFIX + DNS/SNI); no manual setup needed', sniff_auto_fail: 'Auto-config of traffic sniffing pending; will retry in the background',
     conn_current: 'Current status', conn_security: 'Security tip',
     conn_sec_title: 'WebUI access security', conn_login_card: 'WebUI account & sign-in', conn_cli_title: 'RouterOS CLI read-only account',
     conn_security_tip: 'Create a dedicated read-only user on RouterOS and restrict the API port with firewall rules. Never expose this service to the internet.',
@@ -327,8 +329,15 @@ const RATE_TTL = 750;
 const rateShared = { at: 0, seq: 0, pending: null, err: '' };
 
 function setSharedRateRows(rows) {
-  state.ipRatesRows = Array.isArray(rows) ? rows : [];
-  window.__v2IpRates = state.ipRatesRows; // 兼容统计页侧栏旧变量
+  const list = Array.isArray(rows) ? rows : [];
+  // 统一补 ipv6 副地址字段：同一设备 IPv4 为主、IPv6 列在其下，不单独成行。
+  for (const r of list) {
+    if (Array.isArray(r.ips) && r.ips.length > 1) {
+      r.ipv6 = r.ips.filter((ip) => String(ip || '').indexOf(':') >= 0).join(' ');
+    }
+  }
+  state.ipRatesRows = list;
+  window.__v2IpRates = list; // 兼容统计页侧栏旧变量
 }
 
 async function loadRateData(force) {
@@ -353,32 +362,57 @@ async function loadRateData(force) {
 window.loadRateData = loadRateData;
 
 /* 实时帧的 ipRates 是按 IP 的 map（后端 ipRatesSnapshot），转换为与 /api/ip-rates
-   相同的 rows 结构；已有 HTTP 骨架时只更新数值，避免丢失「开启测速但暂无流量」的主机行。 */
+   相同的 rows 结构；已有 HTTP 骨架时只更新数值，避免丢失「开启测速但暂无流量」的主机行。
+   同一台设备可能同时有 IPv4 与 ULA/GUA IPv6，后端对每个地址都写了同一份聚合速率；
+   这里按设备 id 合并成一行（不再按 IP 拆成多行重复计数），IPv4 作主地址、IPv6 作副地址。 */
+const _ipmIsV6 = (ip) => String(ip || '').indexOf(':') >= 0;
+const _ipmRowKey = (r) => r.id ? ('id:' + r.id) : ('ip:' + r.ip);
 function applyWsRateData(d) {
   if (!d || !('ipRates' in d)) return false;
   const num = (v) => Number(v) || 0;
   const map = d.ipRates && typeof d.ipRates === 'object' ? d.ipRates : {};
-  const makeRow = (ip, v) => ({
-    id: v.id || '', name: v.name || ip, ip, ips: [ip], mac: '',
-    rxBps: num(v.rxBps), txBps: num(v.txBps), rxBytes: num(v.rxBytes), txBytes: num(v.txBytes),
-    connections: num(v.connections), ts: num(v.ts),
-  });
+  const rowsFromMap = () => {
+    const byKey = new Map();
+    for (const ip of Object.keys(map)) {
+      const v = map[ip] || {};
+      const key = _ipmRowKey({ id: v.id || '', ip });
+      let r = byKey.get(key);
+      if (!r) {
+        r = { id: v.id || '', name: v.name || ip, ip, ips: [], ipv6: '', mac: '',
+          rxBps: 0, txBps: 0, rxBytes: 0, txBytes: 0, connections: 0, ts: 0 };
+        byKey.set(key, r);
+      }
+      if (r.ips.indexOf(ip) < 0) r.ips.push(ip);
+      if (_ipmIsV6(r.ip) && !_ipmIsV6(ip)) r.ip = ip; // 主地址优先 IPv4
+      r.rxBps = num(v.rxBps); r.txBps = num(v.txBps);
+      r.rxBytes = num(v.rxBytes); r.txBytes = num(v.txBytes);
+      r.connections = num(v.connections); r.ts = num(v.ts);
+      if (!r.name || r.name === ip || _ipmIsV6(r.name)) r.name = v.name || r.name;
+    }
+    const out = [];
+    for (const r of byKey.values()) {
+      r.ipv6 = r.ips.filter(_ipmIsV6).join(' ');
+      out.push(r);
+    }
+    return out;
+  };
   if (!Object.keys(map).length) {
     /* 帧明确报告无测速数据：清掉上一帧残留行（例如刚关闭全部测速目标） */
     setSharedRateRows([]);
   } else if (!state.ipRatesRows.length) {
-    setSharedRateRows(Object.keys(map).map((ip) => makeRow(ip, map[ip] || {})));
+    setSharedRateRows(rowsFromMap());
   } else {
     const rows = state.ipRatesRows;
-    for (const r of rows) {
-      const v = map[r.ip];
-      if (!v) continue;
-      r.rxBps = num(v.rxBps); r.txBps = num(v.txBps);
-      r.rxBytes = num(v.rxBytes); r.txBytes = num(v.txBytes);
-      r.connections = num(v.connections); r.ts = num(v.ts);
+    const byKey = new Map(rows.map((r) => [_ipmRowKey(r), r]));
+    for (const nr of rowsFromMap()) {
+      const old = byKey.get(_ipmRowKey(nr));
+      if (!old) { rows.push(nr); continue; }
+      old.rxBps = nr.rxBps; old.txBps = nr.txBps;
+      old.rxBytes = nr.rxBytes; old.txBytes = nr.txBytes;
+      old.connections = nr.connections; old.ts = nr.ts;
+      old.ips = nr.ips; old.ip = nr.ip; old.ipv6 = nr.ipv6;
+      if (nr.name) old.name = nr.name;
     }
-    const known = new Set(rows.map((r) => r.ip));
-    for (const ip of Object.keys(map)) if (!known.has(ip)) rows.push(makeRow(ip, map[ip] || {}));
     setSharedRateRows(rows);
   }
   if (state.rateMeta) state.rateMeta.error = d.error || '';
@@ -444,9 +478,9 @@ const qualityShared = createSharedLoader('quality-data', (q) => {
     + (p.targets ? '&targets=' + p.targets : '');
 }, 6000);
 /* DPI 统计/管理读接口也纳入共享源：按 path 分桶（含 query），TTL 内并发去重。
-   后端每 10s 落库一次，读取 TTL 取 2500ms：既挡住同一时刻的重复请求，
-   又能让前端 5s 轮询稳定拿到新数据。写操作后由 clearDpiData 强制失效。 */
-const dpiShared = createSharedLoader('dpi-data', (p) => '/api/dpi' + (p || ''), 2500);
+   后端每 5s 落库一次，读取 TTL 取 1200ms：既挡住同一时刻的重复请求，
+   又能让前端 3s 轮询稳定拿到新数据。写操作后由 clearDpiData 强制失效。 */
+const dpiShared = createSharedLoader('dpi-data', (p) => '/api/dpi' + (p || ''), 1200);
 window.sharedData = { logs: logsShared, devices: devicesShared, update: updateShared, interfaces: interfacesShared, quality: qualityShared, ipAddresses: ipAddressesShared, ipv6Addresses: ipv6AddressesShared, netwatch: netwatchShared, audit: auditShared, dpi: dpiShared };
 /* 切换设备时清空按设备隔离的缓存，避免 TTL 内显示上一台设备的数据 */
 window.clearSharedData = () => Object.values(window.sharedData).forEach((x) => x.clear());
@@ -640,6 +674,48 @@ async function api(path, opts) {
   if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
   return d;
 }
+
+/* ---------------------------------------------------------------------------
+   DPI 流量嗅探自动接入
+   普通用户不需要理解 sniff-target / IPFIX 概念：连接上 RouterOS 后，
+   以「当前浏览器访问本服务的局域网 IPv4」作为采集端地址，让 ros-center
+   幂等地在 RouterOS 建好 traffic-flow(IPFIX) + DNS/SNI 嗅探规则 + FastTrack 放行。
+   - 采集端地址必须是从浏览器访问的地址：ROS 把 UDP 包发回该 IP，与用户访问路径对称；
+     用后端/容器 IP 在端口映射部署下会错，因此不要改成服务端推断。
+   - 带节流与「已成功配置地址」记忆，避免每次进页面都写路由器；地址变化时才重配。
+   - 只读用户 / 演示设备跳过；路由器暂时不可达时静默，后台 reconcile 会持续重试。
+   --------------------------------------------------------------------------- */
+window.__dpiAutoSetupDone = '';
+window.__dpiAutoSetupBusy = false;
+window.autoRouterSetup = async function autoRouterSetup(force) {
+  if (typeof can === 'function' && !can('config:write')) return; // 只读用户不改路由器
+  // 当前连接设备若是演示设备，跳过
+  try {
+    if (Array.isArray(state.devices) && state.deviceId) {
+      const cur = state.devices.find((d) => d.id === state.deviceId);
+      if (cur && cur.demo) return;
+    }
+  } catch (e) { /* ignore */ }
+  const host = (location.hostname || '').trim();
+  // 只在用局域网 IPv4 访问时自动配置；localhost/IPv6/域名下无法推断采集端地址，交给用户手动
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) return;
+  if (!force && window.__dpiAutoSetupDone === host) return;
+  if (window.__dpiAutoSetupBusy) return;
+  window.__dpiAutoSetupBusy = true;
+  try {
+    const res = await api('/api/dpi/admin/router/setup', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host }),
+    });
+    if (res && res.ok) {
+      window.__dpiAutoSetupDone = host;
+      if (res.actions && res.actions.length) toast(t('sniff_auto_ok'), 'ok');
+    } else {
+      toast(t('sniff_auto_fail'), '');
+    }
+  } catch (e) { /* 路由器暂时不可达：保持静默，后台会定期重试 */ }
+  finally { window.__dpiAutoSetupBusy = false; }
+};
 async function doLogout() {
   try { await fetch('/api/logout', { method: 'POST' }); } catch (e) { /* ignore */ }
   location.href = '/login.html';
@@ -901,6 +977,8 @@ async function switchDevice(id, silent) {
   try { await loadConnData(true); } catch (e) { /* ignore */ }
   renderPage();
   if (!silent) { const d = state.devices.find((x) => x.id === id); toast(t('device_switch') + ' ' + (d ? d.name : ''), 'ok'); }
+  /* 切换设备后按当前 LAN 地址自动配好该 RouterOS 的流量嗅探（全局函数内按地址去重，地址未变则跳过） */
+  if (typeof window.autoRouterSetup === 'function') window.autoRouterSetup();
 }
 
 /* WebUI 能力模型：users:manage 为超级能力；未启用认证或会话数据缺失时视为全量。 */

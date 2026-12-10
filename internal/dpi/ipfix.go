@@ -34,19 +34,19 @@ const (
 
 // FlowRecord 一条能用于统计的流记录
 type FlowRecord struct {
-	Src, Dst                     string
-	PostSrc, PostDst             string
-	SrcMAC, DstMAC               string
-	Proto                        int
-	SrcPort, DstPort             int
-	PostSrcPort, PostDstPort     int
-	Bytes, Packets               int64
-	InIf, OutIf                  int
+	Src, Dst                 string
+	PostSrc, PostDst         string
+	SrcMAC, DstMAC           string
+	Proto                    int
+	SrcPort, DstPort         int
+	PostSrcPort, PostDstPort int
+	Bytes, Packets           int64
+	InIf, OutIf              int
 }
 
 type templateField struct {
-	fid   int
-	len   int
+	fid        int
+	len        int
 	enterprise bool
 }
 
