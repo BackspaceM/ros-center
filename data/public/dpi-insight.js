@@ -263,6 +263,10 @@
       body: body == null ? undefined : JSON.stringify(body),
     }).then((res) => { clearDpi(); return res; });
   }
+  function dpiUpload(path, form) {
+    return api('/api/dpi' + path, { method: 'POST', body: form })
+      .then((res) => { clearDpi(); return res; });
+  }
   async function ensureMeta(force) {
     if (R.meta && !force) return R.meta;
     R.meta = await dpiGet('/admin/meta');
@@ -458,7 +462,9 @@
         return `<div class="kv"><span>${esc(r === 'today' ? L('今天', 'Today') : r === 'week' ? L('本周', 'This week') : L('本月', 'This month'))}</span><b class="mono">${esc(fmtB(v.total))}</b></div>`;
       }).join('');
       const rt = d.range_total || { up: 0, down: 0, total: 0, flows: 0 };
-      const hosts = (d.hosts || []).slice(0, 12).map((h) => `<div class="kv"><span>${esc(h.name || h.ip || h.key)}<span class="muted"> ${esc(h.ip || '')}</span></span><b class="mono">${esc(fmtB(h.total))}</b></div>`).join('');
+      const hosts = (d.hosts || []).slice(0, 12).map((h) => `<div class="dpi-detail-row">
+          <span class="dpi-detail-name">${esc(h.name || h.ip || h.key)}<small>${esc(h.ip || h.key || '')}</small></span>
+          <b class="dpi-detail-bytes">${esc(fmtB(h.total))}</b></div>`).join('');
       const body = `<div class="dpi-detail-head">
           <div class="dpi-cell dpi-app-cell">${appAvatar(d.id, d.name)}<div class="dpi-app-txt"><b>${esc(d.name || d.id)}</b><small>${esc((d.name_en || '') + (d.id ? ' · ' + d.id : ''))}</small></div></div>
           <span class="chip">${esc(L(d.category_name || '', d.category_name_en || ''))}</span>
@@ -472,8 +478,8 @@
           <div><div class="dpi-kv-title">${esc(L('历史合计', 'Totals'))}</div>${kv3}</div>
         </div>
         <div class="dpi-trend">${spark(d.trend || [], 'big')}</div>
-        <div class="dpi-kv-title">${esc(L('主要终端', 'Top hosts'))}</div>
-        ${hosts || `<div class="muted" style="padding:6px 0">${esc(L('暂无终端数据', 'No host data'))}</div>`}`;
+        <div class="dpi-kv-title">${esc(L('主要终端', 'Top hosts'))}</div><div class="dpi-detail-list">
+        ${hosts || `<div class="muted" style="padding:6px 0">${esc(L('暂无终端数据', 'No host data'))}</div>`}</div>`;
       const foot = `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`
         + (canWrite() ? `<button class="btn" type="button" id="dpiAppRename">${ic('gear')}${esc(L('改名', 'Rename'))}</button>` : '');
       openModal(title, body, foot, (m) => {
@@ -618,8 +624,12 @@
       const d = await dpiGet('/people/' + id + '/detail?range=' + encodeURIComponent(R.range));
       const t3 = d.totals || {};
       const rt = d.range_total || { up: 0, down: 0, total: 0 };
-      const devRows = (d.devices || []).map((x) => `<div class="kv"><span>${esc(x.name || x.ip || x.key)} <span class="dot ${x.online ? 'is-green' : 'is-muted'}"></span></span><b class="mono">${esc(x.ip || '')}</b></div>`).join('');
-      const appRows = (d.apps || []).slice(0, 8).map((a) => `<div class="dpi-legend-row"><span class="nm">${esc(a.name || a.id)}</span><b>${esc(fmtB(a.total))}</b></div>`).join('');
+      const devRows = (d.devices || []).map((x) => `<div class="dpi-detail-row">
+          <span class="dpi-detail-name">${esc(x.name || x.ip || x.key)}<small>${esc(x.ip || x.key || '')}</small></span>
+          <span class="dpi-detail-online ${x.online ? 'on' : ''}">${esc(x.online ? L('在线', 'Online') : L('离线', 'Offline'))}</span></div>`).join('');
+      const appRows = (d.apps || []).slice(0, 8).map((a) => `<div class="dpi-detail-row">
+          <span class="dpi-detail-name">${esc(a.name || a.id)}</span>
+          <b class="dpi-detail-bytes">${esc(fmtB(a.total))}</b></div>`).join('');
       const tags = (d.usage && d.usage.tags || []).map((t) => `<span class="chip tiny ${t.level === 'high' ? 'warn' : ''}">${esc(t.id)} ${esc(String(t.value))}${esc(t.unit === 'days' ? L('天', 'd') : L('秒', 's'))}</span>`).join('');
       const body = `<div class="dpi-detail-head"><div class="dpi-cell"><b>${esc(d.name)}</b><small>${esc(d.dept || '—')}${d.note ? ' · ' + esc(d.note) : ''}</small></div>
           <span class="dot ${d.devices && d.devices.some((x) => x.online) ? 'is-green' : 'is-muted'}"></span></div>
@@ -632,9 +642,9 @@
             ${['today', 'week', 'month'].map((r) => `<div class="kv"><span>${esc(r === 'today' ? L('今天', 'Today') : r === 'week' ? L('本周', 'This week') : L('本月', 'This month'))}</span><b class="mono">${esc(fmtB((t3[r] || {}).total || 0))}</b></div>`).join('')}</div>
         </div>
         ${tags ? `<div class="dpi-kv-title">${esc(L('行为标签', 'Tags'))}</div><div class="chips">${tags}</div>` : ''}
-        <div class="dpi-kv-title">${esc(L('设备', 'Devices'))}</div>${devRows || `<div class="muted">${esc(L('未绑定设备', 'No devices'))}</div>`}
+        <div class="dpi-kv-title">${esc(L('设备', 'Devices'))}</div><div class="dpi-detail-list">${devRows || `<div class="muted">${esc(L('未绑定设备', 'No devices'))}</div>`}</div>
         <div class="dpi-trend">${spark(d.trend || [], 'big')}</div>
-        <div class="dpi-kv-title">${esc(L('应用', 'Apps'))}</div>${appRows || `<div class="muted">${esc(L('暂无数据', 'No data'))}</div>`}`;
+        <div class="dpi-kv-title">${esc(L('应用', 'Apps'))}</div><div class="dpi-detail-list">${appRows || `<div class="muted">${esc(L('暂无数据', 'No data'))}</div>`}</div>`;
       const foot = (canWrite() ? `<button class="btn" id="dpiPersonEdit">${ic('sliders')}${esc(L('编辑', 'Edit'))}</button>` : '') + `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`;
       openModal(title, body, foot, (m) => {
         bindModalClose(m);
@@ -654,6 +664,49 @@
     try { hosts = await ensureHosts(); } catch (e) { /* hosts 列表失败不阻塞 */ }
     const bound = new Set(person ? (person.devices || []).map((d) => d.key) : []);
     const hName = (h) => h.name || h.ip || h.key;
+    /* 候选设备不能只看 DPI 流量主机：没有产生 DPI 流量的 DHCP/ARP 终端同样能绑定。
+       成员列表接口已经给出全量未分配设备，这里与当前成员已绑定设备合并；
+       同时排除其他成员已绑定的设备，避免同一台设备出现在多个成员的可选列表。 */
+    const fpOf = (h) => {
+      const norm = (v) => String(v || '').trim().toLowerCase().replace(/^(mac|ip):/, '');
+      const out = [];
+      const key = norm(h && h.key);
+      const ip = norm(h && h.ip);
+      const mac = norm(h && h.mac);
+      if (key) out.push(key);
+      if (ip) out.push('ip:' + ip);
+      if (mac) out.push('mac:' + mac);
+      return out;
+    };
+    const addFps = (h, set) => fpOf(h).forEach((f) => set.add(f));
+    const ownDevices = (person && person.devices) || [];
+    const ownFps = new Set();
+    ownDevices.forEach((d) => addFps(d, ownFps));
+    const takenFps = new Set();
+    ((P && P.people) || []).forEach((p) => {
+      if (person && p.id === person.id) return;
+      (p.devices || []).forEach((d) => {
+        if (fpOf(d).some((f) => ownFps.has(f))) return;
+        addFps(d, takenFps);
+      });
+    });
+    const dpiByKey = new Map();
+    hosts.forEach((h) => { if (h && h.key) dpiByKey.set(h.key, h); });
+    const candidates = [];
+    const seenFps = new Set();
+    const addCandidate = (raw) => {
+      if (!raw || !raw.key) return;
+      const h = dpiByKey.get(raw.key) || raw; // DPI 元数据更全时优先
+      const fps = fpOf(h);
+      if (!fps.length || fps.some((f) => takenFps.has(f))) return;
+      if (fps.some((f) => seenFps.has(f))) return;
+      fps.forEach((f) => seenFps.add(f));
+      candidates.push(h);
+    };
+    ownDevices.forEach(addCandidate);
+    ((P && P.unassigned) || []).forEach(addCandidate);
+    hosts.forEach(addCandidate);
+    hosts = candidates;
     const hostRows = hosts.map((h) => `<label class="dpi-pick">
         <input type="checkbox" data-host="${esc(h.key)}" ${bound.has(h.key) ? 'checked' : ''}>
         <span class="dpi-pick-ava">${esc(String(hName(h)).trim().charAt(0).toUpperCase())}</span>
@@ -1374,6 +1427,7 @@
   /* ---------- 识别库分组行 ---------- */
   function libDesc(s) {
     const u = String(s.url || '').toLowerCase();
+    if (s.local || u.indexOf('upload:') === 0) return L('本地上传 · 不自动下载，重新检查时读取宿主机文件', 'Local upload · no download; re-check reads the host file');
     if (u.indexOf('v2fly') >= 0) return L('社区维护 · 每天检查更新，自检通过才替换', 'Community-maintained · checked daily, replaced after validation');
     if (u.indexOf('blackmatrix7') >= 0) return L('按应用整理 · 给已有应用补域名和 IP 段 · 每周更新', 'Organized per app · domains and IP ranges · weekly');
     if (u.indexOf('china-list') >= 0 || u.indexOf('dnsmasq-china') >= 0) return L('国内域名归「国内网站」· 每日更新', 'Domestic domains fall back to China sites · daily');
@@ -1539,7 +1593,8 @@
         <div class="card-sub">${esc(L('共 ', '') + fmtN(appTotal) + L(' 个应用、', ' apps, ') + fmtN(ruleTotal) + L(' 条域名规则', ' domain rules'))}</div></div>
         <div class="dpi-head-actions">
           <button class="btn" type="button" data-act="dpi-lib-check" ${R.libBusyAll ? 'disabled' : ''}>${ic('refresh')}${esc(L('立即检查更新', 'Check updates'))}</button>
-          ${canWrite() ? `<button class="btn primary" type="button" data-act="dpi-lib-add">${ic('plus')}${esc(L('新建识别库', 'New library'))}</button>` : ''}
+          ${canWrite() ? `<button class="btn" type="button" data-act="dpi-lib-upload">${ic('upload')}${esc(L('上传本地文件', 'Upload file'))}</button>
+            <button class="btn primary" type="button" data-act="dpi-lib-add">${ic('plus')}${esc(L('新建识别库', 'New library'))}</button>` : ''}
         </div></div>
       ${R.lib ? `<div class="dpi-libgrps">
         ${libGroupHtml('①', L('按域名认应用', 'Identify apps by domain'), L('命中域名后直接认出应用', 'a domain hit identifies the app'), builtinRowHtml() + appLibs.map(libRowHtml).join(''))}
@@ -2117,13 +2172,61 @@
       });
   }
 
+  function openLibUpload() {
+    const body = `<div class="dpi-form">
+      <label class="dpi-fld"><span>${esc(L('规则文件', 'Rule file'))}</span>
+        <input id="dpiLibFile" type="file" accept=".yaml,.yml,.txt,.list,.conf,.rules,.json,text/plain"></label>
+      <label class="dpi-fld"><span>${esc(L('名称（可选）', 'Name (optional)'))}</span>
+        <input id="dpiLibUploadName" maxlength="40" placeholder="${esc(L('留空使用文件名', 'Auto from file name'))}"></label>
+      <p class="muted dpi-hint">${esc(L('直接从浏览器上传文件到宿主机 data/libraries/<编号>/ 并立即解析生效。支持 v2fly / Clash·Surge / dnsmasq / ROS-DPI apps.yaml / 纯域名列表；单文件上限 32MB。', 'Upload a file from your browser into data/libraries/<id>/ and apply it immediately. Supports v2fly / Clash·Surge / dnsmasq / ROS-DPI apps.yaml / plain domain lists; 32MB max.'))}</p>
+      <div id="dpiLibUploadMsg" class="muted dpi-hint"></div>
+    </div>`;
+    openModal(L('上传本地识别库', 'Upload local library'), body,
+      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+       <button class="btn primary" id="dpiLibUploadSave">${esc(L('上传并应用', 'Upload & apply'))}</button>`, (m) => {
+        bindModalClose(m);
+        const fileIn = m.querySelector('#dpiLibFile');
+        const msg = m.querySelector('#dpiLibUploadMsg');
+        const btn = m.querySelector('#dpiLibUploadSave');
+        btn.onclick = async () => {
+          const f = fileIn.files && fileIn.files[0];
+          if (!f) { say(L('请先选择文件', 'Choose a file first'), 'warn'); return; }
+          btn.disabled = true;
+          btn.textContent = L('上传中…', 'Uploading…');
+          msg.textContent = L('正在上传并解析…', 'Uploading & parsing…');
+          try {
+            const form = new FormData();
+            form.append('file', f);
+            const name = m.querySelector('#dpiLibUploadName').value.trim();
+            if (name) form.append('name', name);
+            const res = await dpiUpload('/admin/library/upload', form);
+            if (res && res.ok) {
+              closeModal();
+              say(res.message || L('识别库已上传并生效', 'Library uploaded & active'));
+              R.lib = null;
+              await Promise.all([loadLibrary(), loadApps(), loadDest(), loadRules()]);
+            } else {
+              btn.disabled = false;
+              btn.textContent = L('重试', 'Retry');
+              msg.textContent = (res && res.message) || L('上传失败', 'Upload failed');
+            }
+          } catch (e) {
+            btn.disabled = false;
+            btn.textContent = L('重试', 'Retry');
+            msg.textContent = errText(e);
+            say(errText(e), 'warn');
+          }
+        };
+      });
+  }
+
   function openLibMenu(id, anchor) {
     const s = libSourceById(id);
     if (!s || !window.UI || !UI.openMenu) return;
     UI.openMenu(anchor, [
       { label: L('详情', 'Details'), icon: 'i-log', action: () => openLibDetail(s.id) },
       { label: L('优先级', 'Priority'), icon: 'i-sliders', action: () => openPrioModal() },
-      { label: L('重新下载', 'Re-download'), icon: 'i-refresh', action: () => refreshLib(s.id) },
+      { label: s.local ? L('重新读取本地文件', 'Re-read local file') : L('重新下载', 'Re-download'), icon: 'i-refresh', action: () => refreshLib(s.id) },
       { label: s.enabled ? L('停用', 'Disable') : L('启用', 'Enable'), icon: 'i-check', action: () => toggleLib(s.id, !s.enabled) },
       { sep: true },
       { label: L('删除识别库', 'Delete library'), icon: 'i-trash', danger: true, action: () => deleteLib(s.id) },
@@ -2385,6 +2488,7 @@
       return;
     }
     if (a === 'dpi-lib-add') { openLibNew(); return; }
+    if (a === 'dpi-lib-upload') { openLibUpload(); return; }
     if (a === 'dpi-lib-toggle') {
       const s = libSourceById(el.dataset.id);
       if (s) toggleLib(s.id, !s.enabled);

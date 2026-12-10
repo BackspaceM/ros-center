@@ -196,9 +196,18 @@
 .ui-v2 #modal .dpi-fld > span { font-weight: 550; }
 .ui-v2 #modal .dpi-fld input, .ui-v2 #modal .dpi-fld select { width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border: 1px solid var(--v2-line); border-radius: 7px; background: var(--v2-surface); color: var(--v2-ink); font-size: 11.5px; outline: none; }
 .ui-v2 #modal .dpi-fld input:focus, .ui-v2 #modal .dpi-fld select:focus { border-color: var(--v2-accent); }
+.ui-v2 #modal .dpi-fld input[type="file"] { height: auto; min-height: 34px; padding: 6px 10px; }
 .ui-v2 #modal .dpi-check { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--v2-muted); }
 .ui-v2 #modal .dpi-check input { width: 14px; height: 14px; accent-color: var(--v2-accent); }
 .ui-v2 #modal .dpi-kv-title { font-size: 10.5px; font-weight: 650; color: var(--v2-muted); text-transform: uppercase; letter-spacing: .04em; margin: 10px 0 2px; }
+/* 详情弹窗列表：名称 / IP、流量三种信息用颜色与独立区块区分，避免挤在一起 */
+.ui-v2 #modal .dpi-detail-list { display: flex; flex-direction: column; gap: 4px; }
+.ui-v2 #modal .dpi-detail-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 8px; border: 1px solid var(--v2-line-soft); border-radius: 8px; background: var(--v2-surface-2); font-size: 11px; }
+.ui-v2 #modal .dpi-detail-name { flex: 1; min-width: 0; color: var(--v2-ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-v2 #modal .dpi-detail-name small { display: block; margin-top: 1px; color: var(--v2-faint); font-weight: 400; font-size: 9.5px; font-variant-numeric: tabular-nums; }
+.ui-v2 #modal .dpi-detail-bytes { flex: none; min-width: 72px; text-align: right; padding: 2px 7px; border-radius: 6px; background: var(--v2-accent-soft); color: var(--v2-accent-ink); font-size: 10.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ui-v2 #modal .dpi-detail-online { flex: none; font-size: 10px; color: var(--v2-faint); }
+.ui-v2 #modal .dpi-detail-online.on { color: var(--v2-green); }
 .ui-v2 #modal .dpi-detail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .ui-v2 #modal .dpi-cell { flex: 1; min-width: 0; }
 .ui-v2 #modal .dpi-cell b { display: block; font-size: 13px; }

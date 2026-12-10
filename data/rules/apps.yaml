@@ -485,6 +485,8 @@ apps:
   - {id: ftp, name: FTP, name_en: FTP, category: network, ports: [tcp/21, tcp/990]}
   - {id: icmp, name: ICMP (Ping), name_en: ICMP, category: network, protos: [1, 58]}
   - {id: proxy_tunnel, name: 旁路代理隧道, name_en: Proxy gateway tunnel, category: proxy}
+  - {id: mihomo, name: Mihomo, name_en: Mihomo, category: proxy,
+     domains: [metacubex.one, mihomoparty.net, clashmeta.net]}
   - {id: vpn, name: VPN 隧道, name_en: VPN, category: proxy,
      ports: [udp/51820, udp/1194, tcp/1194, udp/500, udp/4500, tcp/1723, udp/1701], protos: [47, 50]}
   - {id: tailscale, name: Tailscale/ZeroTier, name_en: Tailscale/ZeroTier, category: proxy,
