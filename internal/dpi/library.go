@@ -3,6 +3,7 @@ package dpi
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // 识别库：用户粘贴订阅链接（GitHub 仓库 / raw 列表），自动下载并应用。
@@ -57,16 +59,19 @@ func (s *Service) libSourcePresent(id int64) bool {
 }
 
 func (s *Service) sourceDict(r LibSource) map[string]interface{} {
+	local := strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.URL)), "upload://")
 	host := ""
-	if u, err := url.Parse(r.URL); err == nil {
-		host = u.Hostname()
+	if !local {
+		if u, err := url.Parse(r.URL); err == nil {
+			host = u.Hostname()
+		}
 	}
 	present := s.libSourcePresent(r.ID)
 	return map[string]interface{}{
-		"id": r.ID, "name": r.Name, "url": r.URL, "host": host, "fmt": r.Fmt,
+		"id": r.ID, "name": r.Name, "url": r.URL, "host": host, "fmt": r.Fmt, "local": local,
 		"enabled": r.Enabled, "entries": r.Entries, "apps": r.Apps, "bytes": r.Bytes,
 		"updated": r.Updated, "error": r.Error, "created": r.Created,
-		"file": "data/libraries/" + fmt.Sprintf("%d", r.ID) + "/",
+		"file":         "data/libraries/" + fmt.Sprintf("%d", r.ID) + "/",
 		"file_present": present,
 		"file_missing": !present && r.Entries > 0,
 	}
@@ -96,11 +101,11 @@ func (s *Service) apiLibList(w http.ResponseWriter, r *http.Request) {
 	builtinApps, builtinDoms := cl.BuiltinStats()
 	order, _ := s.libPriorityOrder()
 	writeJSON(w, 200, map[string]interface{}{
-		"sources": sources,
-		"priority": order,
-		"builtin": map[string]int{"apps": builtinApps, "domains": builtinDoms},
-		"asn":     s.Asn.Status(s.DataDir),
-		"asn_url": s.settingOr("asn_url", ""),
+		"sources":     sources,
+		"priority":    order,
+		"builtin":     map[string]int{"apps": builtinApps, "domains": builtinDoms},
+		"asn":         s.Asn.Status(s.DataDir),
+		"asn_url":     s.settingOr("asn_url", ""),
 		"auto_update": s.settingOr("lib_auto_update", "1") == "1",
 		"totals": map[string]int{
 			"sources": len(list), "enabled": enabled, "entries": entries,
@@ -157,6 +162,96 @@ func (s *Service) apiLibAdd(w http.ResponseWriter, r *http.Request) {
 	if syncErr != nil {
 		dict["message"] = syncErr.Error()
 	}
+	writeJSON(w, 200, dict)
+}
+
+const libUploadLimit = 32 << 20 // 单个上传规则文件上限 32MB
+
+// apiLibUpload 接收宿主机直接上传的规则文件（NAS 等环境无法从容器 outbound 下载时使用）。
+// 文件按库 ID 存入 data/libraries/<id>/，解析成功后立即参与识别。
+func (s *Service) apiLibUpload(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, libUploadLimit+(1<<20))
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		writeErr(w, 400, "上传失败或文件过大（上限 32MB）："+err.Error())
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	f, hdr, err := r.FormFile("file")
+	if err != nil {
+		writeErr(w, 400, "请选择要上传的规则文件")
+		return
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, libUploadLimit+1))
+	if err != nil {
+		writeErr(w, 500, "读取上传文件失败："+err.Error())
+		return
+	}
+	if len(data) > libUploadLimit {
+		writeErr(w, 400, "文件超过 32MB 上限")
+		return
+	}
+	filename := filepath.Base(strings.TrimSpace(hdr.Filename))
+	if filename == "" || filename == "." || filename == string(filepath.Separator) {
+		filename = "rules.txt"
+	}
+	name := strings.TrimSpace(r.FormValue("name"))
+	if name == "" {
+		name = strings.TrimSuffix(filename, filepath.Ext(filename))
+	}
+	if name == "" {
+		name = "本地识别库"
+	}
+	if len([]rune(name)) > 64 {
+		writeErr(w, 400, "名称不能超过 64 个字")
+		return
+	}
+	entries, fmtStr, err := s.parseLibFiles([]libFile{{Name: filename, Data: data}})
+	if err != nil {
+		writeErr(w, 400, "解析失败："+err.Error())
+		return
+	}
+	rawURL := "upload://" + url.QueryEscape(filename) + "?t=" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	id, err := s.DB.AddLibSource(name, rawURL)
+	if err != nil {
+		writeErr(w, 500, "保存失败："+err.Error())
+		return
+	}
+	dir := s.libSourceDir(id)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		_ = s.DB.DeleteLibSourceRow(id)
+		writeErr(w, 500, "创建目录失败："+err.Error())
+		return
+	}
+	finalName := filename
+	if _, err := os.Stat(filepath.Join(dir, finalName)); err == nil {
+		finalName = fmt.Sprintf("%d-%s", id, filename)
+	}
+	if err := os.WriteFile(filepath.Join(dir, finalName), data, 0o640); err != nil {
+		_ = s.DB.DeleteLibSourceRow(id)
+		writeErr(w, 500, "写入文件失败："+err.Error())
+		return
+	}
+	if err := s.DB.ReplaceLibEntries(id, fmtStr, entries, int64(len(data))); err != nil {
+		_ = s.DB.DeleteLibSourceRow(id)
+		_ = os.RemoveAll(dir)
+		writeErr(w, 500, "保存规则失败："+err.Error())
+		return
+	}
+	if err := s.ReloadClassifier(); err != nil {
+		_ = s.DB.SetLibSourceError(id, err.Error())
+	}
+	s.kickReclassToday()
+	row, err := s.DB.GetLibSource(id)
+	if err != nil {
+		writeErr(w, 500, "读取识别库失败："+err.Error())
+		return
+	}
+	dict := s.sourceDict(*row)
+	dict["ok"] = true
+	dict["message"] = fmt.Sprintf("已上传 %d 条规则，源文件：data/libraries/%d/%s", len(entries), id, finalName)
 	writeJSON(w, 200, dict)
 }
 

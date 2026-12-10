@@ -20,9 +20,9 @@ const (
 	VisitSplit      = 3600 // 持续超过 1 小时的访问分段写入
 	VisitMaxSpan    = VisitSplit + 3600
 	MaxVisits       = 100000
-	IPDestPerHost   = 30      // 没有域名的访问目标（只有 IP），每台终端每分钟只记流量最大的 30 个
-	PendingMaxAge   = 7200    // 落库失败的数据在内存里最多保留 2 小时
-	HighPort        = 65536   // 未匹配诊断里 1024 以上的非常用端口合成一档
+	IPDestPerHost   = 30    // 没有域名的访问目标（只有 IP），每台终端每分钟只记流量最大的 30 个
+	PendingMaxAge   = 7200  // 落库失败的数据在内存里最多保留 2 小时
+	HighPort        = 65536 // 未匹配诊断里 1024 以上的非常用端口合成一档
 	DiagPortDefault = HighPort
 )
 
@@ -55,7 +55,7 @@ type sessKey struct {
 
 type RouteInfo struct {
 	Node, Group, Rule string
-	Names            []string
+	Names             []string
 }
 
 type Session struct {
@@ -76,17 +76,17 @@ type Session struct {
 type vkey struct{ Host, Dest, App string }
 
 type visit struct {
-	hostIP string
-	remote string
-	rport  int
-	proto  int
-	start  float64
-	last   float64
-	conns  int64
-	up     int64
-	down   int64
-	source string
-	id     int64
+	hostIP  string
+	remote  string
+	rport   int
+	proto   int
+	start   float64
+	last    float64
+	conns   int64
+	up      int64
+	down    int64
+	source  string
+	id      int64
 	written bool
 	dirty   bool
 }
@@ -125,6 +125,7 @@ type proxyStat struct {
 	Up, Down int64
 	Conns    int64
 	Apps     map[string]int64
+	Hosts    map[string]int64
 	Last     int64
 }
 
@@ -162,7 +163,7 @@ type Engine struct {
 	lanCache   map[string]bool
 	wanExclude map[string]bool
 
-	ip2mac map[string]string
+	ip2mac   map[string]string
 	mac2name map[string]string
 
 	buf    map[bufKey][3]int64
@@ -391,8 +392,6 @@ func (e *Engine) purgeHostDB(key string) {
 		log.Printf("[dpi] 清理 %s 的主机记录失败：%v", key, err)
 	}
 }
-
-
 
 // isLANLocked 供已持锁的调用方（addFlow/OnIPFIX）使用，避免自锁。
 func (e *Engine) isLANLocked(ip string) bool {
@@ -924,7 +923,7 @@ func (e *Engine) AddProxyConn(src string, sport int, host, dst string, dport int
 			}
 		}
 	}
-	e.proxyStat(route.Node, route.Group, app, up, down, isNew, int64(now))
+	e.proxyStat(hostIP, route.Node, route.Group, app, up, down, isNew, int64(now))
 	key, mac := e.hostKey(hostIP, "")
 	b := e.buf[bufKey{key, app}]
 	b[0] += up
@@ -949,7 +948,7 @@ func (e *Engine) AddProxyConn(src string, sport int, host, dst string, dport int
 	e.mu.Unlock()
 }
 
-func (e *Engine) proxyStat(node, group, app string, up, down int64, isNew bool, now int64) {
+func (e *Engine) proxyStat(host, node, group, app string, up, down int64, isNew bool, now int64) {
 	day := e.svc.TU.DayBucket(now)
 	if e.proxyDay != day {
 		e.proxyDay, e.proxyRoutes = day, map[proxyKey]*proxyStat{}
@@ -962,8 +961,11 @@ func (e *Engine) proxyStat(node, group, app string, up, down int64, isNew bool, 
 	}
 	r := e.proxyRoutes[proxyKey{group, node}]
 	if r == nil {
-		r = &proxyStat{Apps: map[string]int64{}}
+		r = &proxyStat{Apps: map[string]int64{}, Hosts: map[string]int64{}}
 		e.proxyRoutes[proxyKey{group, node}] = r
+	}
+	if r.Hosts == nil {
+		r.Hosts = map[string]int64{}
 	}
 	r.Up += up
 	r.Down += down
@@ -971,6 +973,9 @@ func (e *Engine) proxyStat(node, group, app string, up, down int64, isNew bool, 
 		r.Conns++
 	}
 	r.Apps[app] += up + down
+	if host != "" {
+		r.Hosts[host] += up + down
+	}
 	r.Last = now
 }
 
@@ -1020,6 +1025,61 @@ func (e *Engine) ProxyRouteList() []map[string]interface{} {
 	sort.Slice(out, func(i, j int) bool {
 		return out[i]["total"].(int64) > out[j]["total"].(int64)
 	})
+	return out
+}
+
+// ProxySummary 汇总当前 mihomo 采集到的流量，供应用排行把代理流量作为 mihomo 一项展示。
+// 代理流量原本被排除在 IPFIX 统计外，避免与 Clash API 数据重复计数。
+func (e *Engine) ProxySummary() (up, down, conns, hosts int64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	hostSet := map[string]bool{}
+	for _, r := range e.proxyRoutes {
+		up += r.Up
+		down += r.Down
+		conns += r.Conns
+		for h := range r.Hosts {
+			hostSet[h] = true
+		}
+	}
+	hosts = int64(len(hostSet))
+	return
+}
+
+// ProxyHostList 按终端汇总 mihomo 代理流量，用于 mihomo 应用详情的“主要终端”。
+func (e *Engine) ProxyHostList() []map[string]interface{} {
+	agg := map[string]int64{}
+	e.mu.Lock()
+	for _, r := range e.proxyRoutes {
+		for h, b := range r.Hosts {
+			if h != "" {
+				agg[h] += b
+			}
+		}
+	}
+	e.mu.Unlock()
+	if len(agg) == 0 {
+		return []map[string]interface{}{}
+	}
+	keys := make([]string, 0, len(agg))
+	dpiKeys := make([]string, 0, len(agg))
+	for h := range agg {
+		keys = append(keys, h)
+		dpiKeys = append(dpiKeys, "IP:"+h)
+	}
+	meta := e.HostMeta(dpiKeys)
+	strVal := func(v interface{}) string { s, _ := v.(string); return s }
+	out := make([]map[string]interface{}, 0, len(keys))
+	for i, h := range keys {
+		row := map[string]interface{}{"key": h, "ip": h, "name": h, "total": agg[h]}
+		if m := meta[dpiKeys[i]]; m != nil {
+			row["key"] = m["key"]
+			row["ip"] = firstNonEmpty(strVal(m["ip"]), h)
+			row["name"] = firstNonEmpty(strVal(m["name"]), h)
+		}
+		out = append(out, row)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i]["total"].(int64) > out[j]["total"].(int64) })
 	return out
 }
 
@@ -1098,8 +1158,8 @@ func (e *Engine) Flush(final bool) {
 	// 第 0 秒执行的 flush 装的是上一分钟的数据：按 now - 1 分桶
 	ref := int64(now) - 1
 	p := &Payload{
-		TS:     [3]int64{e.svc.TU.MinuteBucket(ref), e.svc.TU.HourBucket(ref), e.svc.TU.DayBucket(ref)},
-		Buf:    buf, Dom: dom, DomIP: domIP, Seen: seen, IPDest: ipdest, Unm: unm,
+		TS:  [3]int64{e.svc.TU.MinuteBucket(ref), e.svc.TU.HourBucket(ref), e.svc.TU.DayBucket(ref)},
+		Buf: buf, Dom: dom, DomIP: domIP, Seen: seen, IPDest: ipdest, Unm: unm,
 		Visits: visits, VisitUpd: visitUpd, DNS: e.DNS.TakeDirty(), Finished: finished,
 	}
 

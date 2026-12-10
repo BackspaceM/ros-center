@@ -692,6 +692,10 @@ func (s *Service) syncLibSource(id int64) error {
 	if err != nil {
 		return fmt.Errorf("识别库不存在")
 	}
+	// 本地上传的库不从网络下载；重新检查时直接重读宿主机上的源文件。
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(row.URL)), "upload://") {
+		return s.syncUploadedLib(id)
+	}
 	files, artifactName, artifact, err := libDownload(row.URL)
 	if err != nil {
 		_ = s.DB.SetLibSourceError(id, err.Error())
@@ -707,6 +711,46 @@ func (s *Service) syncLibSource(id int64) error {
 		_ = os.WriteFile(filepath.Join(dir, artifactName), artifact, 0o640)
 	}
 	if err := s.DB.ReplaceLibEntries(id, fmtStr, entries, int64(len(artifact))); err != nil {
+		_ = s.DB.SetLibSourceError(id, "保存失败："+err.Error())
+		return err
+	}
+	return nil
+}
+
+// syncUploadedLib 重读本地上传的源文件并替换条目；文件被宿主机删除时保留数据库旧数据并报错。
+func (s *Service) syncUploadedLib(id int64) error {
+	dir := filepath.Join(s.DataDir, "libraries", fmt.Sprintf("%d", id))
+	items, err := os.ReadDir(dir)
+	if err != nil {
+		msg := fmt.Sprintf("本地源文件目录不存在：data/libraries/%d/", id)
+		_ = s.DB.SetLibSourceError(id, msg)
+		return fmt.Errorf("%s", msg)
+	}
+	var files []libFile
+	var size int64
+	for _, it := range items {
+		if it.IsDir() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, it.Name()))
+		if err != nil {
+			_ = s.DB.SetLibSourceError(id, err.Error())
+			return err
+		}
+		files = append(files, libFile{Name: it.Name(), Data: data})
+		size += int64(len(data))
+	}
+	if len(files) == 0 {
+		msg := fmt.Sprintf("本地源文件已删除：data/libraries/%d/", id)
+		_ = s.DB.SetLibSourceError(id, msg)
+		return fmt.Errorf("%s", msg)
+	}
+	entries, fmtStr, err := s.parseLibFiles(files)
+	if err != nil {
+		_ = s.DB.SetLibSourceError(id, err.Error())
+		return err
+	}
+	if err := s.DB.ReplaceLibEntries(id, fmtStr, entries, size); err != nil {
 		_ = s.DB.SetLibSourceError(id, "保存失败："+err.Error())
 		return err
 	}

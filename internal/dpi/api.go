@@ -133,6 +133,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveAppIcon(w, r)
 	case p == "/admin/library" && r.Method == http.MethodPost:
 		s.apiLibAdd(w, r)
+	case p == "/admin/library/upload" && r.Method == http.MethodPost:
+		s.apiLibUpload(w, r)
 	case p == "/admin/library/priority" && r.Method == http.MethodPut:
 		s.apiLibPriority(w, r)
 	case p == "/admin/library/auto" && r.Method == http.MethodPut:
@@ -631,15 +633,85 @@ func (s *Service) apiRulesUnknown(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------- 应用 / 终端
 
 func (s *Service) apiApps(w http.ResponseWriter, r *http.Request) {
-	start, end := s.Bounds(s.rangeParam(r))
+	rng := s.rangeParam(r)
+	start, end := s.Bounds(rng)
 	apps := arrOf(s.Eng.TopApps(start, end, nil, 0))
+	total := s.Eng.Total(start, end, nil, "").Map()
+	/* mihomo 代理流量被 Clash API 接管后不再走 IPFIX，为避免重复计数，原先不进入应用排行。
+	   这里把它作为 “mihomo” 一项补进今天的应用排行；其他区间没有代理历史明细，保持原样。 */
+	if rng == "today" {
+		if row, up, down, conns, hosts := s.mihomoAppRow(); row != nil {
+			merged := false
+			for _, a := range apps {
+				if a["id"] != "mihomo" {
+					continue
+				}
+				addInt(a, "up", up)
+				addInt(a, "down", down)
+				addInt(a, "total", up+down)
+				addInt(a, "flows", conns)
+				a["hosts"] = hosts
+				merged = true
+				break
+			}
+			if !merged {
+				apps = append(apps, row)
+			}
+			addInt(total, "up", up)
+			addInt(total, "down", down)
+			addInt(total, "total", up+down)
+			addInt(total, "flows", conns)
+			sort.Slice(apps, func(i, j int) bool { return numI64(apps[i]["total"]) > numI64(apps[j]["total"]) })
+		}
+	}
 	cats := arrOf(TopCategories(apps))
 	writeJSON(w, 200, map[string]interface{}{"apps": apps, "categories": cats,
-		"groups": arrOf(s.Eng.TopGroups(cats)), "range_total": s.Eng.Total(start, end, nil, "").Map()})
+		"groups": arrOf(s.Eng.TopGroups(cats)), "range_total": total})
+}
+
+func addInt(m map[string]interface{}, key string, delta int64) {
+	v, _ := m[key].(int64)
+	m[key] = v + delta
+}
+
+func numI64(v interface{}) int64 {
+	n, _ := v.(int64)
+	return n
+}
+
+// mihomoAppRow 把当前代理采集结果包装成应用排行的一行。
+func (s *Service) mihomoAppRow() (map[string]interface{}, int64, int64, int64, int64) {
+	up, down, conns, hosts := s.Eng.ProxySummary()
+	if up+down <= 0 {
+		return nil, 0, 0, 0, 0
+	}
+	row := s.Eng.AppMeta("mihomo")
+	row["up"], row["down"], row["total"] = up, down, up+down
+	row["flows"], row["hosts"] = conns, hosts
+	row["rate_up"], row["rate_down"] = 0.0, 0.0
+	return row, up, down, conns, hosts
 }
 
 func (s *Service) apiAppDetail(w http.ResponseWriter, r *http.Request, id string) {
-	start, end := s.Bounds(s.rangeParam(r))
+	rng := s.rangeParam(r)
+	start, end := s.Bounds(rng)
+	if id == "mihomo" {
+		out := s.Eng.AppMeta("mihomo")
+		var up, down, conns int64
+		if rng == "today" {
+			up, down, conns, _ = s.Eng.ProxySummary()
+		}
+		zero := map[string]interface{}{"up": int64(0), "down": int64(0), "total": int64(0)}
+		out["totals"] = map[string]interface{}{
+			"today": map[string]interface{}{"up": up, "down": down, "total": up + down},
+			"week":  zero, "month": zero,
+		}
+		out["range_total"] = map[string]interface{}{"up": up, "down": down, "total": up + down, "flows": conns}
+		out["hosts"] = arrOf(s.Eng.ProxyHostList())
+		out["trend"] = []interface{}{}
+		writeJSON(w, 200, out)
+		return
+	}
 	out := s.Eng.AppMeta(id)
 	out["totals"] = s.Eng.Totals3(nil, id)
 	out["range_total"] = s.Eng.Total(start, end, nil, id).Map()
