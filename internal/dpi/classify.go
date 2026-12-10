@@ -1,8 +1,6 @@
 package dpi
 
 import (
-	_ "embed"
-	"encoding/json"
 	"net/netip"
 	"regexp"
 	"sort"
@@ -12,8 +10,8 @@ import (
 	"unicode"
 )
 
-//go:embed assets/apps.json
-var appsJSON []byte
+// 规则数据（app → domains/cidrs/ports/asns）不再内置，全部由识别库下载提供，
+// 生成脚本见 rules/scripts/build_rules.py。这里只保留固定的分类骨架（taxonomy.go）。
 
 // App 应用信息（group/category 通过 Classifier 查询）
 type App struct {
@@ -34,25 +32,6 @@ type CategoryInfo struct {
 	Group  string `json:"group"`
 	Name   string `json:"name"`
 	NameEN string `json:"name_en"`
-}
-
-type rawApp struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	NameEN   string   `json:"name_en"`
-	Category string   `json:"category"`
-	Domains  []string `json:"domains"`
-	CIDRs    []string `json:"cidrs"`
-	Ports    []string `json:"ports"`
-	Protos   []int    `json:"protos"`
-	ASNs     []int64  `json:"asns"`
-}
-
-type appsFile struct {
-	Groups    map[string]GroupInfo    `json:"groups"`
-	Categories map[string]CategoryInfo `json:"categories"`
-	Apps      []rawApp                `json:"apps"`
-	AsnKinds  map[string][]string     `json:"asn_kinds"`
 }
 
 // GENERIC_APPS 只说明协议的应用：这些应用下的域名算“未识别”
@@ -136,8 +115,7 @@ type LibEntry struct {
 
 // Classifier 把一条流（远端 IP + 端口 + 域名）识别为应用。
 type Classifier struct {
-	baseApps  []rawApp
-	groups    map[string]GroupInfo
+	groups     map[string]GroupInfo
 	categories map[string]CategoryInfo
 
 	apps map[string]*App
@@ -149,50 +127,39 @@ type Classifier struct {
 	appSrcKind map[string]string // 应用定义来源：builtin / custom / lib:<id>
 	libName    map[string]string // lib:<id> → 库名称
 
-	nets          []netRule
-	ports         []portRule
-	protos        map[int]string
-	asnApps       map[uint32]string
-	asnIDC        map[string]bool
-	asnBB         map[string]bool
-	asn           *AsnDB
+	nets    []netRule
+	ports   []portRule
+	protos  map[int]string
+	asnApps map[uint32]string
+	asnIDC  map[string]bool
+	asnBB   map[string]bool
+	asn     *AsnDB
 
 	cacheMu sync.Mutex
 	cache   map[classifyKey]string
 	cacheN  int64
 
-	kindMu   sync.Mutex
+	kindMu    sync.Mutex
 	kindCache map[uint32]string
 
 	labelIdx   map[string]string
 	labelCount int
 }
 
-func loadAppsAsset() (*appsFile, error) {
-	var af appsFile
-	if err := json.Unmarshal(appsJSON, &af); err != nil {
-		return nil, err
-	}
-	return &af, nil
-}
-
-// NewClassifier 内置应用目录 + 外部识别库 + 自定义规则构建识别器。
-// order 为来源优先级（从高到低，含 custom / lib:<id>），内置库固定垫底。
+// NewClassifier 用外部识别库 + 自定义规则构建识别器。
+// 规则数据（app → domains/cidrs）全部来自识别库，分类骨架来自 taxonomy.go 固定常量。
+// order 为来源优先级（从高到低，含 custom / lib:<id>）；同一域名/IP 多个库都有定义时按 order 取先命中者。
 func NewClassifier(custom []CustomRule, libs []LibEntry, asn *AsnDB, order []string, libNames map[string]string) (*Classifier, error) {
-	af, err := loadAppsAsset()
-	if err != nil {
-		return nil, err
-	}
 	c := &Classifier{
-		baseApps: af.Apps, groups: af.Groups, categories: af.Categories,
+		groups: builtinGroups, categories: builtinCategories,
 		asnApps: map[uint32]string{}, asn: asn,
 		asnIDC: map[string]bool{}, asnBB: map[string]bool{},
 		libName: libNames,
 	}
-	for _, w := range af.AsnKinds["idc"] {
+	for _, w := range builtinASNKinds["idc"] {
 		c.asnIDC[strings.ToUpper(w)] = true
 	}
-	for _, w := range af.AsnKinds["broadband"] {
+	for _, w := range builtinASNKinds["broadband"] {
 		c.asnBB[strings.ToUpper(w)] = true
 	}
 	c.loadCustom(custom, libs, order)
@@ -210,57 +177,17 @@ func (c *Classifier) loadCustom(custom []CustomRule, libs []LibEntry, order []st
 	c.asnApps = map[uint32]string{}
 	c.kindCache = map[uint32]string{}
 
-	// 内置应用目录：应用名 / 分类 / 协议 / ASN 词表，域名固定垫底
-	builtinDoms := map[string]string{}
-	c.srcSuffix["builtin"] = builtinDoms
-	for i := range c.baseApps {
-		a := &c.baseApps[i]
-		for _, n := range a.ASNs {
-			if n > 0 && n <= 0xFFFFFFFF {
-				if _, ok := c.asnApps[uint32(n)]; !ok {
-					c.asnApps[uint32(n)] = a.ID
-				}
-			}
-		}
-		nameEN := a.NameEN
-		if nameEN == "" {
-			nameEN = a.Name
-		}
-		c.apps[a.ID] = &App{ID: a.ID, Name: a.Name, NameEN: nameEN, Category: a.Category}
-		c.appSrcKind[a.ID] = "builtin"
-		for _, d := range a.Domains {
-			d = strings.Trim(strings.ToLower(d), ".")
-			if d != "" {
-				if _, ok := builtinDoms[d]; !ok {
-					builtinDoms[d] = a.ID
-				}
-			}
-		}
-		for _, s := range a.CIDRs {
-			if p, err := netip.ParsePrefix(s); err == nil {
-				c.nets = append(c.nets, netRule{p.Masked(), a.ID})
-			}
-		}
-		for _, s := range a.Ports {
-			if proto, lo, hi, ok := parsePortSpec(s); ok {
-				c.ports = append(c.ports, portRule{proto, lo, hi, a.ID})
-			}
-		}
-		for _, p := range a.Protos {
-			if _, ok := c.protos[p]; !ok {
-				c.protos[p] = a.ID
-			}
-		}
-	}
+	// 兜底应用：所有识别库都没命中时才用，不占用任何库的匹配机会。
 	c.apps[unknownApp] = &App{ID: unknownApp, Name: "其他", NameEN: "Other", Category: "unknown"}
 	c.appSrcKind[unknownApp] = "builtin"
 
 	libsByID := map[int64][]LibEntry{}
 	for _, e := range libs {
-		if e.Kind == "domain" {
+		if e.Kind == "domain" || e.Kind == "cidr" || e.Kind == "asn" {
 			libsByID[e.LibID] = append(libsByID[e.LibID], e)
 		}
 	}
+	var libNets []netRule
 	loadLib := func(tok string, id int64) {
 		for _, e := range libsByID[id] {
 			if _, ok := c.apps[e.AppID]; !ok {
@@ -274,6 +201,21 @@ func (c *Classifier) loadCustom(custom []CustomRule, libs []LibEntry, order []st
 				}
 				c.apps[e.AppID] = &App{ID: e.AppID, Name: name, NameEN: name, Category: cat, Lib: true}
 				c.appSrcKind[e.AppID] = tok
+			}
+			if e.Kind == "cidr" {
+				if p, err := netip.ParsePrefix(e.Pattern); err == nil {
+					libNets = append(libNets, netRule{p.Masked(), e.AppID})
+				}
+				continue
+			}
+			if e.Kind == "asn" {
+				if n, err := strconv.ParseUint(e.Pattern, 10, 32); err == nil {
+					// 先到先得：order 靠前的库优先占用该 ASN → 应用映射
+					if _, exists := c.asnApps[uint32(n)]; !exists {
+						c.asnApps[uint32(n)] = e.AppID
+					}
+				}
+				continue
 			}
 			m := c.srcSuffix[tok]
 			if m == nil {
@@ -324,7 +266,6 @@ func (c *Classifier) loadCustom(custom []CustomRule, libs []LibEntry, order []st
 		}
 	}
 	orderDone := false
-	builtinDone := false
 	for _, tok := range order {
 		switch {
 		case tok == "custom":
@@ -333,9 +274,6 @@ func (c *Classifier) loadCustom(custom []CustomRule, libs []LibEntry, order []st
 			if _, ok := c.srcSuffix["custom"]; ok {
 				c.srcOrder = append(c.srcOrder, tok)
 			}
-		case tok == "builtin":
-			builtinDone = true
-			c.srcOrder = append(c.srcOrder, tok)
 		case strings.HasPrefix(tok, "lib:"):
 			id, err := strconv.ParseInt(strings.TrimPrefix(tok, "lib:"), 10, 64)
 			if err != nil {
@@ -369,12 +307,10 @@ func (c *Classifier) loadCustom(custom []CustomRule, libs []LibEntry, order []st
 			loadLib(tok, id)
 		}
 	}
-	if !builtinDone {
-		c.srcOrder = append(c.srcOrder, "builtin")
-	}
 
-	// 自定义 cidr / port 规则放最前，优先匹配（与域名优先级无关）
-	c.nets = append(customNets, c.nets...)
+	// CIDR 优先级：自定义 > 识别库（按 order 顺序）；端口同理自定义优先。
+	// 注意 libNets 已按 srcOrder 顺序 append，首个命中即返回，保证多库重叠时高优先级库获胜。
+	c.nets = append(customNets, libNets...)
 	c.ports = append(customPorts, c.ports...)
 
 	c.cacheMu.Lock()
@@ -715,10 +651,10 @@ func (c *Classifier) BuiltinStats() (apps, domains int) {
 	return apps, len(c.srcSuffix["builtin"])
 }
 
-func (c *Classifier) Groups() map[string]GroupInfo          { return c.groups }
-func (c *Classifier) Categories() map[string]CategoryInfo   { return c.categories }
-func (c *Classifier) HasApp(id string) bool                 { _, ok := c.apps[id]; return ok }
-func (c *Classifier) HasCategory(id string) bool            { _, ok := c.categories[id]; return ok }
+func (c *Classifier) Groups() map[string]GroupInfo        { return c.groups }
+func (c *Classifier) Categories() map[string]CategoryInfo { return c.categories }
+func (c *Classifier) HasApp(id string) bool               { _, ok := c.apps[id]; return ok }
+func (c *Classifier) HasCategory(id string) bool          { _, ok := c.categories[id]; return ok }
 func (c *Classifier) CustomApp(id string) bool {
 	if a, ok := c.apps[id]; ok {
 		return a.Custom

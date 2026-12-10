@@ -73,10 +73,10 @@
     ] },
     { group: NAV_GROUPS[1], items: [
       { kind: 'section', id: 'dpiApps' },
-      { kind: 'section', id: 'dpiPeople' },
       { kind: 'section', id: 'dpiDestinations' },
       { kind: 'section', id: 'dpiProxy' },
       { kind: 'section', id: 'dpiRules' },
+      { kind: 'section', id: 'dpiPeople' },
     ] },
     { group: NAV_GROUPS[2], items: [
       { kind: 'hub', id: 'ifHub' },

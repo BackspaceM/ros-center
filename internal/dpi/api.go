@@ -140,8 +140,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/admin/library/auto" && r.Method == http.MethodPut:
 		s.apiLibAuto(w, r)
 	case p == "/admin/library/check" && r.Method == http.MethodPost:
-		s.libAutoCheck(true)
-		writeJSON(w, 200, map[string]interface{}{"ok": true})
+		writeJSON(w, 200, map[string]interface{}{"ok": true, "result": s.libAutoCheck(true)})
 	case p == "/admin/asn/download" && r.Method == http.MethodPost:
 		s.apiAsnDownload(w, r)
 	case p == "/admin/asn/progress" && r.Method == http.MethodGet:
@@ -740,6 +739,48 @@ func (s *Service) apiHosts(w http.ResponseWriter) {
 
 // ---------------------------------------------------------------- 访问目标
 
+// destRemoteIPs 从访问日志按流量取每个域名目标对应的 Top 公网远端 IP。
+// 访问日志里 dest 存域名、remote 存真实 IP；用它给访问目标补上 IP 与国家（DNS 缓存失效时的兜底）。
+func (s *Service) destRemoteIPs(start, end int64, dests []string) map[string]string {
+	out := map[string]string{}
+	if len(dests) == 0 {
+		return out
+	}
+	db := s.DB.DB()
+	for i := 0; i < len(dests); i += 400 {
+		chunk := dests[i:]
+		if len(chunk) > 400 {
+			chunk = chunk[:400]
+		}
+		ph := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		args := []interface{}{start, end}
+		for _, d := range chunk {
+			args = append(args, d)
+		}
+		rows, err := db.Query(`SELECT dest, remote, SUM(up+down) AS b FROM access_log
+			WHERE ts_start>=? AND ts_start<? AND dest IN (`+ph+`) AND remote IS NOT NULL AND remote<>''
+			GROUP BY dest, remote ORDER BY b DESC`, args...)
+		if err != nil {
+			continue
+		}
+		for rows.Next() {
+			var dest, remote string
+			var b int64
+			if rows.Scan(&dest, &remote, &b) != nil {
+				continue
+			}
+			if _, ok := out[dest]; ok {
+				continue // 已按流量取到第一条（最大）
+			}
+			if isGlobalIP(remote) {
+				out[dest] = remote
+			}
+		}
+		rows.Close()
+	}
+	return out
+}
+
 func (s *Service) asnInfo(ip string) interface{} {
 	if ip == "" {
 		return nil
@@ -785,6 +826,7 @@ func (s *Service) apiDestinations(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	geo := map[string]string{}
+	geoIP := map[string]string{}
 	if len(want) > 0 {
 		db := s.DB.DB()
 		for i := 0; i < len(want); i += 500 {
@@ -797,20 +839,30 @@ func (s *Service) apiDestinations(w http.ResponseWriter, r *http.Request) {
 			for j, d := range chunk {
 				args[j] = d
 			}
-			rs, err := db.Query(`SELECT domain, COALESCE(cc,'') FROM domain_geo WHERE domain IN (`+ph+`)`, args...)
+			rs, err := db.Query(`SELECT domain, COALESCE(cc,''), COALESCE(ip,'') FROM domain_geo WHERE domain IN (`+ph+`)`, args...)
 			if err != nil {
 				break
 			}
 			for rs.Next() {
-				var d, cc string
-				if rs.Scan(&d, &cc) == nil && cc != "" {
-					geo[d] = cc
+				var d, cc, ip string
+				if rs.Scan(&d, &cc, &ip) == nil {
+					if cc != "" {
+						geo[d] = cc
+					}
+					/* mihomo 代理流量的域名→IP 由 /connections 上报后落在这里（TZSP 抓不到其 DNS）
+					   作为访问目标补 IP 的又一个来源 */
+					if ip != "" && isGlobalIP(ip) {
+						geoIP[d] = ip
+					}
 				}
 			}
 			rs.Close()
 		}
 	}
 	idx := s.Eng.DNS.NameIndex()
+	// 域名 → 实际连接的远端 IP：优先 DNS 缓存；缓存已失效时从访问日志按流量取 Top IP。
+	// 这样即使加密 DNS / DNS 缓存过期，访问目标也能显示 IP 并据此查到国家。
+	remoteIP := s.destRemoteIPs(start, end, want)
 	countries := map[string]int64{}
 	for _, row := range rows {
 		dest := row["dest"].(string)
@@ -818,11 +870,38 @@ func (s *Service) apiDestinations(w http.ResponseWriter, r *http.Request) {
 		var cc string
 		if isIP {
 			row["asn"] = s.asnInfo(dest)
+			row["remote_ip"] = dest
 			if m, ok := row["asn"].(map[string]interface{}); ok {
 				cc, _ = m["country"].(string)
 			}
 		} else {
 			row["asn"] = nil
+			ip := idx[dest]
+			if ip == "" {
+				ip = geoIP[dest]
+			}
+			if ip == "" {
+				ip = remoteIP[dest]
+			}
+			if ip == "" {
+				if nl, ok := row["name_list"].([]string); ok {
+					for _, n := range nl {
+						if v := idx[n]; v != "" {
+							ip = v
+							break
+						}
+						if v := geoIP[n]; v != "" {
+							ip = v
+							break
+						}
+						if v := remoteIP[n]; v != "" {
+							ip = v
+							break
+						}
+					}
+				}
+			}
+			row["remote_ip"] = strOrNil(ip)
 			cc = geo[dest]
 			if cc == "" {
 				if nl, ok := row["name_list"].([]string); ok {
@@ -834,26 +913,33 @@ func (s *Service) apiDestinations(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			if cc == "" {
-				ip := idx[dest]
-				if ip == "" {
-					if nl, ok := row["name_list"].([]string); ok {
-						for _, n := range nl {
-							if v := idx[n]; v != "" {
-								ip = v
-								break
-							}
-						}
-					}
-				}
-				if ip != "" {
-					if _, c, _, ok := s.Asn.Lookup(ip); ok {
-						cc = c
-					}
+			if cc == "" && ip != "" {
+				if _, c, _, ok := s.Asn.Lookup(ip); ok {
+					cc = c
 				}
 			}
 		}
 		row["country"] = strOrNil(cc)
+		/* 目标应用：host_domain_day.app 在落库时可能为空（历史数据、代理流量未带归类），
+		   导致访问目标排行的「应用」列一直是 —。这里按当前识别库对目标域名（含归并的
+		   子域名）实时兜底匹配，既让历史数据显示应用，也让识别库更新后立即生效。 */
+		if row["app"] == nil && !isIP {
+			appID := ""
+			if nl, ok := row["name_list"].([]string); ok {
+				for _, n := range nl {
+					if a := s.Classifier().MatchDomain(n); a != "" {
+						appID = a
+						break
+					}
+				}
+			}
+			if appID == "" {
+				appID = s.Classifier().MatchDomain(dest)
+			}
+			if appID != "" {
+				row["app"] = s.Eng.AppMeta(appID)
+			}
+		}
 		delete(row, "name_list")
 		key := cc
 		if key == "" {
@@ -1358,16 +1444,55 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}())
 	}
+	// DPI 侧设备按地址反查 DHCP/邻居租约：让同一台设备的 IP 形态与 MAC 形态合并去重，
+	// 也让没有 hostname 的裸 IP 主机（含 ULA IPv6）能继承租约主机名与全部地址。
+	routerByAddr := map[string]*RouterHost{}
+	for i := range routerHosts {
+		rh := &routerHosts[i]
+		for _, a := range rh.Addrs {
+			routerByAddr[norm(a)] = rh
+		}
+	}
+	findRouterForHost := func(key string, h map[string]interface{}) *RouterHost {
+		if rh, ok := routerByKey[key]; ok {
+			return &rh
+		}
+		if mac, _ := h["mac"].(string); mac != "" {
+			if rh, ok := routerByKey[norm(mac)]; ok {
+				return &rh
+			}
+		}
+		for _, addr := range []string{
+			strings.TrimPrefix(key, "IP:"),
+			func() string { s, _ := h["ip"].(string); return s }(),
+		} {
+			if n := norm(addr); n != "" {
+				if rh, ok := routerByAddr[n]; ok {
+					return rh
+				}
+			}
+		}
+		return nil
+	}
 	for _, h := range dpiHosts {
 		key, _ := h["key"].(string)
 		if key == "" {
 			continue
 		}
-		if matchesBound(key, h, nil) {
-			mark(key, h, nil)
+		rh := findRouterForHost(key, h)
+		if matchesBound(key, h, rh) {
+			mark(key, h, rh)
 			continue
 		}
-		mark(key, h, nil)
+		mark(key, h, rh)
+		// 以 DHCP 租约为准补齐主机名与地址（IPv4 主地址 + IPv6 副地址）；
+		// 没有对应租约的孤儿设备（如 ULA IPv6、假 MAC）不单独列出。
+		if rh == nil && (isOrphanIPKey(key) || looksLikeMAC(key)) {
+			continue
+		}
+		if rh != nil {
+			h = enrichHostFromRouter(h, rh)
+		}
 		unassigned = append(unassigned, h)
 		if len(unassigned) >= 500 {
 			break
@@ -1388,9 +1513,11 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			mark(key, nil, &rh)
-			ip := ""
-			if len(rh.Addrs) > 0 {
-				ip = rh.Addrs[0]
+			ip, v6 := primaryAndIPv6(rh.Addrs)
+			// 以 DHCP 租约为主：没有 IPv4 主地址、也没有租约主机名的邻居孤儿（多为 ULA/link-local）
+			// 不作为独立设备列出，避免「只有 MAC、没有主机名也没有 IP」的未知设备。
+			if ip == "" && strings.TrimSpace(rh.Hostname) == "" {
+				continue
 			}
 			name := strings.TrimSpace(rh.Hostname)
 			if name == "" {
@@ -1401,7 +1528,7 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 			}
 			unassigned = append(unassigned, map[string]interface{}{
 				"key": key, "name": name, "hostname": nullStrOf(rh.Hostname),
-				"ip": nullStrOf(ip), "mac": nullStrOf(key),
+				"ip": nullStrOf(ip), "ipv6": nullStrOf(v6), "mac": nullStrOf(key),
 				"online": false, "dtype": "unknown",
 				"today": map[string]interface{}{"up": int64(0), "down": int64(0), "total": int64(0)},
 				"week":  map[string]interface{}{"up": int64(0), "down": int64(0), "total": int64(0)},
@@ -1414,6 +1541,66 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]interface{}{"scenario": cfg.Scenario, "departments": depts,
 		"people": rows, "unassigned": unassigned})
+}
+
+// primaryAndIPv6 从一台设备的全部地址里取 IPv4 主地址，并把 IPv6（ULA/GUA，排除 link-local）
+// 归为副地址返回，供 UI 显示在 IPv4 下方而不单独成行。
+func primaryAndIPv6(addrs []string) (string, string) {
+	var v4 string
+	var v6 []string
+	for _, a := range addrs {
+		ip, err := netip.ParseAddr(strings.Split(strings.TrimSpace(a), "%")[0])
+		if err != nil {
+			continue
+		}
+		switch {
+		case ip.Is4():
+			if v4 == "" && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified() {
+				v4 = ip.String()
+			}
+		case ip.Is6():
+			// ULA（fc00::/7）与 GUA 作为副地址展示；link-local / 组播跳过。
+			if ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() {
+				continue
+			}
+			v6 = append(v6, ip.String())
+		}
+	}
+	return v4, strings.Join(v6, " ")
+}
+
+// isOrphanIPKey 判断是否是「裸 IP」设备形态：IP: 前缀（含 IPv6）或纯 IP，
+// 这类若没有 DHCP/邻居租约对应就是孤儿（最典型是 ULA IPv6 流量产生的 IP:fdac::…）。
+func isOrphanIPKey(key string) bool {
+	if strings.HasPrefix(key, "IP:") {
+		return true
+	}
+	return isIP(key)
+}
+
+// enrichHostFromRouter 用 DHCP/邻居租约信息补齐 DPI 主机行：主机名 + IPv4 主地址 + IPv6 副地址。
+func enrichHostFromRouter(h map[string]interface{}, rh *RouterHost) map[string]interface{} {
+	out := make(map[string]interface{}, len(h)+2)
+	for k, v := range h {
+		out[k] = v
+	}
+	v4, v6 := primaryAndIPv6(rh.Addrs)
+	if name := strings.TrimSpace(rh.Hostname); name != "" {
+		out["hostname"] = name
+		if cur, _ := out["name"].(string); cur == "" || isOrphanIPKey(cur) || isIP(cur) {
+			out["name"] = name
+		}
+	}
+	if v4 != "" {
+		out["ip"] = v4
+	}
+	if v6 != "" {
+		out["ipv6"] = v6
+	}
+	if mac := strings.TrimSpace(rh.Host); mac != "" {
+		out["mac"] = mac
+	}
+	return out
 }
 
 func (s *Service) apiPersonDetail(w http.ResponseWriter, r *http.Request, idStr string) {

@@ -14,3 +14,7 @@ data/auth.json
 /.trash-dead/
 /.workbuddy/
 *.syso
+# 规则数据已完全外置到 BackspaceM/ros-center-rules；本地 rules/ 与内置规则残留不进主仓
+/rules/
+internal/dpi/assets/apps.json
+internal/dpi/assets/apps_v2fly.yaml

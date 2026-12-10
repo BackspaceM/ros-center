@@ -245,8 +245,8 @@ func tlsRecordsSNI(stream []byte) (string, bool, bool) {
 // ---------------------------------------------------------------- QUIC Initial
 
 type quicVersion struct {
-	salt []byte
-	lbl  string
+	salt  []byte
+	lbl   string
 	ptype byte
 }
 
@@ -460,10 +460,10 @@ func cryptoFrames(p []byte) []cryptoFrame {
 // ---------------------------------------------------------------- 重组
 
 const (
-	sniTTL       = 10 * time.Second
-	maxHello     = 16384
-	maxParts     = 16
-	maxPending   = 20000
+	sniTTL     = 10 * time.Second
+	maxHello   = 16384
+	maxParts   = 16
+	maxPending = 20000
 )
 
 type tcpPending struct {

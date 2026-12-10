@@ -52,6 +52,8 @@ func Open(dataDir string) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{DataDir: dataDir, DB: st, TU: NewTimeUtil("Asia/Shanghai"), Asn: NewAsnDB()}
+	// 识别库源目录从数字 ID 改为「作者-仓库名-ID」，升级时搬迁旧目录。
+	s.migrateLibDirs()
 	s.Asn.Load(asnPath(dataDir))
 	SetAsnLookup(s.Asn.Lookup)
 	rules, err := st.ListRules()
@@ -72,6 +74,8 @@ func Open(dataDir string) (*Service, error) {
 	}
 	s.applyAppAliases(cl)
 	s.cls.Store(cl)
+	// 与 ros-dpi 对齐：默认补齐 bm7 / hagezi / UT1；已有同仓库来源时不重复添加。
+	s.seedDefaultLibs()
 	s.Eng = NewEngine(s)
 	s.Proxy = NewProxyPoller(s.Eng)
 	s.Eng.SetLAN(s.settingOr("lan_cidrs", defaultLAN), s.settingOr("fakeip_cidrs", defaultFakeIP),
@@ -178,11 +182,11 @@ func (s *Service) libPriorityOrder() ([]string, map[string]string) {
 	return normalizeLibPriority(s.settingOr("lib_priority", ""), ids), names
 }
 
-// normalizeLibPriority 规范化优先级列表：custom / builtin / 各识别库都参与排序，
+// normalizeLibPriority 规范化优先级列表：custom / 各识别库都参与排序，
 // 全部可自由调整。保留已保存顺序中合法的 token；缺失的按默认补齐：
-// 自定义规则第 1、内置规则库第 2、其余识别库按下载先后（id 升序 = 先下载的在前）。
+// 自定义规则第 1、其余识别库按下载先后（id 升序 = 先下载的在前）。
 func normalizeLibPriority(raw string, ids []int64) []string {
-	valid := map[string]bool{"custom": true, "builtin": true}
+	valid := map[string]bool{"custom": true}
 	for _, id := range ids {
 		valid["lib:"+strconv.FormatInt(id, 10)] = true
 	}
@@ -196,8 +200,8 @@ func normalizeLibPriority(raw string, ids []int64) []string {
 		seen[tok] = true
 		out = append(out, tok)
 	}
-	// 默认：custom → builtin → 识别库（按下载先后，id 升序）
-	defaults := []string{"custom", "builtin"}
+	// 默认：custom → 识别库（按下载先后，id 升序）
+	defaults := []string{"custom"}
 	sorted := append([]int64(nil), ids...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
 	for _, id := range sorted {
@@ -379,7 +383,7 @@ func (s *Service) listenUDP(port int, handle func([]byte, string)) {
 
 func (s *Service) flushLoop() {
 	defer s.wg.Done()
-	flush := time.NewTicker(10 * time.Second)
+	flush := time.NewTicker(5 * time.Second)
 	mem := time.NewTicker(5 * time.Minute)
 	clean := time.NewTicker(time.Hour)
 	proxy := time.NewTicker(5 * time.Second)

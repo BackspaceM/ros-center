@@ -121,11 +121,11 @@ func (f *flexPort) UnmarshalJSON(b []byte) error {
 func (f flexPort) Int() int { return int(f) }
 
 type proxyConn struct {
-	ID       string `json:"id"`
-	Upload   int64  `json:"upload"`
-	Download int64  `json:"download"`
+	ID       string   `json:"id"`
+	Upload   int64    `json:"upload"`
+	Download int64    `json:"download"`
 	Chains   []string `json:"chains"`
-	Rule     string `json:"rule"`
+	Rule     string   `json:"rule"`
 	Metadata struct {
 		SourceIP        string   `json:"sourceIP"`
 		SourcePort      flexPort `json:"sourcePort"`

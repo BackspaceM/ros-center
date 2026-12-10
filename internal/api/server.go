@@ -163,6 +163,7 @@ func loadSecret(dataDir string) []byte {
 var publicAssets = map[string]bool{
 	"/login": true, "/login.html": true,
 	"/favicon.svg": true, "/favicon.png": true, "/apple-touch-icon.png": true, "/logo.svg": true,
+	"/world.json": true, // 地图 GeoJSON 静态数据，无敏感信息；须免登录，避免未登录时取到登录页 HTML 被 force-cache 缓存
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

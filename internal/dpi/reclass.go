@@ -139,7 +139,10 @@ func reclassForcedApp(cl *Classifier, dom, oldApp string, dns map[string]string)
 	return ""
 }
 
-type moveKey struct{ ts int64; host, app string }
+type moveKey struct {
+	ts        int64
+	host, app string
+}
 
 type flowDelta struct{ up, down, flows int64 }
 
@@ -217,9 +220,9 @@ func (s *Service) reclassifyOnce(scope *reclassScope, before, since int64) (map[
 			return nil, err
 		}
 		type row struct {
-			ts              int64
-			host, dom, app  string
-			b               int64
+			ts             int64
+			host, dom, app string
+			b              int64
 		}
 		var page []row
 		for rows.Next() {

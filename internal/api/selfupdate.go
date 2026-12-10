@@ -579,6 +579,8 @@ func (s *Server) applyDockerInplaceUpdate(cfg map[string]any, version string) (m
 		_ = os.Remove(tmp)
 		return nil, fmt.Errorf("替换程序文件失败: %v", err)
 	}
+	// 二进制与前端都已替换成功，清理下载的更新包与解压临时目录，避免反复更新越攒越多。
+	cleanupUpdateDownloads(workDir, true)
 	writeJSONFile(s.updateFilePath(dockerResult), map[string]any{
 		"ok": true, "mode": "docker-inplace", "version": version, "assets": true,
 		"message": "程序与前端资源已替换，进程正在重启", "finishedAt": time.Now().UTC().Format(time.RFC3339),
@@ -593,7 +595,12 @@ func (s *Server) applyDockerInplaceUpdate(cfg map[string]any, version string) (m
 		"assets": true, "message": "程序与前端资源已更新，正在重启生效"}, nil
 }
 
-/* 把更新包中的 public 目录覆盖到运行中的静态资源目录；逐文件原子替换。 */
+/*
+把更新包中的 public 目录覆盖到运行中的静态资源目录；逐文件原子替换。
+
+	先覆盖更新包内的全部文件，再删除目标目录里更新包已不含的旧文件，
+	避免旧版本遗留下来的 JS/CSS 越积越多、甚至被浏览器误加载。
+*/
 func copyStaticAssets(src, dst string) error {
 	st, err := os.Stat(src)
 	if err != nil || !st.IsDir() {
@@ -602,7 +609,24 @@ func copyStaticAssets(src, dst string) error {
 	if err := os.MkdirAll(dst, 0755); err != nil {
 		return err
 	}
-	return filepath.Walk(src, func(path string, info os.FileInfo, walkErr error) error {
+	// 记录更新包内的相对路径（含文件与目录），用于后面清理已移除的旧文件。
+	incoming := map[string]bool{}
+	if err := filepath.Walk(src, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		if rel != "." {
+			incoming[filepath.ToSlash(rel)] = true
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	err = filepath.Walk(src, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -642,6 +666,72 @@ func copyStaticAssets(src, dst string) error {
 		}
 		return os.Rename(tmp, target)
 	})
+	if err != nil {
+		return err
+	}
+	// 清理目标目录里更新包已不含的旧文件（含 .new 残留与空目录），
+	// 只删文件/空目录，不动目录本身，避免误伤；失败不阻断更新，仅忽略。
+	_ = filepath.Walk(dst, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil || path == dst {
+			return nil
+		}
+		rel, err := filepath.Rel(dst, path)
+		if err != nil {
+			return nil
+		}
+		r := filepath.ToSlash(rel)
+		if incoming[r] {
+			return nil
+		}
+		if info.IsDir() {
+			// 空目录才删；非空目录留给下轮（其内文件被删后会变空）。
+			entries, e := os.ReadDir(path)
+			if e == nil && len(entries) == 0 {
+				_ = os.Remove(path)
+			}
+			return nil
+		}
+		_ = os.Remove(path)
+		return nil
+	})
+	return nil
+}
+
+/*
+清理更新缓存：删除 data/updates 下下载的安装包、校验文件与解压临时目录。
+
+	这些文件只用于本次更新，更新成功后不再需要；保留会随每次更新越积越多。
+	状态/结果文件（docker-result.json 等）在 DataDir 根，不在此目录，不受影响。
+	保守起见只删除本更新器产生的已知文件名与 stage 目录，不递归清空整个目录。
+*/
+func cleanupUpdateDownloads(workDir string, includeStages bool) {
+	_ = os.MkdirAll(workDir, 0700)
+	entries, err := os.ReadDir(workDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		keep := false
+		// 状态/计划类文件保留（兼容放在 updates 目录内的旧布局）
+		for _, k := range []string{"docker-result.json", "desktop-result.json", "desktop-pending.json",
+			"update-state.json", "update-pending.json", "app-update-pending.json", "app-update-result.json"} {
+			if name == k {
+				keep = true
+				break
+			}
+		}
+		if keep {
+			continue
+		}
+		// 下载包（.tar.gz / .zip / .sha256）与解压目录（*-stage）均可清理
+		isDownload := strings.HasSuffix(name, ".tar.gz") || strings.HasSuffix(name, ".zip") ||
+			strings.HasSuffix(name, ".sha256")
+		isStage := includeStages && e.IsDir() && (strings.HasSuffix(name, "-stage") || strings.HasSuffix(name, "-stage-new"))
+		if isDownload || isStage {
+			_ = os.RemoveAll(filepath.Join(workDir, name))
+		}
+	}
 }
 
 func mustReadFile(path string) []byte {
@@ -880,6 +970,8 @@ func (s *Server) applyDesktopUpdate(cfg map[string]any, latest map[string]any, v
 		if err := unzipTo(path, stage); err != nil {
 			return nil, err
 		}
+		// 下载包已解压使用，清掉安装包本体；stage 可能仍需被页面刷新使用，暂不删。
+		cleanupUpdateDownloads(workDir, false)
 		writeJSONFile(s.updateFilePath(desktopResult), map[string]any{
 			"ok": true, "mode": "desktop-assets", "version": version,
 			"message":    "前端资源已下载，刷新页面即生效",
@@ -917,6 +1009,8 @@ func (s *Server) applyDesktopUpdate(cfg map[string]any, latest map[string]any, v
 	}
 	writeJSONFile(s.updateFilePath(desktopPending), pending)
 	_ = os.Remove(s.updateFilePath(desktopResult))
+	// 整包已解压到 stage，下载的安装包不再需要；stage 供替换脚本使用，保留到下次更新覆盖。
+	cleanupUpdateDownloads(workDir, false)
 	go func() {
 		time.Sleep(1200 * time.Millisecond)
 		if err := spawnDesktopSwapper(info, stage); err != nil {

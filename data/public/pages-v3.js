@@ -1371,6 +1371,10 @@
             UI.closeModal();
             toast(d ? L('设备已更新', 'Device updated') : L('设备已添加', 'Device added'), 'ok');
             await loadDevicesData(true);
+            /* 普通用户连上 RouterOS 即自动配好流量嗅探；非演示设备才会触发（app.js 全局函数按写权限/地址去重） */
+            if (!body.demo && body.enabled !== false && typeof window.autoRouterSetup === 'function') {
+              window.autoRouterSetup(true);
+            }
           } catch (e) { toast(e.message, 'err'); }
         };
       }

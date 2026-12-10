@@ -161,10 +161,10 @@ type connVal struct {
 // conn：(终端 IP, 终端端口, 远端 IP) → SNI，就是这条连接本身访问的域名，最准；
 // pair：(终端 IP, 远端 IP) → 这台终端最近一次对该 IP 解析 / 握手用的域名。
 type ConnNames struct {
-	mu    sync.Mutex
-	conn  map[connKey]connVal
-	pair  map[pairKey]connVal
-	Hits  int64
+	mu     sync.Mutex
+	conn   map[connKey]connVal
+	pair   map[pairKey]connVal
+	Hits   int64
 	Misses int64
 }
 

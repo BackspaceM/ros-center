@@ -1,0 +1,18 @@
+.git
+.gitignore
+.workbuddy
+.trash-dead
+design
+node_modules
+dist
+*.syso
+ros-center
+data/*.db
+data/*.db-*
+data/secret.key
+data/auth.json
+# 规则数据已改为识别库下载，源码里不再内置。这两个是历史残留，不进构建上下文。
+internal/dpi/assets/apps.json
+internal/dpi/assets/apps_v2fly.yaml
+# 规则生成脚本与已生成文件不需要进运行镜像
+rules/

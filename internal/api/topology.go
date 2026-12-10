@@ -53,6 +53,35 @@ func (s *Server) demoIPTargets(devID string) []ipTarget {
 	return out
 }
 
+// refreshCustomFromLeases 以 DHCP 租约为权威校正自定义节点的地址与主机名。
+// 拓扑节点以 MAC 为唯一锚点：租约里同 MAC 的记录其 address / host-name 覆盖节点里
+// 保存的旧值，确保「拓扑 IP 随 DHCP 租约变化」。没有租约的节点保留原值。
+// 注意：只改返回值里的副本，不改写已保存的 topology.json。
+func refreshCustomFromLeases(custom []any, leases []map[string]any) {
+	byMac := map[string]map[string]any{}
+	for _, l := range leases {
+		if mk := macKey(fmt.Sprint(l["mac"])); mk != "" {
+			byMac[mk] = l
+		}
+	}
+	for _, v := range custom {
+		n, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		l := byMac[macKey(fmt.Sprint(n["mac"]))]
+		if l == nil {
+			continue
+		}
+		if addr := strings.TrimSpace(fmt.Sprint(l["address"])); addr != "" {
+			n["ip"] = ipOnly(addr)
+		}
+		if host := strings.TrimSpace(fmt.Sprint(l["hostname"])); host != "" {
+			n["name"] = host
+		}
+	}
+}
+
 func (s *Server) annotateLeaseNodes(devID string, leases []map[string]any) {
 	custom := s.customTopoNodes(devID)
 	byMac := map[string]string{}

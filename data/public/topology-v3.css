@@ -402,7 +402,6 @@ body.ui-v2.topology-page .topo-legend .lg-dhcp i {
   border: 0; background: var(--v2-green);
 }
 body.ui-v2.topology-page .topo-legend .lg-dhcp.wait i { background: var(--v2-amber); }
-body.ui-v2.topology-page .topo-foot-count { font-variant-numeric: tabular-nums; }
 
 /* ---------- 链路列表 ---------- */
 body.ui-v2.topology-page .topo-link-scroll {
@@ -714,7 +713,6 @@ body.ui-v2.topology-page .topo-rail-actions .btn { flex: 1; height: 28px; }
   body.ui-v2.topology-page .topo-tabs { padding: 0 14px; margin-top: 8px; }
   body.ui-v2.topology-page .topo-foot { padding: 9px 14px; }
   body.ui-v2.topology-page .topo-legend { gap: 10px; font-size: 9.5px; }
-  body.ui-v2.topology-page .topo-foot-count { display: block; width: 100%; text-align: right; }
   body.ui-v2.topology-page .topo-rail { grid-template-columns: 1fr; }
   body.ui-v2.topology-page .topo-rail-card:last-child { grid-column: auto; }
   body.ui-v2.topology-page .topo-rail-card .card-head { padding: 14px 14px 10px; }

@@ -33,10 +33,9 @@
     dcc: '', world: undefined, worldErr: false, worldRings: null, mapStruct: '', mapCache: '',
     proxy: null, proxyTest: null, rypage: 1,
     rules: null, ruleStats: null, rq: '', rq2: '', rpage: 1, rkind: 'all', rqTimer: null, unknown: null, unknownSel: new Set(), upage: 1, testRes: null,
-    lib: null, libBusy: {}, libBusyAll: false, libBusyAsn: false, asnProgress: null,
+    lib: null, libBusy: {}, libBusyAll: false, libBusyAsn: false, asnProgress: null, libCheckResult: null,
     settings: null, meta: null, hosts: null, hostsAt: 0,
     appIcons: null, appIconsAt: 0, appIconLib: null,
-    routerSetupAt: 0,
     installed: false,
   };
   let asnPollTimer = null;
@@ -206,8 +205,8 @@
     return `<div class="seg dpi-range-seg" role="tablist" aria-label="${esc(L('时间范围', 'Time range'))}">${RANGES.map(([v, zh, en]) => `<button type="button" role="tab" class="${R.range === v ? 'on' : ''}" aria-selected="${R.range === v}" data-act="dpi-range" data-range="${v}">${esc(L(zh, en))}</button>`).join('')}</div>`;
   }
   function dpiHost() {
-    const h = location.hostname;
-    return (!h || h === 'localhost' || h === '127.0.0.1') ? '10.0.0.12' : h;
+    /* 仅用于代理指南里的地址示例；嗅探自动接入已改用 window.autoRouterSetup()，不再依赖此值 */
+    return location.hostname || '127.0.0.1';
   }
   function flag(cc) {
     const s = String(cc || '').toUpperCase();
@@ -263,10 +262,6 @@
       body: body == null ? undefined : JSON.stringify(body),
     }).then((res) => { clearDpi(); return res; });
   }
-  function dpiUpload(path, form) {
-    return api('/api/dpi' + path, { method: 'POST', body: form })
-      .then((res) => { clearDpi(); return res; });
-  }
   async function ensureMeta(force) {
     if (R.meta && !force) return R.meta;
     R.meta = await dpiGet('/admin/meta');
@@ -281,7 +276,14 @@
   function errText(e) { return String((e && e.message) || e || L('未知错误', 'Unknown error')); }
   function isNotConfigured(msg) { return /未启动|未配置|not configured|DPI_PASSWORD|dpi\.db/i.test(String(msg || '')); }
   function onPage() { return SECTIONS.indexOf(state.section) >= 0; }
-  function mayRepaint() { return onPage() && !R.suspendRepaint; }
+  // 弹窗打开时暂停页面重绘：滚轮滚动 / 后台轮询都不应重建 #content，
+  // 否则编辑家庭成员等设备选择弹窗会随滚动“闪一下”。
+  function mayRepaint() {
+    if (!onPage() || R.suspendRepaint) return false;
+    const mm = document.getElementById('modalMask');
+    if (mm && !mm.hidden) return false;
+    return true;
+  }
 
   /* ---------- 通用骨架 ---------- */
   function pageHead(zh, en, metas, actions) {
@@ -480,8 +482,8 @@
         <div class="dpi-trend">${spark(d.trend || [], 'big')}</div>
         <div class="dpi-kv-title">${esc(L('主要终端', 'Top hosts'))}</div><div class="dpi-detail-list">
         ${hosts || `<div class="muted" style="padding:6px 0">${esc(L('暂无终端数据', 'No host data'))}</div>`}</div>`;
-      const foot = `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`
-        + (canWrite() ? `<button class="btn" type="button" id="dpiAppRename">${ic('gear')}${esc(L('改名', 'Rename'))}</button>` : '');
+      const foot = (canWrite() ? `<button class="btn" type="button" id="dpiAppRename">${ic('gear')}${esc(L('改名', 'Rename'))}</button>` : '')
+        + `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`;
       openModal(title, body, foot, (m) => {
         bindModalClose(m);
         const btn = m.querySelector('#dpiAppRename');
@@ -593,7 +595,7 @@
   function unassignedCard(P) {
     if (!P) return '';
     const rows = P.unassigned.slice(0, 12).map((h) => `<div class="dpi-un-row">
-        <div class="dpi-cell"><b>${esc(h.name || h.ip || h.key)}</b><small>${esc((h.ip || '') + (h.mac ? ' · ' + h.mac : ''))}</small></div>
+        <div class="dpi-cell"><b>${esc(h.name || h.ip || h.key)}</b><small>${esc(h.ip || '')}${h.ipv6 ? `<br><span class="dpi-un-v6">${esc(String(h.ipv6).split(/\s+/)[0])}</span>` : ''}${h.mac ? ' · ' + esc(String(h.mac).slice(0, 17)) : ''}</small></div>
         ${canWrite() ? `<button class="btn tiny" type="button" data-act="dpi-bind" data-host="${esc(h.key)}" data-name="${esc(h.name || h.ip || h.key)}">${esc(L('绑定', 'Bind'))}</button>` : ''}
       </div>`).join('');
     return `<section class="card"><div class="card-head"><div><h2 class="card-title">${esc(L('未分配设备', 'Unassigned devices'))}</h2>
@@ -902,7 +904,7 @@
     </tr>`).join('');
     const empty = `<tr><td colspan="7" class="dpi-empty-td">${esc(L('暂无数据', 'No data'))}</td></tr>`;
     return `<div class="table-scroll"><table class="dt">
-      <colgroup><col style="width:38px"><col><col style="width:130px"><col style="width:64px"><col style="width:88px"><col style="width:110px"><col style="width:84px"></colgroup>
+      <colgroup><col style="width:38px"><col><col style="width:120px"><col style="width:64px"><col style="width:88px"><col style="width:100px"><col style="width:84px"></colgroup>
       <thead><tr><th class="num">#</th><th>${esc(L('访问目标', 'Destination'))}</th><th>${esc(L('应用', 'App'))}</th>
       <th class="num">${esc(L('终端', 'Hosts'))}</th><th class="num">${esc(L('流量', 'Traffic'))}</th><th>${esc(L('占比', 'Share'))}</th><th>${esc(L('国家', 'Country'))}</th></tr></thead>
       <tbody>${body || empty}</tbody></table></div>
@@ -918,7 +920,7 @@
 
   function ensureWorld() {
     if (R.world !== undefined) return;
-    fetch('world.json', { cache: 'force-cache' })
+    fetch('/world.json', { cache: 'no-cache' })
       .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then((g) => { R.world = g; R.worldRings = null; R.mapStruct = ''; R.mapCache = null; R.worldErr = false; })
       .catch(() => { R.world = null; R.worldErr = true; })
@@ -1386,7 +1388,7 @@
   /* ============================================================
      页面 5 · 识别规则（识别库分组 + 自定义规则 + 规则优先级）
      识别库 = 订阅链接（GitHub 仓库 / 列表文件）自动下载并应用；
-     规则优先级：自定义规则 / 内置规则库 / 各识别库全部可自由排序，默认自定义 1、内置 2、其余按下载先后
+     规则优先级：自定义规则 / 各识别库全部可自由排序，默认自定义 1、其余按下载先后
      ============================================================ */
   async function loadRules() {
     if (R.inflight.dpiRules) return;
@@ -1427,7 +1429,6 @@
   /* ---------- 识别库分组行 ---------- */
   function libDesc(s) {
     const u = String(s.url || '').toLowerCase();
-    if (s.local || u.indexOf('upload:') === 0) return L('本地上传 · 不自动下载，重新检查时读取宿主机文件', 'Local upload · no download; re-check reads the host file');
     if (u.indexOf('v2fly') >= 0) return L('社区维护 · 每天检查更新，自检通过才替换', 'Community-maintained · checked daily, replaced after validation');
     if (u.indexOf('blackmatrix7') >= 0) return L('按应用整理 · 给已有应用补域名和 IP 段 · 每周更新', 'Organized per app · domains and IP ranges · weekly');
     if (u.indexOf('china-list') >= 0 || u.indexOf('dnsmasq-china') >= 0) return L('国内域名归「国内网站」· 每日更新', 'Domestic domains fall back to China sites · daily');
@@ -1464,21 +1465,6 @@
       ${acts}
     </div>`;
   }
-  function builtinRowHtml() {
-    const b = (R.lib && R.lib.builtin) || {};
-    return `<div class="dpi-librow is-fixed">
-      <div class="dpi-librow-main">
-        <div class="dpi-librow-title"><b>${esc(L('内置规则库', 'Built-in catalog'))}</b>
-          <span class="badge neutral">${esc(L('随版本发布', 'With releases'))}</span></div>
-        <small class="dpi-librow-desc">${esc(L('手工维护常用应用，带中文名和细分类 · 优先级可在「规则优先级」中调整', 'Curated common apps with Chinese names and fine categories · reorderable in Rule priority'))}</small>
-      </div>
-      <div class="dpi-librow-meta">
-        <span class="chip tiny">${esc(fmtN(b.apps || 0))} ${esc(L('应用', 'apps'))}</span>
-        <span class="chip tiny">${esc(fmtN(b.domains || 0))} ${esc(L('域名', 'domains'))}</span>
-        <span class="chip tiny">MIT</span>
-      </div>
-    </div>`;
-  }
   function asnProgressHtml(p) {
     if (!p || !p.active) return '';
     const stage = String(p.stage || '');
@@ -1496,13 +1482,17 @@
   }
   function asnRowHtml() {
     const a = (R.lib && R.lib.asn) || {};
-    const loaded = num(a.rows) > 0;
+    // loaded 由后端按“有数据且库可解析”给出；更新失败但库可用时不算失败。
+    const loaded = a.loaded !== undefined ? !!a.loaded : num(a.rows) > 0;
+    const failed = !!a.error || (a.loaded === false && num(a.rows) === 0);
     return `<div class="dpi-librow is-fixed">
       <div class="dpi-librow-main">
         <div class="dpi-librow-title"><b>${esc(L('IP 归属库（ASN）', 'IP ownership (ASN)'))}</b>
-          ${loaded ? `<span class="badge allow">${esc(L('已加载', 'Loaded'))}</span>` : `<span class="badge neutral">${esc(L('未下载', 'Not downloaded'))}</span>`}
+          ${failed ? `<span class="badge warn" title="${esc(a.error || '')}">${esc(L('失败', 'Failed'))}</span>`
+            : loaded ? `<span class="badge allow">${esc(L('已加载', 'Loaded'))}</span>`
+            : `<span class="badge neutral">${esc(L('未下载', 'Not downloaded'))}</span>`}
           ${a.file_missing ? `<span class="badge warn" title="${esc(a.file || '')}">${esc(L('源文件缺失', 'File missing'))}</span>` : ''}</div>
-        <small class="dpi-librow-desc">iptoasn.com · ${esc(L('没有域名时按 IP 认出应用与服务商', 'Identifies apps and providers by IP when no domain is available'))}</small>
+        <small class="dpi-librow-desc">iptoasn.com · ${esc(L('没有域名时按 IP 认出应用与服务商', 'Identifies apps and providers by IP when no domain is available'))}${a.update_error ? ` · <span class="dpi-asn-upderr" title="${esc(a.update_error)}">${esc(L('自动更新失败，仍在使用本地库', 'auto-update failed, using local library'))}</span>` : ''}</small>
         <div id="dpiAsnProg">${asnProgressHtml(R.asnProgress)}</div>
       </div>
       <div class="dpi-librow-meta">
@@ -1510,10 +1500,33 @@
         <span class="chip tiny">${esc(fmtN(a.asns))} ASN</span>
         <span class="chip tiny">PDDL v1.0</span>
         ${a.updated ? `<span class="muted dpi-librow-upd">${esc(relTime(num(a.updated) * 1000))}</span>` : ''}
-        ${a.error ? `<span class="badge warn" title="${esc(a.error)}">${esc(L('失败', 'Failed'))}</span>` : ''}
-        ${canWrite() ? `<span class="dpi-librow-actions"><button class="btn tiny" type="button" data-act="dpi-asn-source">${ic('gear')}${esc(L('下载源', 'Source'))}</button><button class="btn tiny primary" type="button" data-act="dpi-asn-download" ${R.libBusyAsn ? 'disabled' : ''}>${ic('download')}${esc(R.libBusyAsn ? L('下载中…', 'Downloading…') : (loaded ? L('重新下载', 'Re-download') : L('下载', 'Download')))}</button></span>` : ''}
+        ${canWrite() ? `<button class="row-more" type="button" data-act="dpi-asn-more" title="${esc(L('更多', 'More'))}">${ic('more')}</button>` : ''}
       </div>
     </div>`;
+  }
+  function openAsnMenu(anchor) {
+    if (!window.UI || !UI.openMenu) return;
+    UI.openMenu(anchor, [
+      { label: L('重新下载', 'Re-download'), icon: 'i-refresh', action: () => downloadAsn() },
+      { label: L('下载源', 'Source URL'), icon: 'i-gear', action: () => openAsnSource() },
+      { sep: true },
+      { label: L('详情', 'Details'), icon: 'i-log', action: () => openAsnDetail() },
+    ], { head: `<div class="ui-menu-head"><b>${esc(L('IP 归属库（ASN）', 'IP ownership (ASN)'))}</b><small>${esc(fmtN(((R.lib && R.lib.asn) || {}).rows || 0) + L(' 个地址段', ' ranges'))}</small></div>` });
+  }
+  function openAsnDetail() {
+    const a = (R.lib && R.lib.asn) || {};
+    const kv = [
+      [L('地址段', 'Ranges'), esc(fmtN(a.rows || 0))],
+      [L('ASN 数', 'ASNs'), esc(fmtN(a.asns || 0))],
+      [L('最近更新', 'Updated'), a.updated ? esc(relTime(num(a.updated) * 1000)) : '—'],
+      [L('源文件', 'Source file'), `<span class="mono">${esc(a.file || '')}</span>`],
+      [L('状态', 'Status'), a.loaded ? `<span class="badge allow">${esc(L('已加载', 'Loaded'))}</span>` : `<span class="badge neutral">${esc(L('未加载', 'Not loaded'))}</span>`],
+    ];
+    if (a.error) kv.push([L('加载错误', 'Load error'), `<span class="badge warn">${esc(a.error)}</span>`]);
+    if (a.update_error) kv.push([L('更新错误', 'Update error'), `<span class="badge warn">${esc(a.update_error)}</span>`]);
+    const body = `<div class="dpi-form">${kv.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${v}</b></div>`).join('')}</div>`;
+    openModal(L('IP 归属库详情', 'IP ownership details'), body,
+      `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
   }
   function openAsnSource() {
     const cur = String((R.lib && R.lib.asn_url) || '');
@@ -1578,29 +1591,28 @@
 
   function libCard() {
     const t = (R.lib && R.lib.totals) || null;
-    const b = (R.lib && R.lib.builtin) || {};
     const srcs = (R.lib && R.lib.sources) || [];
     const appLibs = srcs.filter((s) => libGroupOf(s) !== 'fallback').sort((x, y) => num(y.entries) - num(x.entries));
     const fbLibs = srcs.filter((s) => libGroupOf(s) === 'fallback');
     const appTotal = R.meta && R.meta.apps ? R.meta.apps.length : num(t && t.union_apps);
-    const ruleTotal = num(b.domains) + srcs.reduce((sum, x) => sum + (x.enabled ? num(x.entries) : 0), 0);
+    const ruleTotal = srcs.reduce((sum, x) => sum + (x.enabled ? num(x.entries) : 0), 0);
     const auto = !!(R.lib && R.lib.auto_update);
-    const note = L('内置规则库随版本发布；v2fly 每天检查（自检通过才替换，立即生效），blackmatrix7 每周，其余每天；单个来源下载失败时继续用旧数据。关掉「自动更新」后只会在点「立即检查更新」时更新。',
-      'The built-in catalog ships with releases; v2fly is checked daily (replaced only after passing validation), blackmatrix7 weekly, the rest daily; a failed download keeps the previous data. With auto-update off, libraries refresh only via "Check updates".');
+    const note = L('所有规则库均来自网络下载，每天自动检查更新（blackmatrix7 每周）；单个来源下载失败时继续用旧数据。关掉「自动更新」后只会在点「立即检查更新」时更新。',
+      'All libraries are downloaded; checked daily (blackmatrix7 weekly). A failed download keeps the previous data. With auto-update off, libraries refresh only via "Check updates".');
     return `<section class="card dpi-libcard">
       <div class="card-head"><div>
         <h2 class="card-title">${esc(L('识别库', 'Libraries'))}</h2>
         <div class="card-sub">${esc(L('共 ', '') + fmtN(appTotal) + L(' 个应用、', ' apps, ') + fmtN(ruleTotal) + L(' 条域名规则', ' domain rules'))}</div></div>
         <div class="dpi-head-actions">
           <button class="btn" type="button" data-act="dpi-lib-check" ${R.libBusyAll ? 'disabled' : ''}>${ic('refresh')}${esc(L('立即检查更新', 'Check updates'))}</button>
-          ${canWrite() ? `<button class="btn" type="button" data-act="dpi-lib-upload">${ic('upload')}${esc(L('上传本地文件', 'Upload file'))}</button>
-            <button class="btn primary" type="button" data-act="dpi-lib-add">${ic('plus')}${esc(L('新建识别库', 'New library'))}</button>` : ''}
+          ${canWrite() ? `<button class="btn primary" type="button" data-act="dpi-lib-add">${ic('plus')}${esc(L('新建识别库', 'New library'))}</button>` : ''}
         </div></div>
       ${R.lib ? `<div class="dpi-libgrps">
-        ${libGroupHtml('①', L('按域名认应用', 'Identify apps by domain'), L('命中域名后直接认出应用', 'a domain hit identifies the app'), builtinRowHtml() + appLibs.map(libRowHtml).join(''))}
+        ${libGroupHtml('①', L('按域名认应用', 'Identify apps by domain'), L('命中域名后直接认出应用', 'a domain hit identifies the app'), appLibs.map(libRowHtml).join(''))}
         ${libGroupHtml('②', L('按 IP 认应用', 'Identify apps by IP'), L('没有域名时按 IP 归属认出应用', 'fall back to IP ownership'), asnRowHtml())}
         ${libGroupHtml('④', L('兜底', 'Fallback'), L('域名没被识别时归到「国内网站」', 'unmatched domains fall back to China sites'), fbLibs.map(libRowHtml).join(''))}
       </div>
+      ${R.libCheckResult ? `<div class="dpi-lib-checkres ${esc(R.libCheckResult.kind)}">${ic(R.libCheckResult.kind === 'warn' ? 'alert' : 'check')}<span>${esc(R.libCheckResult.msg)}</span><small>${esc(R.libCheckResult.time)}</small></div>` : ''}
       <div class="dpi-lib-note">
         <span class="dpi-lib-note-txt">${esc(note)}</span>
         <span class="dpi-lib-auto">${esc(L('自动更新', 'Auto update'))}
@@ -1696,22 +1708,21 @@
     const lib = R.lib || {};
     const names = {};
     ((lib.sources) || []).forEach((s) => { names['lib:' + s.id] = s.name; });
-    const valid = (tok) => tok === 'custom' || tok === 'builtin' || !!names[tok];
+    const valid = (tok) => tok === 'custom' || !!names[tok];
     let order = Array.isArray(lib.priority) ? lib.priority.filter(valid) : [];
-    /* 默认：自定义 1、内置 2、其余按下载先后（id 升序）；全部可排序 */
-    const def = ['custom', 'builtin'].concat(((lib.sources) || []).slice().sort((a, b) => num(a.id) - num(b.id)).map((s) => 'lib:' + s.id));
+    /* 默认：自定义 1、其余按下载先后（id 升序）；全部可排序 */
+    const def = ['custom'].concat(((lib.sources) || []).slice().sort((a, b) => num(a.id) - num(b.id)).map((s) => 'lib:' + s.id));
     def.forEach((tok) => { if (order.indexOf(tok) < 0) order.push(tok); });
     return { order, names };
   }
   function prioLabel(tok, names) {
     if (tok === 'custom') return L('自定义规则', 'Custom rules');
-    if (tok === 'builtin') return L('内置规则库', 'Built-in catalog');
     return names[tok] || tok;
   }
   function prioCard() {
     if (!R.lib) return '';
     const { order, names } = prioOrder();
-    const chain = order.map((tok, i) => `${i ? '<span class="dpi-prio-gt">›</span>' : ''}<span class="chip${tok === 'custom' ? ' on' : ''}${tok === 'builtin' ? ' ghost' : ''}">${esc(prioLabel(tok, names))}</span>`).join('');
+    const chain = order.map((tok, i) => `${i ? '<span class="dpi-prio-gt">›</span>' : ''}<span class="chip${tok === 'custom' ? ' on' : ''}">${esc(prioLabel(tok, names))}</span>`).join('');
     return `<section class="card">
       <div class="card-head"><div><h2 class="card-title">${esc(L('规则优先级', 'Rule priority'))}</h2>
         <div class="card-sub">${esc(L('越靠前越优先', 'Earlier wins'))}</div></div>
@@ -1721,8 +1732,8 @@
         <ul class="dpi-prio-list">
           <li>${esc(L('同一级内，匹配得越具体越优先（v.qq.com 先于 qq.com）', 'Within a tier the most specific match wins (v.qq.com before qq.com)'))}</li>
           <li>${esc(L('一样具体时，按上面的先后顺序，越靠前越优先', 'Same specificity: earlier in the order wins'))}</li>
-          <li>${esc(L('自定义规则、内置规则库、各识别库都可自由调整先后', 'Custom rules, built-in catalog and all libraries can be freely reordered'))}</li>
-          <li>${esc(L('默认：自定义规则第 1、内置规则库第 2，其余按下载先后', 'Default: custom 1st, built-in 2nd, the rest by download order'))}</li>
+          <li>${esc(L('自定义规则、各识别库都可自由调整先后', 'Custom rules and all libraries can be freely reordered'))}</li>
+          <li>${esc(L('默认：自定义规则第 1，其余按下载先后', 'Default: custom 1st, the rest by download order'))}</li>
           <li>${esc(L('顺序改动立即生效，今天的流量会在后台重新识别', 'Changes apply immediately; today\'s traffic is re-classified in the background'))}</li>
         </ul>
       </div></section>`;
@@ -1732,7 +1743,7 @@
     if (!R.lib) return;
     const { order, names } = prioOrder();
     const body = `<div class="dpi-form">
-      <p class="muted dpi-hint">${esc(L('越靠前越优先；按住左侧 ⠿ 拖动即可调整自定义规则、内置规则库和各识别库的先后。', 'Earlier wins; drag the ⠿ handle to reorder custom rules, the built-in catalog and all libraries.'))}</p>
+      <p class="muted dpi-hint">${esc(L('越靠前越优先；按住左侧 ⠿ 拖动即可调整自定义规则和各识别库的先后。', 'Earlier wins; drag the ⠿ handle to reorder custom rules and all libraries.'))}</p>
       <div id="dpiPrioList" class="dpi-prio-rows"></div>
     </div>`;
     openModal(L('规则优先级', 'Rule priority'), body,
@@ -1743,8 +1754,7 @@
         function renderRows() {
           host.innerHTML = order.map((tok, i) => {
             const isCustom = tok === 'custom';
-            const isBuiltin = tok === 'builtin';
-            return `<div class="dpi-prio-row${isCustom ? ' is-custom' : ''}${isBuiltin ? ' is-builtin' : ''}" draggable="true" data-i="${i}">
+            return `<div class="dpi-prio-row${isCustom ? ' is-custom' : ''}" draggable="true" data-i="${i}">
               <span class="dpi-prio-grip" title="${esc(L('拖动排序', 'Drag to reorder'))}">⠿</span>
               <span class="dpi-prio-idx">${i + 1}</span>
               <b>${esc(prioLabel(tok, names))}</b>
@@ -1809,13 +1819,33 @@
     repaint();
     say(L('正在检查识别库更新…', 'Checking library updates…'));
     try {
-      await dpiSend('/admin/library/check', 'POST');
-      say(L('识别库检查完成', 'Library check finished'));
+      const res = await dpiSend('/admin/library/check', 'POST');
+      const r = (res && res.result) || {};
+      const checked = num(r.checked), updated = num(r.updated), failed = num(r.failed), delta = num(r.entryDelta);
+      let msg, kind = 'ok';
+      if (updated > 0) {
+        msg = L('检查完成：', 'Checked: ') + checked + L(' 个库，', ' libs, ') + updated + L(' 个有更新', ' updated');
+        if (delta !== 0) msg += L('（规则 ', ' (') + (delta > 0 ? '+' : '') + fmtN(delta) + L(' 条）', ' rules)');
+      } else if (checked === 0) {
+        msg = L('检查完成：没有需要更新的识别库', 'Checked: no libraries due for update');
+      } else {
+        msg = L('检查完成：', 'Checked: ') + checked + L(' 个库均无更新', ' libs, all up to date');
+      }
+      if (failed > 0) { msg += L('，', '; ') + failed + L(' 个失败', ' failed'); kind = 'warn'; }
+      say(msg, kind);
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      R.libCheckResult = { msg, kind, time: hh };
       R.lib = null;
       await Promise.all([loadLibrary(), loadRules()]);
       loadApps();
       loadDest();
-    } catch (e) { say(errText(e), 'warn'); }
+    } catch (e) {
+      say(errText(e), 'warn');
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      R.libCheckResult = { msg: L('检查失败：', 'Check failed: ') + errText(e), kind: 'warn', time: hh };
+    }
     R.libBusyAll = false;
     repaint();
   }
@@ -2122,8 +2152,7 @@
         <input id="dpiLibName" maxlength="40" placeholder="${esc(L('留空自动按来源命名', 'Auto from source'))}"></label>
       <p class="muted dpi-hint">${esc(L('支持 GitHub 仓库（自动打包下载全部列表文件）、raw 文件、dnsmasq-china-list、v2fly domain-list、ROS-DPI 规则库（apps.yaml / apps_v2fly.yaml）与纯域名列表；下载后自动解析并立即参与识别。', 'Supports GitHub repos (whole list bundled), raw files, dnsmasq-china-list, v2fly domain lists, ROS-DPI rule libraries (apps.yaml / apps_v2fly.yaml) and plain domain lists — parsed & applied right after download.'))}</p>
       <div class="chips dpi-lib-examples">
-        <button class="chip tiny" type="button" data-example="https://github.com/v2fly/domain-list-community">v2fly/domain-list-community</button>
-        <button class="chip tiny" type="button" data-example="https://github.com/felixonmars/dnsmasq-china-list">felixonmars/dnsmasq-china-list</button>
+        <a class="chip tiny" href="https://github.com/BackspaceM/ros-center-rules" target="_blank" rel="noopener noreferrer">BackspaceM/ros-center-rules</a>
       </div>
       <div id="dpiLibAddMsg" class="muted dpi-hint"></div>
     </div>`;
@@ -2134,9 +2163,6 @@
         const urlIn = m.querySelector('#dpiLibUrl');
         const msg = m.querySelector('#dpiLibAddMsg');
         const btn = m.querySelector('#dpiLibCreate');
-        m.querySelectorAll('[data-example]').forEach((b) => {
-          b.onclick = () => { urlIn.value = b.dataset.example; urlIn.focus(); };
-        });
         btn.onclick = async () => {
           const url = urlIn.value.trim();
           const name = m.querySelector('#dpiLibName').value.trim();
@@ -2172,65 +2198,46 @@
       });
   }
 
-  function openLibUpload() {
-    const body = `<div class="dpi-form">
-      <label class="dpi-fld"><span>${esc(L('规则文件', 'Rule file'))}</span>
-        <input id="dpiLibFile" type="file" accept=".yaml,.yml,.txt,.list,.conf,.rules,.json,text/plain"></label>
-      <label class="dpi-fld"><span>${esc(L('名称（可选）', 'Name (optional)'))}</span>
-        <input id="dpiLibUploadName" maxlength="40" placeholder="${esc(L('留空使用文件名', 'Auto from file name'))}"></label>
-      <p class="muted dpi-hint">${esc(L('直接从浏览器上传文件到宿主机 data/libraries/<编号>/ 并立即解析生效。支持 v2fly / Clash·Surge / dnsmasq / ROS-DPI apps.yaml / 纯域名列表；单文件上限 32MB。', 'Upload a file from your browser into data/libraries/<id>/ and apply it immediately. Supports v2fly / Clash·Surge / dnsmasq / ROS-DPI apps.yaml / plain domain lists; 32MB max.'))}</p>
-      <div id="dpiLibUploadMsg" class="muted dpi-hint"></div>
-    </div>`;
-    openModal(L('上传本地识别库', 'Upload local library'), body,
-      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
-       <button class="btn primary" id="dpiLibUploadSave">${esc(L('上传并应用', 'Upload & apply'))}</button>`, (m) => {
-        bindModalClose(m);
-        const fileIn = m.querySelector('#dpiLibFile');
-        const msg = m.querySelector('#dpiLibUploadMsg');
-        const btn = m.querySelector('#dpiLibUploadSave');
-        btn.onclick = async () => {
-          const f = fileIn.files && fileIn.files[0];
-          if (!f) { say(L('请先选择文件', 'Choose a file first'), 'warn'); return; }
-          btn.disabled = true;
-          btn.textContent = L('上传中…', 'Uploading…');
-          msg.textContent = L('正在上传并解析…', 'Uploading & parsing…');
-          try {
-            const form = new FormData();
-            form.append('file', f);
-            const name = m.querySelector('#dpiLibUploadName').value.trim();
-            if (name) form.append('name', name);
-            const res = await dpiUpload('/admin/library/upload', form);
-            if (res && res.ok) {
-              closeModal();
-              say(res.message || L('识别库已上传并生效', 'Library uploaded & active'));
-              R.lib = null;
-              await Promise.all([loadLibrary(), loadApps(), loadDest(), loadRules()]);
-            } else {
-              btn.disabled = false;
-              btn.textContent = L('重试', 'Retry');
-              msg.textContent = (res && res.message) || L('上传失败', 'Upload failed');
-            }
-          } catch (e) {
-            btn.disabled = false;
-            btn.textContent = L('重试', 'Retry');
-            msg.textContent = errText(e);
-            say(errText(e), 'warn');
-          }
-        };
-      });
-  }
-
   function openLibMenu(id, anchor) {
     const s = libSourceById(id);
     if (!s || !window.UI || !UI.openMenu) return;
     UI.openMenu(anchor, [
       { label: L('详情', 'Details'), icon: 'i-log', action: () => openLibDetail(s.id) },
+      { label: L('下载源', 'Source URL'), icon: 'i-gear', action: () => openLibSource(s.id) },
       { label: L('优先级', 'Priority'), icon: 'i-sliders', action: () => openPrioModal() },
       { label: s.local ? L('重新读取本地文件', 'Re-read local file') : L('重新下载', 'Re-download'), icon: 'i-refresh', action: () => refreshLib(s.id) },
       { label: s.enabled ? L('停用', 'Disable') : L('启用', 'Enable'), icon: 'i-check', action: () => toggleLib(s.id, !s.enabled) },
       { sep: true },
       { label: L('删除识别库', 'Delete library'), icon: 'i-trash', danger: true, action: () => deleteLib(s.id) },
     ], { head: `<div class="ui-menu-head"><b>${esc(s.name)}</b><small>${esc(fmtN(s.entries) + L(' 条规则 · ', ' rules · ') + fmtN(s.apps) + L(' 个应用', ' apps'))}</small></div>` });
+  }
+
+  function openLibSource(id) {
+    const s = libSourceById(id);
+    if (!s) return;
+    const body = `<div class="dpi-form">
+      <p class="muted dpi-hint">${esc(L('修改后保存并重新下载即可生效。', 'Save and re-download to apply.'))}</p>
+      <label class="dpi-fld"><span>${esc(L('下载源地址', 'Source URL'))}</span><input id="dpiLibSrcUrl" type="url" spellcheck="false" placeholder="https://github.com/owner/repo" value="${esc(s.url || '')}"></label>
+      <label class="dpi-fld"><span>${esc(L('名称', 'Name'))}</span><input id="dpiLibSrcName" value="${esc(s.name || '')}"></label>
+    </div>`;
+    openModal(L('识别库下载源', 'Library source') + ' · ' + s.name, body,
+      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+       <button class="btn primary" id="dpiLibSrcSave">${esc(L('保存并下载', 'Save & download'))}</button>`, (m) => {
+        bindModalClose(m);
+        m.querySelector('#dpiLibSrcSave').onclick = async () => {
+          const url = m.querySelector('#dpiLibSrcUrl').value.trim();
+          const name = m.querySelector('#dpiLibSrcName').value.trim();
+          if (!/^https?:\/\//i.test(url)) { say(L('请粘贴 http(s) 链接', 'Paste an http(s) URL'), 'warn'); return; }
+          try {
+            const res = await dpiSend('/admin/library/' + id, 'PUT', { url, name });
+            closeModal();
+            say(res && res.message ? res.message : L('下载源已保存', 'Source saved'), 'ok');
+            R.lib = null;
+            await loadLibrary();
+            refreshLib(id);
+          } catch (e) { say(errText(e), 'warn'); }
+        };
+      });
   }
 
   function openLibDetail(id) {
@@ -2349,7 +2356,12 @@
       requestAnimationFrame(() => { if (w.isConnected) hydrateMapAnims(w); });
     }
   }
-  function repaint() { if (onPage()) paint(); }
+  function repaint() {
+    // 弹窗交互期间禁止重建页面 DOM（避免滚轮/轮询导致弹窗背后闪一下）。
+    const mm = document.getElementById('modalMask');
+    if (mm && !mm.hidden) return;
+    if (onPage()) paint();
+  }
 
   function bindInputs() {
     const as = $('dpiAppSearch');
@@ -2471,6 +2483,7 @@
     if (a === 'dpi-lib-check') { checkLibUpdates(); return; }
     if (a === 'dpi-asn-download') { downloadAsn(); return; }
     if (a === 'dpi-asn-source') { openAsnSource(); return; }
+    if (a === 'dpi-asn-more') { openAsnMenu(el); return; }
     if (a === 'dpi-lib-auto') { toggleLibAuto(); return; }
     if (a === 'dpi-prio-edit') { openPrioModal(); return; }
     if (a === 'dpi-apps-page') { R.apage = Math.max(1, Number(el.dataset.page) || 1); repaint(); return; }
@@ -2488,7 +2501,6 @@
       return;
     }
     if (a === 'dpi-lib-add') { openLibNew(); return; }
-    if (a === 'dpi-lib-upload') { openLibUpload(); return; }
     if (a === 'dpi-lib-toggle') {
       const s = libSourceById(el.dataset.id);
       if (s) toggleLib(s.id, !s.enabled);
@@ -2548,17 +2560,9 @@
     return loadApps();
   }
 
-  /* 打开任意 DPI 页面时静默让 ros-center 把 RouterOS 采集配置建好（每会话最多一次） */
+  /* 打开 DPI 页面时补一次自动接入（连接设备成功后 app.js 也会触发，二者靠 window.__dpiAutoSetupDone 去重） */
   function ensureRouterSetup() {
-    if (!canWrite()) return;
-    const now = Date.now();
-    if (R.routerSetupAt && now - R.routerSetupAt < 6 * 3600 * 1000) return;
-    R.routerSetupAt = now;
-    dpiSend('/admin/router/setup', 'POST', { host: dpiHost() }).then((res) => {
-      if (res && res.ok && res.actions && res.actions.length) {
-        say(L('RouterOS 采集配置已自动完成', 'RouterOS collection auto-configured'));
-      }
-    }).catch(() => { /* 路由器暂时不可达时保持静默，后台会定期重试 */ });
+    if (typeof window.autoRouterSetup === 'function') window.autoRouterSetup();
   }
 
   function enter() {
@@ -2587,14 +2591,14 @@
       };
     }
     if (SECTIONS.indexOf(state.section) >= 0) enter();
-    /* 后端每 10s 落库一次；5s 轮询 + 共享源 2.5s TTL，刷新及时且不重复打后端 */
+    /* 后端每 5s 落库一次；3s 轮询 + 共享源 1.2s TTL，刷新更快且不重复打后端 */
     setInterval(() => {
       if (!onPage() || document.hidden) return;
       const mm = $('modalMask');
       if (mm && !mm.hidden) return;
       if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.pg-dpi')) return;
       loadCurrent();
-    }, 5000);
+    }, 3000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
 })();

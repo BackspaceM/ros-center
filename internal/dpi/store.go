@@ -294,10 +294,10 @@ func (s *Store) PutName(kind, value, name string) error {
 }
 
 type Person struct {
-	ID     int64
-	Name   string
-	DeptID int64
-	Note   string
+	ID      int64
+	Name    string
+	DeptID  int64
+	Note    string
 	Created int64
 }
 
@@ -477,7 +477,7 @@ func (s *Store) WritePayload(p *Payload) error {
 
 	// 流量三张表
 	type appBuf struct {
-		host, app string
+		host, app       string
 		up, down, flows int64
 	}
 	rows := make([]appBuf, 0, len(p.Buf))
@@ -665,9 +665,9 @@ func SetAsnLookup(fn func(ip string) (uint32, string, string, bool)) { asndbLook
 // ---------------------------------------------------------------- 启动恢复 / 清理
 
 type dnsRow struct {
-	IP   string
-	Name string
-	CName string
+	IP     string
+	Name   string
+	CName  string
 	Expire int64
 }
 
@@ -706,13 +706,13 @@ func (s *Store) DumpDNS(now int64) (map[string]dnsEntry, error) {
 	return out, rows.Err()
 }
 
-// Retention 天：分钟 2 / 小时 45 / 天 730 / 域名 31 / 日志 30；网页设置里的留存可覆盖
+// Retention 天：分钟 2 / 小时 31 / 天 31 / 域名 31 / 日志 31；网页设置里的留存可覆盖
 type Retention struct {
 	Minute, Hour, Day, Domain, Log int
 }
 
 func (s *Store) Retention() Retention {
-	r := Retention{Minute: 2, Hour: 45, Day: 730, Domain: 31, Log: 30}
+	r := Retention{Minute: 2, Hour: 31, Day: 31, Domain: 31, Log: 31}
 	if v, ok := s.GetSetting("retention"); ok {
 		var saved map[string]int
 		if json.Unmarshal([]byte(v), &saved) == nil {
@@ -733,10 +733,10 @@ func (s *Store) Cleanup(retentionOverride *Retention) error {
 	}
 	now := time.Now().Unix()
 	specs := []struct {
-		table    string
-		col      string
-		days     int
-		pk       []string
+		table string
+		col   string
+		days  int
+		pk    []string
 	}{
 		{"traffic_minute", "ts", r.Minute, []string{"ts", "host", "app"}},
 		{"traffic_hour", "ts", r.Hour, []string{"ts", "host", "app"}},

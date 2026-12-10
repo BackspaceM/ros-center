@@ -429,18 +429,15 @@
     const ntpOn = boolOn(n.enabled);
     const clockBody = `${kvRow(L('日期', 'Date'), c.date || '—')}
       ${kvRow(L('时间', 'Time'), c.time || '—', 'mono')}
-      ${kvRow(L('时区', 'Time zone'), c['time-zone-name'] || '—')}
-      <a class="link" href="javascript:void(0)" data-act="sys-goto" data-sec="clock">${esc(L('编辑系统时钟', 'Edit clock'))}${ic('chevron')}</a>`;
+      ${kvRow(L('时区', 'Time zone'), c['time-zone-name'] || '—')}`;
     const ntpBody = `${kvRow(L('主服务器', 'Primary'), n.server || '—', 'mono')}
       ${kvRow(L('备用服务器', 'Secondary'), n.server2 || '—', 'mono')}
-      ${kvRow(L('同步频率', 'Frequency'), n.frequency || '—')}
-      <a class="link" href="javascript:void(0)" data-act="sys-goto" data-sec="ntp">${esc(L('编辑 NTP 配置', 'Edit NTP'))}${ic('chevron')}</a>`;
+      ${kvRow(L('同步频率', 'Frequency'), n.frequency || '—')}`;
     const cloudBody = `${kvRow(L('DDNS 域名', 'DDNS name'), cloud['dns-name'] || '—', 'mono')}
       ${kvRow(L('公网地址', 'Public address'), cloud['public-address'] || '—', 'mono')}
-      ${kvRow(L('上次更新', 'Last update'), cloud['update-time'] || '—')}
-      <a class="link" href="javascript:void(0)" data-act="sys-goto" data-sec="cloud">${esc(L('编辑云服务', 'Edit cloud'))}${ic('chevron')}</a>`;
+      ${kvRow(L('上次更新', 'Last update'), cloud['update-time'] || '—')}`;
     const pkgRows = pkg.slice(0, 4).map((p) => `<div class="kv"><span class="mono">${ex(p.name || '—')}</span><b class="mono">${ex(p.version || '—')}</b></div>`).join('');
-    const pkgBody = pkgRows + `<a class="link" href="javascript:void(0)" data-act="sys-goto" data-sec="systemPackage">${esc(L('查看全部软件包', 'All packages'))}${ic('chevron')}</a>`;
+    const pkgBody = pkgRows;
     return [
       miniCard(L('时钟与时区', 'Clock & time zone'), L('RouterOS 本地时间', 'RouterOS local time'), clockBody),
       miniCard(L('NTP 同步', 'NTP sync'), L('客户端时间源', 'Client time source'), ntpBody,
