@@ -65,6 +65,12 @@ func startServer(onStarted func(string)) {
 	if moved := datapath.Migrate(dataDir); len(moved) > 0 {
 		log.Printf("[datapath] organized %d file(s) into subfolders: %v", len(moved), moved)
 	}
+	if moved := datapath.MigrateDBFiles(dataDir); len(moved) > 0 {
+		log.Printf("[datapath] organized %d database file(s) into db/: %v", len(moved), moved)
+	}
+	if moved := datapath.MigrateArchives(dataDir); len(moved) > 0 {
+		log.Printf("[datapath] archived %d legacy file(s): %v", len(moved), moved)
+	}
 
 	db, err := authdb.Open(authdb.Config{DataDir: dataDir})
 	if err != nil {

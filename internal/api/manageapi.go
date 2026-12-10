@@ -800,7 +800,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				continue
 			}
-			if err := os.WriteFile(filepath.Join(s.cfg.DataDir, "ros-center.db.pending"), raw, 0600); err == nil {
+			if err := os.WriteFile(datapath.Path(s.cfg.DataDir, "ros-center.db")+".pending", raw, 0600); err == nil {
 				dbPending = true
 			}
 			continue

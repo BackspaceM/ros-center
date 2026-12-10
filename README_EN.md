@@ -61,6 +61,21 @@ Grant only the required menus to accounts that need write access; never use a fu
 
 API (8728) is plain text by default — use it only on a trusted LAN, and enable API-SSL (8729) with a certificate for public networks. Put an HTTPS reverse proxy in front before exposing the WebUI to the internet. `data/` holds all settings and statistics: persist it and restrict its permissions.
 
+The data directory is organized by purpose and legacy files are migrated on startup; the backup format is unchanged:
+
+```
+data/
+  config/     # devices, topology, settings, backup config JSON
+  state/      # update, backup and link-quality state
+  secret/     # session and encryption keys
+  db/         # ros-center.db / metrics.db / dpi.db with WAL and SHM
+  libraries/  # downloaded sources: libraries/<id>/, ASN in libraries/asn/
+  dpi-icons/  # application icons
+  archive/    # one-time migrated legacy files (*.migrated)
+```
+
+If a source file under `libraries/` is deleted on the host, entries remain in the database but the Identification rules page shows a "File missing" badge. Re-download to restore it.
+
 ## Acknowledgements
 
 The built-in DPI application signatures and category structure were inspired by [suyijun8182/ros-dpi](https://github.com/suyijun8182/ros-dpi), whose aggregated `apps.yaml` / `apps_v2fly.yaml` rule format is also supported. The rule files under `data/rules/` come from that project (MIT license). Thanks to the author.

@@ -33,12 +33,13 @@
     dcc: '', world: undefined, worldErr: false, worldRings: null, mapStruct: '', mapCache: '',
     proxy: null, proxyTest: null, rypage: 1,
     rules: null, ruleStats: null, rq: '', rq2: '', rpage: 1, rkind: 'all', rqTimer: null, unknown: null, unknownSel: new Set(), upage: 1, testRes: null,
-    lib: null, libBusy: {}, libBusyAll: false, libBusyAsn: false,
+    lib: null, libBusy: {}, libBusyAll: false, libBusyAsn: false, asnProgress: null,
     settings: null, meta: null, hosts: null, hostsAt: 0,
     appIcons: null, appIconsAt: 0, appIconLib: null,
     routerSetupAt: 0,
     installed: false,
   };
+  let asnPollTimer = null;
 
   /* ---------- 分页（12 行/页，与 DHCP/DNS、流量监控等页面同款翻页控件） ---------- */
   const PAGE = 12;
@@ -1379,7 +1380,10 @@
     return (s.host ? s.host + ' · ' : '') + L('自动下载更新', 'auto updates');
   }
   function libStatusBadge(s) {
-    if (s.error) return `<span class="badge warn" title="${esc(s.error)}">${esc(L('失败', 'Failed'))}</span>`;
+    const badges = [];
+    if (s.error) badges.push(`<span class="badge warn" title="${esc(s.error)}">${esc(L('失败', 'Failed'))}</span>`);
+    if (s.file_missing) badges.push(`<span class="badge warn" title="${esc(L('宿主机上的源文件已删除，下载的记录仍在数据库中；重新下载可恢复', 'Source file was deleted on the host; downloaded rules remain in the database. Re-download to restore.'))}">${esc(L('源文件缺失', 'File missing'))}</span>`);
+    if (badges.length) return badges.join('');
     return s.enabled
       ? `<span class="badge allow">${esc(L('已加载', 'Loaded'))}</span>`
       : `<span class="badge neutral">${esc(L('已停用', 'Off'))}</span>`;
@@ -1421,14 +1425,31 @@
       </div>
     </div>`;
   }
+  function asnProgressHtml(p) {
+    if (!p || !p.active) return '';
+    const stage = String(p.stage || '');
+    if (stage === 'downloading' && num(p.percent) >= 0) {
+      const pct = Math.max(0, Math.min(100, num(p.percent)));
+      return `<div class="dpi-asn-prog"><div class="dpi-asn-prog-track"><i style="width:${pct}%"></i></div><span>${pct}% · ${esc(fmtB(num(p.bytes)))}${num(p.total) > 0 ? ' / ' + esc(fmtB(num(p.total))) : ''}</span></div>`;
+    }
+    const label = stage === 'verifying' ? L('校验文件…', 'Verifying…')
+      : stage === 'loading' ? L('载入数据库…', 'Loading…') : L('正在准备下载…', 'Preparing…');
+    return `<div class="dpi-asn-prog"><div class="dpi-asn-prog-track busy"><i></i></div><span>${esc(label)}</span></div>`;
+  }
+  function paintAsnProgress(p) {
+    const el = document.getElementById('dpiAsnProg');
+    if (el) el.innerHTML = asnProgressHtml(p);
+  }
   function asnRowHtml() {
     const a = (R.lib && R.lib.asn) || {};
     const loaded = num(a.rows) > 0;
     return `<div class="dpi-librow is-fixed">
       <div class="dpi-librow-main">
         <div class="dpi-librow-title"><b>${esc(L('IP 归属库（ASN）', 'IP ownership (ASN)'))}</b>
-          ${loaded ? `<span class="badge allow">${esc(L('已加载', 'Loaded'))}</span>` : `<span class="badge neutral">${esc(L('未下载', 'Not downloaded'))}</span>`}</div>
+          ${loaded ? `<span class="badge allow">${esc(L('已加载', 'Loaded'))}</span>` : `<span class="badge neutral">${esc(L('未下载', 'Not downloaded'))}</span>`}
+          ${a.file_missing ? `<span class="badge warn" title="${esc(a.file || '')}">${esc(L('源文件缺失', 'File missing'))}</span>` : ''}</div>
         <small class="dpi-librow-desc">iptoasn.com · ${esc(L('没有域名时按 IP 认出应用与服务商', 'Identifies apps and providers by IP when no domain is available'))}</small>
+        <div id="dpiAsnProg">${asnProgressHtml(R.asnProgress)}</div>
       </div>
       <div class="dpi-librow-meta">
         <span class="chip tiny">${esc(fmtN(a.rows))} ${esc(L('段', 'ranges'))}</span>
@@ -1465,16 +1486,33 @@
         m.querySelector('#dpiAsnSaveDownload').onclick = () => save(true);
       });
   }
+  function stopAsnPolling() {
+    if (asnPollTimer) { clearInterval(asnPollTimer); asnPollTimer = null; }
+  }
+  function startAsnPolling() {
+    stopAsnPolling();
+    asnPollTimer = setInterval(() => {
+      dpiGet('/admin/asn/progress', true).then((p) => {
+        R.asnProgress = p;
+        paintAsnProgress(p);
+      }).catch(() => {});
+    }, 500);
+  }
   async function downloadAsn(urlOverride) {
     if (R.libBusyAsn) return;
-    R.libBusyAsn = true; repaint();
-    say(L('正在下载 IP 归属库（约 100MB，需要几分钟）…', 'Downloading IP ownership DB (~100MB, may take a few minutes)…'));
+    R.libBusyAsn = true;
+    R.asnProgress = { active: true, stage: 'starting', percent: -1 };
+    repaint();
+    startAsnPolling();
+    let res = null;
     try {
-      const res = await dpiSend('/admin/asn/download', 'POST', urlOverride ? { url: urlOverride } : {});
+      res = await dpiSend('/admin/asn/download', 'POST', urlOverride ? { url: urlOverride } : {});
       if (res && res.ok) say(L('IP 归属库已下载并生效', 'IP ownership DB downloaded and active'), 'ok');
-      else say(L('下载失败，请检查下载源地址或网络', 'Download failed; check the source URL or network'), 'warn');
+      else say((res && res.message) || L('下载失败，请检查下载源地址或网络', 'Download failed; check the source URL or network'), 'warn');
     } catch (e) { say(errText(e), 'warn'); }
+    stopAsnPolling();
     R.libBusyAsn = false;
+    R.asnProgress = res && res.progress ? res.progress : null;
     R.lib = null; await loadLibrary(); loadDest();
   }
   function libGroupHtml(no, title, sub, rows) {
@@ -1744,8 +1782,10 @@
     const rows = shown.map((d) => `<div class="dpi-unk-row">
         <label class="dpi-chk"><input type="checkbox" data-unk="${esc(d.domain)}" ${sel.has(d.domain) ? 'checked' : ''}></label>
         <div class="dpi-cell"><b class="mono">${esc(d.domain)}</b><small>${esc(fmtB(d.bytes))} · ${d.hosts} ${esc(L('台终端', 'hosts'))}</small></div>
-        ${canWrite() ? `<button class="btn tiny" type="button" data-act="dpi-unk-classify" data-domain="${esc(d.domain)}">${esc(L('归类', 'Classify'))}</button>
-          <button class="btn tiny danger" type="button" data-act="dpi-unk-ignore" data-domain="${esc(d.domain)}" title="${esc(L('忽略', 'Ignore'))}">${ic('x')}</button>` : ''}
+        ${canWrite() ? `<div class="dpi-unk-actions">
+          <button class="dpi-unk-act" type="button" data-act="dpi-unk-classify" data-domain="${esc(d.domain)}" title="${esc(L('归类到应用', 'Classify'))}" aria-label="${esc(L('归类到应用', 'Classify'))}">${ic('check')}<span>${esc(L('归类', 'Classify'))}</span></button>
+          <button class="dpi-unk-act icon danger" type="button" data-act="dpi-unk-ignore" data-domain="${esc(d.domain)}" title="${esc(L('忽略此域名', 'Ignore'))}" aria-label="${esc(L('忽略此域名', 'Ignore'))}">${ic('x')}</button>
+        </div>` : ''}
       </div>`).join('');
     return `<section class="card"><div class="card-head"><div><h2 class="card-title">${esc(L('未识别域名', 'Unknown domains'))}</h2>
       <div class="card-sub">${esc(L('近 7 天 · 按流量排序 · 一键归类', 'Last 7 days · by traffic'))}</div></div>
@@ -2105,8 +2145,11 @@
         : `<span class="badge neutral">${esc(L('已停用', 'Disabled'))}</span>`],
     ];
     if (s.error) kv.push([L('错误', 'Error'), `<span class="badge warn">${esc(s.error)}</span>`]);
+    kv.push([L('源文件', 'Source file'), s.file_missing
+      ? `<span class="badge warn">${esc(L('缺失（宿主机已删除）', 'Missing (deleted on host)'))}</span> <span class="mono">${esc(s.file || '')}</span>`
+      : `<span class="mono">${esc(s.file || 'data/libraries/')}</span>`]);
     const body = `<div class="dpi-form">${kv.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${v}</b></div>`).join('')}
-      <p class="muted dpi-hint">${esc(L('下载的源文件保存在 data/libraries 目录下；重新下载会覆盖该库的识别条目。', 'Downloaded sources live under data/libraries; re-download replaces this library\'s entries.'))}</p>
+      <p class="muted dpi-hint">${esc(L('下载的源文件保存在 ', 'Downloaded sources live under ') + (s.file || 'data/libraries/') + L('；重新下载会覆盖该库的识别条目。', '; re-download replaces this library\'s entries.'))}</p>
     </div>`;
     const foot = [
       canWrite() ? `<button class="btn" data-ope="refresh">${ic('refresh')}${esc(L('重新下载', 'Re-download'))}</button>` : '',
