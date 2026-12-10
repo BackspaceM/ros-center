@@ -13,13 +13,16 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 // 分类子目录名（相对 DATA_DIR）。
 const (
-	DirConfig = "config" // 配置类：设备、拓扑、设置、策略、备份配置
-	DirState  = "state"  // 运行状态：更新状态、备份状态、链路质量
-	DirSecret = "secret" // 密钥：会话密钥、加密密钥、旧认证
+	DirConfig  = "config"  // 配置类：设备、拓扑、设置、策略、备份配置
+	DirState   = "state"   // 运行状态：更新状态、备份状态、链路质量
+	DirSecret  = "secret"  // 密钥：会话密钥、加密密钥、旧认证
+	DirDB      = "db"      // SQLite 数据库及其 WAL/SHM  companion 文件
+	DirArchive = "archive" // 一次性迁移后的旧文件归档（*.migrated）
 )
 
 // categories 逻辑文件名 → 分类子目录。未列出的文件保持原位（如 ros-center.db、catalog.json）。
@@ -30,6 +33,7 @@ var categories = map[string]string{
 	"settings.json":      DirConfig,
 	"data-policy.json":   DirConfig,
 	"backup-config.json": DirConfig,
+	"usage.json":         DirConfig,
 	// 运行状态类
 	"backup-status.json":         DirState,
 	"update-state.json":          DirState,
@@ -43,6 +47,20 @@ var categories = map[string]string{
 	"session.secret": DirSecret,
 	"secret.key":     DirSecret,
 	"auth.json":      DirSecret,
+	// SQLite 数据库：WAL/SHM/journal/pending 必须与主库同目录，统一归类。
+	"ros-center.db":            DirDB,
+	"ros-center.db-wal":        DirDB,
+	"ros-center.db-shm":        DirDB,
+	"ros-center.db-journal":    DirDB,
+	"metrics.db":               DirDB,
+	"metrics.db-wal":           DirDB,
+	"metrics.db-shm":           DirDB,
+	"metrics.db-journal":       DirDB,
+	"dpi.db":                   DirDB,
+	"dpi.db-wal":               DirDB,
+	"dpi.db-shm":               DirDB,
+	"dpi.db-journal":           DirDB,
+	".backup-snapshot.db":      DirState,
 }
 
 // Path 返回逻辑文件名在 dataDir 下的真实路径。
@@ -113,28 +131,93 @@ func Rename(dataDir, oldName, newName string) error {
 	return os.Rename(oldP, Path(dataDir, newName))
 }
 
+// moveLegacy 把根目录旧文件移动到分类目录；新位置已存在时不覆盖。
+func moveLegacy(dataDir, name string) bool {
+	old := LegacyPath(dataDir, name)
+	newPath := Path(dataDir, name)
+	if old == newPath {
+		return false
+	}
+	info, err := os.Stat(old)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	if _, err := os.Stat(newPath); err == nil {
+		return false // 新位置已存在，说明迁移过或用户已放好，不覆盖
+	}
+	if err := os.MkdirAll(filepath.Dir(newPath), 0o700); err != nil {
+		return false
+	}
+	return os.Rename(old, newPath) == nil
+}
+
 // Migrate 启动时把根目录的旧文件移动到分类目录，保证升级不丢数据。
 // 规则：仅当旧文件存在、新路径不存在时才移动；移动失败保留原文件，绝不覆盖。
 // 返回被迁移的逻辑文件名列表（已排序，便于日志稳定）。
 func Migrate(dataDir string) []string {
 	var moved []string
 	for name := range categories {
-		old := LegacyPath(dataDir, name)
-		info, err := os.Stat(old)
-		if err != nil || info.IsDir() {
-			continue
-		}
-		newPath := Path(dataDir, name)
-		if _, err := os.Stat(newPath); err == nil {
-			continue // 新位置已存在，说明迁移过或用户已放好，不覆盖
-		}
-		if err := os.MkdirAll(filepath.Dir(newPath), 0o700); err != nil {
-			continue
-		}
-		if err := os.Rename(old, newPath); err == nil {
+		if moveLegacy(dataDir, name) {
 			moved = append(moved, name)
 		}
 	}
 	sort.Strings(moved)
 	return moved
+}
+
+// MigrateDBFiles 在任何数据库被打开之前调用，把根目录的 SQLite 主库及 WAL/SHM
+// 一起移进 db/。必须在打开 SQLite 句柄前执行，避免运行中搬动导致数据损坏。
+func MigrateDBFiles(dataDir string) []string {
+	var moved []string
+	for name, dir := range categories {
+		if dir != DirDB && name != "usage.json" {
+			continue
+		}
+		if moveLegacy(dataDir, name) {
+			moved = append(moved, name)
+		}
+	}
+	sort.Strings(moved)
+	return moved
+}
+
+// MigrateArchives 把散落在根目录和分类目录里的 *.migrated 归档统一放进 archive/。
+func MigrateArchives(dataDir string) []string {
+	dirs := []string{dataDir}
+	for _, d := range []string{DirConfig, DirState, DirSecret, DirDB} {
+		dirs = append(dirs, filepath.Join(dataDir, d))
+	}
+	var moved []string
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".migrated") {
+				continue
+			}
+			if archiveOne(dataDir, filepath.Join(dir, e.Name())) {
+				moved = append(moved, e.Name())
+			}
+		}
+	}
+	sort.Strings(moved)
+	return moved
+}
+
+// Archive 把一次性迁移完成的旧文件放进 archive/，供主程序归档 auth.json / usage.json。
+func Archive(dataDir, file string) bool { return archiveOne(dataDir, file) }
+
+func archiveOne(dataDir, file string) bool {
+	name := filepath.Base(file)
+	dir := filepath.Join(dataDir, DirArchive)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false
+	}
+	dst := filepath.Join(dir, name)
+	if _, err := os.Stat(dst); err == nil {
+		return false
+	}
+	return os.Rename(file, dst) == nil
 }

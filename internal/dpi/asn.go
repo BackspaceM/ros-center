@@ -25,6 +25,30 @@ import (
 const asnURL = "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
 const asnMaxAge = 86400
 
+// 下载的识别库统一放在 data/libraries 下：ASN 单独占一个子目录，避免数据卷根目录再散落文件。
+const asnDirName = "libraries/asn"
+const asnFileName = "ip2asn-combined.tsv.gz"
+
+func asnPath(dataDir string) string { return filepath.Join(dataDir, asnDirName, asnFileName) }
+func legacyAsnPath(dataDir string) string { return filepath.Join(dataDir, asnFileName) }
+
+// migrateAsnFile 把历史版本放在数据根目录的 ASN 文件移到专用目录，不覆盖新位置已有文件。
+func migrateAsnFile(dataDir string) {
+	old := legacyAsnPath(dataDir)
+	newPath := asnPath(dataDir)
+	if _, err := os.Stat(newPath); err == nil {
+		return
+	}
+	info, err := os.Stat(old)
+	if err != nil || info.IsDir() {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(newPath), 0o750); err != nil {
+		return
+	}
+	_ = os.Rename(old, newPath)
+}
+
 // AsnDB 全局一份，分类器和接口都用它
 type AsnDB struct {
 	mu       sync.Mutex
@@ -45,6 +69,20 @@ type AsnDB struct {
 	fileMu     sync.Mutex
 	loadedFile [4]interface{}
 	version    atomic.Int64
+
+	dlMu sync.Mutex
+	dl   asnProgress
+}
+
+// asnProgress 手动下载时的实时状态，供 UI 显示进度条和失败原因。
+type asnProgress struct {
+	Active  bool   `json:"active"`
+	Stage   string `json:"stage"`
+	Bytes   int64  `json:"bytes"`
+	Total   int64  `json:"total"`
+	Percent int    `json:"percent"`
+	Error   string `json:"error"`
+	At      int64  `json:"at"`
 }
 
 type asnHit struct {
@@ -55,10 +93,6 @@ type asnHit struct {
 
 func NewAsnDB() *AsnDB {
 	return &AsnDB{names: map[uint32]string{}, cache: map[string]asnHit{}}
-}
-
-func asnPath(dataDir string) string {
-	return filepath.Join(dataDir, "ip2asn-combined.tsv.gz")
 }
 
 func (a *AsnDB) signature(path string) ([4]interface{}, bool) {
@@ -273,26 +307,39 @@ func (a *AsnDB) UpdateFrom(dataDir string, force bool, source string) bool {
 		}
 	}
 	tmp := path + ".part"
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(tmp), 0o750); err != nil {
 		a.setErr(err.Error())
+		a.setProgress(asnProgress{Stage: "error", Error: err.Error(), Active: false})
 		return false
 	}
 	src := strings.TrimSpace(source)
 	if src == "" {
 		src = asnURL
 	}
-	if err := downloadTo(src, tmp); err != nil {
+	a.setProgress(asnProgress{Stage: "downloading", Active: true})
+	if err := downloadTo(src, tmp, func(done, total int64) {
+		a.setProgress(asnProgress{Stage: "downloading", Bytes: done, Total: total, Percent: progressPercent(done, total), Active: true})
+	}); err != nil {
 		a.setErr(err.Error())
 		os.Remove(tmp)
 		if a.loadedFile[0] == nil {
 			a.loadIfChanged(path)
 		}
+		a.setProgress(asnProgress{Stage: "error", Error: err.Error()})
 		return false
 	}
+	a.setProgress(asnProgress{Stage: "verifying", Active: true})
 	downloaded, err := fileDigest(tmp)
 	if err != nil {
 		a.setErr(err.Error())
 		os.Remove(tmp)
+		a.setProgress(asnProgress{Stage: "error", Error: err.Error()})
+		return false
+	}
+	if err := validateAsnFile(tmp); err != nil {
+		a.setErr(err.Error())
+		os.Remove(tmp)
+		a.setProgress(asnProgress{Stage: "error", Error: err.Error()})
 		return false
 	}
 	previous, prevErr := fileDigest(path)
@@ -304,23 +351,84 @@ func (a *AsnDB) UpdateFrom(dataDir string, force bool, source string) bool {
 			a.loadedFile = sig2
 			a.mu.Lock()
 			a.Updated = now.Unix()
+			a.Err = ""
 			a.mu.Unlock()
 		}
+		a.setProgress(asnProgress{Stage: "done", Percent: 100})
 		return false
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		a.setErr(err.Error())
 		os.Remove(tmp)
+		a.setProgress(asnProgress{Stage: "error", Error: err.Error()})
 		return false
 	}
 	a.mu.Lock()
 	a.Err = ""
 	a.mu.Unlock()
-	return a.loadIfChanged(path)
+	a.setProgress(asnProgress{Stage: "loading", Active: true})
+	ok = a.loadIfChanged(path)
+	if ok {
+		a.setProgress(asnProgress{Stage: "done", Percent: 100})
+	} else {
+		a.mu.Lock()
+		msg := a.Err
+		a.mu.Unlock()
+		if msg == "" {
+			msg = "文件解析失败"
+		}
+		a.setProgress(asnProgress{Stage: "error", Error: msg})
+	}
+	return ok
 }
 
-func downloadTo(url, dst string) error {
-	client := &http.Client{Timeout: 120 * time.Second}
+type progressWriter struct {
+	w      io.Writer
+	done   int64
+	total  int64
+	report func(done, total int64)
+}
+
+func (p *progressWriter) Write(b []byte) (int, error) {
+	n, err := p.w.Write(b)
+	p.done += int64(n)
+	if p.report != nil {
+		p.report(p.done, p.total)
+	}
+	return n, err
+}
+
+func progressPercent(done, total int64) int {
+	if total <= 0 {
+		return -1
+	}
+	if done >= total {
+		return 100
+	}
+	return int(done * 100 / total)
+}
+
+func (a *AsnDB) setProgress(p asnProgress) {
+	p.At = time.Now().Unix()
+	a.dlMu.Lock()
+	a.dl = p
+	a.dlMu.Unlock()
+}
+
+// Progress 返回最近一次下载的进度快照，供前端画进度条。
+func (a *AsnDB) Progress() map[string]interface{} {
+	a.dlMu.Lock()
+	p := a.dl
+	a.dlMu.Unlock()
+	return map[string]interface{}{
+		"active": p.Active, "stage": p.Stage, "bytes": p.Bytes, "total": p.Total,
+		"percent": p.Percent, "error": p.Error, "at": p.At,
+	}
+}
+
+// downloadTo 边下载边回报字节数；大文件下载超时放宽到 10 分钟。
+func downloadTo(url, dst string, report func(done, total int64)) error {
+	client := &http.Client{Timeout: 10 * time.Minute}
 	resp, err := client.Get(url)
 	if err != nil {
 		return err
@@ -334,8 +442,48 @@ func downloadTo(url, dst string) error {
 		return err
 	}
 	defer f.Close()
-	_, err = io.Copy(f, resp.Body)
+	pw := &progressWriter{w: f, total: resp.ContentLength, report: report}
+	if report != nil {
+		report(0, resp.ContentLength)
+	}
+	_, err = io.Copy(pw, resp.Body)
 	return err
+}
+
+// validateAsnFile 在替换旧文件前确认压缩包里确实有可用的 IP 段，
+// 避免下载到一个能解压但没有数据的文件时把原有库冲掉。
+func validateAsnFile(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	sc := bufio.NewScanner(gz)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		p := strings.SplitN(sc.Text(), "\t", 6)
+		if len(p) < 5 {
+			continue
+		}
+		var asn uint64
+		if _, e := fmt.Sscanf(p[2], "%d", &asn); e != nil || asn == 0 {
+			continue
+		}
+		start, e1 := netip.ParseAddr(p[0])
+		end, e2 := netip.ParseAddr(p[1])
+		if e1 == nil && e2 == nil && start.Is4() == end.Is4() {
+			return nil
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	return fmt.Errorf("文件中没有可用的 IP 段")
 }
 
 // fileDigest 校验完整 gzip 内容（忽略压缩包头部的时间等字段）
@@ -357,9 +505,14 @@ func fileDigest(path string) ([]byte, error) {
 	return h.Sum(nil), nil
 }
 
-func (a *AsnDB) Status() map[string]interface{} {
+func (a *AsnDB) Status(dataDir string) map[string]interface{} {
 	a.mu.Lock()
 	out := map[string]interface{}{"rows": a.Rows, "updated": a.Updated, "error": a.Err, "asns": len(a.names)}
 	a.mu.Unlock()
+	_, statErr := os.Stat(asnPath(dataDir))
+	out["file"] = "data/" + asnDirName + "/" + asnFileName
+	out["file_present"] = statErr == nil
+	// 数据库里还留有条目但宿主机把源文件删了：UI 要明确提示，避免误以为仍然会自动更新。
+	out["file_missing"] = a.Rows > 0 && statErr != nil
 	return out
 }

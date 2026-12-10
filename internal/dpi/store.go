@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/backspacem/ros-center-go/internal/datapath"
 )
 
 // Store 是 DPI 的 SQLite 存储层（dpi.db，放在 DATA_DIR 里）。
@@ -90,7 +91,7 @@ func OpenStore(dataDir string) (*Store, error) {
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dataDir, "dpi.db")
+	path := datapath.Path(dataDir, "dpi.db")
 	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(8000)&_pragma=synchronous(NORMAL)", path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

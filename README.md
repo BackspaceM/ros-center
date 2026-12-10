@@ -65,6 +65,21 @@ mkdir -p data && docker compose up -d
 
 API（8728）默认明文，仅用于可信内网；公网请启用 API-SSL（8729）并配置证书，WebUI 前置 HTTPS 反向代理。`data/` 保存全部设置与统计，请整体持久化并限制权限。
 
+数据目录按用途自动分类，旧文件在启动时平滑迁移，备份格式保持不变：
+
+```
+data/
+  config/     # 设备、拓扑、设置、备份配置等 JSON
+  state/      # 更新、备份、链路质量等运行状态
+  secret/     # 会话密钥、加密密钥
+  db/         # ros-center.db / metrics.db / dpi.db 及 WAL、SHM
+  libraries/  # 下载的识别库源文件：libraries/<id>/，ASN 在 libraries/asn/
+  dpi-icons/  # 应用图标
+  archive/    # 一次性迁移后的旧文件（*.migrated）
+```
+
+在宿主机上删除 `libraries/` 里的源文件后，识别条目仍会保留在数据库中，但“识别规则”页会显示“源文件缺失”，重新下载即可恢复。
+
 ## 致谢
 
 内置流量识别（DPI）的应用规则库与分类结构参考了 [suyijun8182/ros-dpi](https://github.com/suyijun8182/ros-dpi)，并兼容其 `apps.yaml` / `apps_v2fly.yaml` 聚合规则库格式。仓库 `data/rules/` 中的规则库文件源自该项目（MIT 许可），在此表示感谢。

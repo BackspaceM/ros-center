@@ -89,7 +89,7 @@ func allCaps() []string {
 // ApplyPending 用 WebUI 恢复写入的 ros-center.db.pending 替换数据库文件。
 // 必须在 Open 之前调用（进程未持有 SQLite 句柄时替换才安全）。
 func ApplyPending(dataDir string) (bool, error) {
-	path := filepath.Join(dataDir, "ros-center.db")
+	path := datapath.Path(dataDir, "ros-center.db")
 	pending := path + ".pending"
 	if _, err := os.Stat(pending); err != nil {
 		return false, nil
@@ -110,7 +110,7 @@ func Open(cfg Config) (*DB, error) {
 	if ok, err := ApplyPending(cfg.DataDir); err == nil && ok {
 		log.Printf("[authdb] restored ros-center.db from pending backup")
 	}
-	path := filepath.Join(cfg.DataDir, "ros-center.db")
+	path := datapath.Path(cfg.DataDir, "ros-center.db")
 	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)", path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

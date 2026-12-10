@@ -236,7 +236,9 @@ func (s *Server) reconcileRouterSetup() {
 }
 
 // applyRouterDPIConfig 在 RouterOS 上幂等创建流量采集：
-// IPv4/IPv6 traffic-flow（IPFIX → 本机端口）、DNS/SNI 嗅探 mangle 规则（TZSP → 本机端口）。
+// IPv4/IPv6 traffic-flow（IPFIX → 本机端口）、DNS/SNI 嗅探 mangle 规则（TZSP → 本机端口），
+// 并给 FastTrack 规则加上 connection-bytes=10000-0：握手前 10KB 不走 FastTrack，
+// 否则 SNI/DNS 嗅探拿不到连接开头的握手包。
 // 已存在的配置不会重复添加；返回本次实际执行的变更描述。
 func (s *Server) applyRouterDPIConfig(dst string) ([]string, error) {
 	d := s.dpiTargetDevice()
@@ -251,14 +253,18 @@ func (s *Server) applyRouterDPIConfig(dst string) ([]string, error) {
 
 	// IPv4 流量采集
 	if rows, err := execRows(c, "/ip/traffic-flow"); err == nil && len(rows) > 0 {
-		en := strings.ToLower(strV(rows[0], "enabled"))
-		ifaces := strings.TrimSpace(strV(rows[0], "interfaces"))
-		if (en != "yes" && en != "true") || (ifaces != "" && !strings.EqualFold(ifaces, "all")) {
+		r := rows[0]
+		en := strings.ToLower(strV(r, "enabled"))
+		ifaces := strings.TrimSpace(strV(r, "interfaces"))
+		active := strings.TrimSpace(strV(r, "active-flow-timeout"))
+		inactive := strings.TrimSpace(strV(r, "inactive-flow-timeout"))
+		if (en != "yes" && en != "true") || !strings.EqualFold(ifaces, "all") ||
+			active != "1m" || inactive != "15s" {
 			if err := execTrap(c, "/ip/traffic-flow/set", "=enabled=yes", "=interfaces=all",
 				"=active-flow-timeout=1m", "=inactive-flow-timeout=15s"); err != nil {
 				return actions, err
 			}
-			actions = append(actions, "启用 IPv4 流量采集")
+			actions = append(actions, "校正 IPv4 流量采集参数")
 		}
 	} else if err != nil {
 		return actions, err
@@ -275,15 +281,24 @@ func (s *Server) applyRouterDPIConfig(dst string) ([]string, error) {
 	if n > 0 {
 		actions = append(actions, "添加 DNS/SNI 嗅探规则 ×"+itoa(n))
 	}
+	if n, err := ensureFastTrackException(c, "/ip/firewall/filter", false); err != nil {
+		return actions, err
+	} else if n > 0 {
+		actions = append(actions, "FastTrack 放行首包 ×"+itoa(n))
+	}
 
 	// IPv6 采集（设备不支持时静默跳过，不影响 IPv4 结果）
 	if rows, err := execRows(c, "/ipv6/traffic-flow"); err == nil && len(rows) > 0 {
-		en := strings.ToLower(strV(rows[0], "enabled"))
-		ifaces := strings.TrimSpace(strV(rows[0], "interfaces"))
-		if (en != "yes" && en != "true") || (ifaces != "" && !strings.EqualFold(ifaces, "all")) {
+		r := rows[0]
+		en := strings.ToLower(strV(r, "enabled"))
+		ifaces := strings.TrimSpace(strV(r, "interfaces"))
+		active := strings.TrimSpace(strV(r, "active-flow-timeout"))
+		inactive := strings.TrimSpace(strV(r, "inactive-flow-timeout"))
+		if (en != "yes" && en != "true") || !strings.EqualFold(ifaces, "all") ||
+			active != "1m" || inactive != "15s" {
 			if err := execTrap(c, "/ipv6/traffic-flow/set", "=enabled=yes", "=interfaces=all",
 				"=active-flow-timeout=1m", "=inactive-flow-timeout=15s"); err == nil {
-				actions = append(actions, "启用 IPv6 流量采集")
+				actions = append(actions, "校正 IPv6 流量采集参数")
 			}
 		}
 	}
@@ -293,7 +308,44 @@ func (s *Server) applyRouterDPIConfig(dst string) ([]string, error) {
 	if n, _ := ensureSniffRules(c, "/ipv6/firewall/mangle", dst, true); n > 0 {
 		actions = append(actions, "添加 IPv6 DNS/SNI 嗅探规则 ×"+itoa(n))
 	}
+	if n, _ := ensureFastTrackException(c, "/ipv6/firewall/filter", true); n > 0 {
+		actions = append(actions, "IPv6 FastTrack 放行首包 ×"+itoa(n))
+	}
 	return actions, nil
+}
+
+// ensureFastTrackException 给已有的 fasttrack-connection 规则加
+// connection-bytes=10000-0：连接前 10KB 不加速，保证握手包能被 TZSP 镜像到。
+// 不新建规则；找不到规则时静默跳过。
+func ensureFastTrackException(c *routeros.Client, base string, tolerant bool) (int, error) {
+	rows, err := execRows(c, base)
+	if err != nil {
+		if tolerant {
+			return 0, nil
+		}
+		return 0, err
+	}
+	changed := 0
+	for _, r := range rows {
+		if strV(r, "action") != "fasttrack-connection" {
+			continue
+		}
+		if strings.TrimSpace(strV(r, "connection-bytes")) == "10000-0" {
+			continue
+		}
+		id := strV(r, ".id")
+		if id == "" {
+			continue
+		}
+		if err := execTrap(c, base+"/set", "=.id="+id, "=connection-bytes=10000-0"); err != nil {
+			if tolerant {
+				continue
+			}
+			return changed, err
+		}
+		changed++
+	}
+	return changed, nil
 }
 
 func itoa(n int) string {
@@ -351,35 +403,57 @@ func ensureSniffRules(c *routeros.Client, base, dst string, tolerant bool) (int,
 		{"ROSDPI-SNI", "forward", "tcp", "dst-port", "443", "connection-bytes=0-4000"},
 		{"ROSDPI-SNI", "forward", "udp", "dst-port", "443", "connection-bytes=0-4000"},
 	}
-	exists := func(w sniff) bool {
+	find := func(w sniff) map[string]string {
 		for _, r := range rows {
-			if strV(r, "comment") != w.comment || strV(r, "chain") != w.chain ||
-				strV(r, "protocol") != w.proto || strV(r, w.portKey) != w.portVal {
-				continue
+			if strV(r, "comment") == w.comment && strV(r, "chain") == w.chain &&
+				strV(r, "protocol") == w.proto && strV(r, w.portKey) == w.portVal {
+				return r
 			}
-			return true
 		}
-		return false
+		return nil
 	}
-	added := 0
+	changed := 0
 	for _, w := range wanted {
-		if exists(w) {
-			continue
-		}
 		args := []string{"=chain=" + w.chain, "=protocol=" + w.proto, "=" + w.portKey + "=" + w.portVal}
 		if w.extra != "" {
 			args = append(args, "="+w.extra)
 		}
 		args = append(args, "=action=sniff-tzsp", "=sniff-target="+dst,
 			"=sniff-target-port="+dpiTZSPPort, "=comment="+w.comment)
+		if old := find(w); old != nil {
+			// comment/chain/proto/端口匹配但目标地址或握手范围变了：就地校正，避免重复规则。
+			ok := strV(old, "action") == "sniff-tzsp" &&
+				strV(old, "sniff-target") == dst &&
+				strV(old, "sniff-target-port") == dpiTZSPPort
+			if w.extra != "" {
+				kv := strings.SplitN(w.extra, "=", 2)
+				ok = ok && len(kv) == 2 && strV(old, kv[0]) == kv[1]
+			}
+			if ok {
+				continue
+			}
+			id := strV(old, ".id")
+			if id == "" {
+				continue
+			}
+			words := append([]string{base + "/set", "=.id=" + id}, args...)
+			if err := execTrap(c, words...); err != nil {
+				if tolerant {
+					continue
+				}
+				return changed, err
+			}
+			changed++
+			continue
+		}
 		words := append([]string{base + "/add"}, args...)
 		if err := execTrap(c, words...); err != nil {
 			if tolerant {
 				continue
 			}
-			return added, err
+			return changed, err
 		}
-		added++
+		changed++
 	}
-	return added, nil
+	return changed, nil
 }

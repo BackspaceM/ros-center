@@ -20,7 +20,12 @@ var (
 	domainRuleRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 	portRuleRe   = regexp.MustCompile(`^(tcp|udp)/\d{1,5}(-\d{1,5})?$`)
 	appIDRe      = regexp.MustCompile(`^[a-z0-9_]{1,48}$`)
+	macKeyRe     = regexp.MustCompile(`^[0-9a-fA-F]{2}([:-][0-9a-fA-F]{2}){5}$`)
 )
+
+func looksLikeMAC(s string) bool {
+	return macKeyRe.MatchString(strings.TrimSpace(s))
+}
 
 func writeJSON(w http.ResponseWriter, code int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -137,6 +142,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]interface{}{"ok": true})
 	case p == "/admin/asn/download" && r.Method == http.MethodPost:
 		s.apiAsnDownload(w, r)
+	case p == "/admin/asn/progress" && r.Method == http.MethodGet:
+		writeJSON(w, 200, s.Asn.Progress())
 	case p == "/admin/asn/source" && r.Method == http.MethodPut:
 		s.apiAsnSource(w, r)
 	case strings.HasPrefix(p, "/admin/library/") && strings.HasSuffix(p, "/refresh") && r.Method == http.MethodPost:
@@ -591,9 +598,24 @@ func (s *Service) apiRulesUnknown(w http.ResponseWriter, r *http.Request) {
 	start, end := s.Bounds(rng)
 	ignored := s.DB.Ignored()
 	cl := s.Classifier()
+	/* 已经由用户归类过的域名（自定义域名规则）不再算“未识别”。
+	   以前只看当前识别结果是否笼统，若用户把域名归到「网页 / 网络」这类
+	   笼统分类、或历史流量还没重算完，域名仍会留在这张卡片里。 */
+	custom, _ := s.DB.ListRules()
+	classified := make([]string, 0, len(custom))
+	for _, rl := range custom {
+		if rl.Kind == "domain" && rl.Pattern != "" {
+			classified = append(classified, strings.ToLower(strings.Trim(rl.Pattern, ".")))
+		}
+	}
 	skip := func(d string) bool {
 		for _, it := range ignored {
 			if ignoreMatches(it.Pattern, d) {
+				return true
+			}
+		}
+		for _, p := range classified {
+			if d == p || strings.HasSuffix(d, "."+p) {
 				return true
 			}
 		}
@@ -1179,33 +1201,101 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(depts, func(i, j int) bool { return depts[i]["name"].(string) < depts[j]["name"].(string) })
 
 	unassigned := make([]map[string]interface{}, 0)
-	seenHost := map[string]bool{} // 已加入列表的 DPI key
-	seenMAC := map[string]bool{}  // DPI 终端的 MAC 指纹（小写）
-	seenIP := map[string]bool{}   // DPI 终端的 IP 指纹
+	seenHost := map[string]bool{} // 已加入列表或已绑定的设备 key
+	seenMAC := map[string]bool{}  // 设备 MAC 指纹（小写）
+	seenIP := map[string]bool{}   // 设备 IP 指纹
 	norm := func(v string) string {
 		v = strings.TrimSpace(strings.ToLower(v))
-		return strings.TrimPrefix(v, "ip:")
+		return strings.TrimPrefix(strings.TrimPrefix(v, "mac:"), "ip:")
 	}
-	for _, h := range s.Eng.AllHosts() {
-		key, _ := h["key"].(string)
-		if _, bound := snap.Dev[key]; bound {
-			seenHost[key] = true
-			// 已绑定的设备同样登记指纹，避免 DHCP 侧再列出同一台
-			if mac, _ := h["mac"].(string); mac != "" {
-				seenMAC[norm(mac)] = true
-			}
+	/* 先按家庭成员编辑里已绑定的设备建立指纹，再去重。
+	   绑定可能发生在 DPI 侧（key=IP:x / MAC）或未分配卡片里选的 DHCP 侧（key=MAC），
+	   若只登记遍历时遇到的 DPI 设备，就会出现“绑定后 DHCP 同一台仍显示”或反过来的重复。 */
+	dpiHosts := s.Eng.AllHosts()
+	routerHosts := s.DB.LoadRouterHosts()
+	dpiByKey := make(map[string]map[string]interface{}, len(dpiHosts))
+	routerByKey := make(map[string]RouterHost, len(routerHosts))
+	for _, h := range dpiHosts {
+		if k, _ := h["key"].(string); k != "" {
+			dpiByKey[k] = h
+		}
+	}
+	for _, rh := range routerHosts {
+		routerByKey[rh.Host] = rh
+	}
+	fingerprint := func(key string, h map[string]interface{}, rh *RouterHost) (string, []string) {
+		mac := ""
+		var ips []string
+		if h != nil {
+			mac, _ = h["mac"].(string)
 			if ip, _ := h["ip"].(string); ip != "" {
-				seenIP[norm(ip)] = true
+				ips = append(ips, ip)
 			}
+		}
+		if rh != nil {
+			if looksLikeMAC(key) {
+				mac = key
+			}
+			ips = append(ips, rh.Addrs...)
+		}
+		bare := strings.TrimPrefix(key, "IP:")
+		if bare != key && isIP(bare) {
+			ips = append(ips, bare)
+		}
+		if mac == "" && looksLikeMAC(key) {
+			mac = key
+		}
+		if mac == "" && isIP(bare) {
+			ips = append(ips, bare)
+		}
+		return norm(mac), ips
+	}
+	mark := func(key string, h map[string]interface{}, rh *RouterHost) {
+		seenHost[key] = true
+		mac, ips := fingerprint(key, h, rh)
+		if mac != "" {
+			seenMAC[mac] = true
+		}
+		for _, ip := range ips {
+			if n := norm(ip); n != "" {
+				seenIP[n] = true
+			}
+		}
+	}
+	matchesBound := func(key string, h map[string]interface{}, rh *RouterHost) bool {
+		if _, bound := snap.Dev[key]; bound {
+			return true
+		}
+		mac, ips := fingerprint(key, h, rh)
+		if mac != "" && seenMAC[mac] {
+			return true
+		}
+		for _, ip := range ips {
+			if n := norm(ip); n != "" && seenIP[n] {
+				return true
+			}
+		}
+		return false
+	}
+	for key := range snap.Dev {
+		seenHost[key] = true
+		mark(key, dpiByKey[key], func() *RouterHost {
+			if rh, ok := routerByKey[key]; ok {
+				return &rh
+			}
+			return nil
+		}())
+	}
+	for _, h := range dpiHosts {
+		key, _ := h["key"].(string)
+		if key == "" {
 			continue
 		}
-		seenHost[key] = true
-		if mac, _ := h["mac"].(string); mac != "" {
-			seenMAC[norm(mac)] = true
+		if matchesBound(key, h, nil) {
+			mark(key, h, nil)
+			continue
 		}
-		if ip, _ := h["ip"].(string); ip != "" {
-			seenIP[norm(ip)] = true
-		}
+		mark(key, h, nil)
 		unassigned = append(unassigned, h)
 		if len(unassigned) >= 500 {
 			break
@@ -1216,35 +1306,16 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 	   同一台设备可能既有 DPI 流量（key=IP:x / MAC）又有 DHCP 租约（key=MAC），
 	   因此按 MAC + IP 双向交叉去重，避免重复出现。 */
 	if len(unassigned) < 500 {
-		for _, rh := range s.DB.LoadRouterHosts() {
+		for _, rh := range routerHosts {
 			key := strings.TrimSpace(rh.Host)
 			if key == "" || seenHost[key] {
 				continue
 			}
-			if _, bound := snap.Dev[key]; bound {
+			if matchesBound(key, nil, &rh) {
+				mark(key, nil, &rh)
 				continue
 			}
-			/* 跨源去重：DHCP 的 MAC 或任一 IP 命中 DPI 已知设备则跳过 */
-			if seenMAC[norm(key)] {
-				continue
-			}
-			dupIP := false
-			for _, a := range rh.Addrs {
-				if a = strings.TrimSpace(a); a != "" && seenIP[norm(a)] {
-					dupIP = true
-					break
-				}
-			}
-			if dupIP {
-				continue
-			}
-			seenHost[key] = true
-			seenMAC[norm(key)] = true
-			for _, a := range rh.Addrs {
-				if a = strings.TrimSpace(a); a != "" {
-					seenIP[norm(a)] = true
-				}
-			}
+			mark(key, nil, &rh)
 			ip := ""
 			if len(rh.Addrs) > 0 {
 				ip = rh.Addrs[0]

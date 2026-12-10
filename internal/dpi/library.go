@@ -2,9 +2,12 @@ package dpi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -34,15 +37,38 @@ func libDefaultName(u *url.URL) string {
 	return u.Hostname()
 }
 
+func (s *Service) libSourceDir(id int64) string {
+	return filepath.Join(s.DataDir, "libraries", fmt.Sprintf("%d", id))
+}
+
+// libSourcePresent 检查宿主机上该库的原始文件是否还在。
+// 条目仍存在 dpi.db 里可以继续生效，但源文件被删后自动更新会重新下载，UI 要能提示。
+func (s *Service) libSourcePresent(id int64) bool {
+	entries, err := os.ReadDir(s.libSourceDir(id))
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) sourceDict(r LibSource) map[string]interface{} {
 	host := ""
 	if u, err := url.Parse(r.URL); err == nil {
 		host = u.Hostname()
 	}
+	present := s.libSourcePresent(r.ID)
 	return map[string]interface{}{
 		"id": r.ID, "name": r.Name, "url": r.URL, "host": host, "fmt": r.Fmt,
 		"enabled": r.Enabled, "entries": r.Entries, "apps": r.Apps, "bytes": r.Bytes,
 		"updated": r.Updated, "error": r.Error, "created": r.Created,
+		"file": "data/libraries/" + fmt.Sprintf("%d", r.ID) + "/",
+		"file_present": present,
+		"file_missing": !present && r.Entries > 0,
 	}
 }
 
@@ -73,7 +99,7 @@ func (s *Service) apiLibList(w http.ResponseWriter, r *http.Request) {
 		"sources": sources,
 		"priority": order,
 		"builtin": map[string]int{"apps": builtinApps, "domains": builtinDoms},
-		"asn":     s.Asn.Status(),
+		"asn":     s.Asn.Status(s.DataDir),
 		"asn_url": s.settingOr("asn_url", ""),
 		"auto_update": s.settingOr("lib_auto_update", "1") == "1",
 		"totals": map[string]int{
@@ -239,7 +265,20 @@ func (s *Service) apiAsnDownload(w http.ResponseWriter, r *http.Request) {
 		u = s.settingOr("asn_url", "")
 	}
 	ok := s.Asn.UpdateFrom(s.DataDir, true, u)
-	writeJSON(w, 200, map[string]interface{}{"ok": ok, "asn": s.Asn.Status()})
+	st := s.Asn.Status(s.DataDir)
+	msg := ""
+	if !ok {
+		if p := s.Asn.Progress(); p["error"] != nil && p["error"] != "" {
+			msg = fmt.Sprintf("%v", p["error"])
+		} else if st["error"] != nil && st["error"] != "" {
+			msg = fmt.Sprintf("%v", st["error"])
+		} else {
+			msg = "文件与现有版本一致，未产生更新"
+		}
+	}
+	writeJSON(w, 200, map[string]interface{}{
+		"ok": ok, "asn": st, "progress": s.Asn.Progress(), "message": msg,
+	})
 }
 
 // apiRulesStats 规则总数统计：内置域名库 + 已启用识别库条目 + 自定义规则，按匹配类型分组。

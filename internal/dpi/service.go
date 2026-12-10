@@ -45,6 +45,8 @@ type Service struct {
 }
 
 func Open(dataDir string) (*Service, error) {
+	// 历史版本把 ASN 文件直接放在数据根目录，升级时平滑移入 libraries/asn/。
+	migrateAsnFile(dataDir)
 	st, err := OpenStore(dataDir)
 	if err != nil {
 		return nil, err

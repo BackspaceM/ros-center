@@ -30,6 +30,13 @@ func main() {
 	if moved := datapath.Migrate(dataDir); len(moved) > 0 {
 		log.Printf("[datapath] organized %d file(s) into subfolders: %v", len(moved), moved)
 	}
+	// SQLite 主库和 WAL/SHM 必须在任何连接打开前一起搬进 db/，否则会破坏数据库。
+	if moved := datapath.MigrateDBFiles(dataDir); len(moved) > 0 {
+		log.Printf("[datapath] organized %d database file(s) into db/: %v", len(moved), moved)
+	}
+	if moved := datapath.MigrateArchives(dataDir); len(moved) > 0 {
+		log.Printf("[datapath] archived %d legacy file(s): %v", len(moved), moved)
+	}
 
 	db, err := authdb.Open(authdb.Config{DataDir: dataDir})
 	if err != nil {
@@ -43,9 +50,7 @@ func main() {
 		if _, err := os.Stat(authFile); err == nil {
 			if n, err := db.MigrateFromAuthJSON(authFile); err == nil && n > 0 {
 				log.Printf("[authdb] migrated %d user(s) from auth.json", n)
-				if _, err := os.Stat(authFile + ".migrated"); os.IsNotExist(err) {
-					os.Rename(authFile, authFile+".migrated")
-				}
+				datapath.Archive(dataDir, authFile)
 			}
 		}
 	}
@@ -71,8 +76,8 @@ func main() {
 		// 旧文件已完成导入，改名归档，之后用量只写 metrics.db。
 		usageFile := datapath.Path(dataDir, "usage.json")
 		if _, err := os.Stat(usageFile); err == nil {
-			if os.Rename(usageFile, usageFile+".migrated") == nil {
-				log.Printf("[metrics] legacy usage.json archived as usage.json.migrated")
+			if datapath.Archive(dataDir, usageFile) {
+				log.Printf("[metrics] legacy usage.json archived as archive/usage.json.migrated")
 			}
 		}
 	} else {

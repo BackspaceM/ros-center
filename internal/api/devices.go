@@ -697,7 +697,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// SQLite 一致性快照
-	snap := filepath.Join(s.cfg.DataDir, ".backup-snapshot.db")
+	snap := datapath.Path(s.cfg.DataDir, ".backup-snapshot.db")
 	if err := s.cfg.DB.Snapshot(snap); err == nil {
 		if b, err := os.ReadFile(snap); err == nil {
 			files["ros-center.db"] = base64.StdEncoding.EncodeToString(b)
