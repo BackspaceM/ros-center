@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -497,9 +498,34 @@ func (s *Service) apiAsnDownload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// rulesStatsCache 规则总数统计的短时缓存。lib_entries 达百万行级，全表 GROUP BY
+// 每次约 1s+；统计数字变化极慢（仅规则/识别库变动），缓存 60s 并在这些变更点失效。
+var (
+	rulesStatsMu  sync.Mutex
+	rulesStatsVal map[string]interface{}
+	rulesStatsAt  time.Time
+)
+
+// clearRulesStatsCache 由 ClearInsightCache 调用，规则/识别库/设置变动后让统计立即重算。
+func clearRulesStatsCache() {
+	rulesStatsMu.Lock()
+	rulesStatsVal = nil
+	rulesStatsAt = time.Time{}
+	rulesStatsMu.Unlock()
+}
+
 // apiRulesStats 规则总数统计：内置域名库 + 已启用识别库条目 + 自定义规则，按匹配类型分组。
 // 前端顶部 KPI 使用；此前只统计自定义规则，用户没有自定义规则时四张卡全是 0。
 func (s *Service) apiRulesStats(w http.ResponseWriter) {
+	rulesStatsMu.Lock()
+	if rulesStatsVal != nil && time.Since(rulesStatsAt) < 60*time.Second {
+		v := rulesStatsVal
+		rulesStatsMu.Unlock()
+		writeJSON(w, 200, v)
+		return
+	}
+	rulesStatsMu.Unlock()
+
 	counts := map[string]int{"domain": 0, "cidr": 0, "port": 0}
 	db := s.DB.DB()
 	// 已启用识别库条目（domain/cidr/port），custom_rules 单独计入。
@@ -531,10 +557,15 @@ func (s *Service) apiRulesStats(w http.ResponseWriter) {
 	builtinApps, builtinDomains := s.Classifier().BuiltinStats()
 	counts["domain"] += builtinDomains
 	total := counts["domain"] + counts["cidr"] + counts["port"]
-	writeJSON(w, 200, map[string]interface{}{
+	result := map[string]interface{}{
 		"domain": counts["domain"], "cidr": counts["cidr"], "port": counts["port"],
 		"total": total, "builtin_apps": builtinApps, "builtin_domains": builtinDomains,
-	})
+	}
+	rulesStatsMu.Lock()
+	rulesStatsVal = result
+	rulesStatsAt = time.Now()
+	rulesStatsMu.Unlock()
+	writeJSON(w, 200, result)
 }
 
 // annotateRuleClaims 仅当同一域名被不同来源分到不同应用时给行附加 claims，

@@ -1459,7 +1459,6 @@
       <div class="dpi-librow-meta">
         <span class="chip tiny">${esc(fmtN(s.entries))} ${esc(L('条域名规则', 'domain rules'))}</span>
         <span class="chip tiny">${esc(fmtN(s.apps))} ${esc(L('应用', 'apps'))}</span>
-        ${s.fmt ? `<span class="chip tiny">${esc(s.fmt)}</span>` : ''}
         <span class="muted dpi-librow-upd">${s.updated ? esc(relTime(s.updated * 1000)) : '—'}</span>
       </div>
       ${acts}

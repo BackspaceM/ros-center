@@ -97,7 +97,10 @@ func OpenStore(dataDir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
+	// WAL 模式下读写可并发。此前限制为 1 个连接，导致后台每 5s 落库 / 规则重算 /
+	// 识别库更新等写入占住唯一连接时，洞察分组的并发读请求全部排队等待，
+	// 前端表现为"一直加载中"。放开到 4（与其他库一致），写事务仍由 SQLite 串行化。
+	db.SetMaxOpenConns(4)
 	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, err
