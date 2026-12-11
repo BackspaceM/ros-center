@@ -14,95 +14,115 @@ import (
 
 // routeCaps 声明式路由→能力映射：一个地方改，服务端统一收口。
 var routeCaps = map[string]string{
-	"GET /api/status":                 "view",
-	"GET /api/schema":                 "view",
-	"GET /api/devices":                "view",
-	"GET /api/usage":                  "view",
-	"GET /api/history":                "view",
-	"GET /api/config":                 "view",
-	"GET /api/ip-rates":               "view",
-	"GET /api/snapshot":               "view",
-	"GET /api/link-quality":           "view",
-	"GET /api/dhcp/leases":            "view",
-	"POST /api/usage":                 "config:write",
-	"GET /api/backup/status":          "view",
-	"GET /api/user/avatar":            "view",
-	"POST /api/config":                "config:write",
-	"POST /api/action":                "config:write",
-	"POST /api/settings":              "config:write",
-	"POST /api/data-policy":           "config:write",
-	"POST /api/topology":              "config:write",
-	"POST /api/topology/icon":         "config:write",
-	"POST /api/backup/config":         "config:write",
-	"POST /api/backup/remove":         "device:backup",
-	"POST /api/devices":               "device:manage",
-	"POST /api/devices/test":          "device:manage",
-	"POST /api/backup/create":         "device:backup",
-	"GET /api/webui/backup":           "device:backup",
-	"POST /api/webui/restore":         "device:backup",
-	"POST /api/quicksetup/apply":      "quicksetup:apply",
+	"GET /api/status":                   "view",
+	"GET /api/schema":                   "view",
+	"GET /api/devices":                  "view",
+	"GET /api/usage":                    "view",
+	"GET /api/history":                  "view",
+	"GET /api/config":                   "view",
+	"GET /api/ip-rates":                 "view",
+	"GET /api/snapshot":                 "view",
+	"GET /api/link-quality":             "view",
+	"GET /api/dhcp/leases":              "view",
+	"POST /api/usage":                   "config:write",
+	"GET /api/backup/status":            "view",
+	"GET /api/user/avatar":              "view",
+	"POST /api/config":                  "config:write",
+	"POST /api/action":                  "config:write",
+	"POST /api/settings":                "config:write",
+	"POST /api/data-policy":             "config:write",
+	"POST /api/topology":                "config:write",
+	"POST /api/topology/icon":           "config:write",
+	"POST /api/backup/config":           "config:write",
+	"POST /api/backup/remove":           "device:backup",
+	"GET /api/backup/download":          "device:backup",
+	"POST /api/topology/icon/delete":    "config:write",
+	"POST /api/topology/icon/rename":    "config:write",
+	"GET /api/topology/icons":           "view",
+	"POST /api/devices":                 "device:manage",
+	"POST /api/devices/test":            "device:manage",
+	"POST /api/backup/create":           "device:backup",
+	"GET /api/webui/backup":             "device:backup",
+	"POST /api/webui/restore":           "device:backup",
+	"POST /api/quicksetup/apply":        "quicksetup:apply",
 	"POST /api/quicksetup/apply-script": "quicksetup:apply",
-	"POST /api/routeros/import-file":  "config:write",
-	"POST /api/quicksetup/preview":    "view",
-	"POST /api/quicksetup/script":     "config:write",
-	"POST /api/wifi/scan":             "view",
-	"POST /api/link-quality/netwatch": "config:write",
-	"GET /api/update/status":          "view",
-	"POST /api/update/check":          "config:write",
-	"POST /api/update/config":         "config:write",
-	"GET /api/update/self/status":     "view",
-	"POST /api/update/self/apply":     "update:apply",
-	"GET /api/audit":                  "audit:view",
-	"GET /api/webui/users":            "users:manage",
-	"POST /api/webui/users":           "users:manage",
-	"POST /api/webui/users/edit":      "users:manage",
-	"GET /api/groups":                 "users:manage",
-	"POST /api/groups":                "users:manage",
-	"POST /api/groups/caps":           "users:manage",
-	"POST /api/groups/delete":         "users:manage",
-	"GET /api/api-tokens":             "view",
-	"POST /api/api-tokens":            "view",
-	"POST /api/api-tokens/revoke":     "view",
-	"POST /api/auth/password":         "users:manage",
-	"GET /api/auth/2fa/status":        "view",
-	"POST /api/auth/2fa/setup":        "secrets:view",
-	"POST /api/auth/2fa/enable":       "secrets:view",
-	"POST /api/auth/2fa/disable":      "secrets:view",
-	"GET /api/backup/files":           "view",
-	"POST /api/user/avatar":           "view",
+	"POST /api/routeros/import-file":    "config:write",
+	"POST /api/quicksetup/preview":      "view",
+	"POST /api/quicksetup/script":       "config:write",
+	"POST /api/wifi/scan":               "view",
+	"POST /api/link-quality/netwatch":   "config:write",
+	"GET /api/update/status":            "view",
+	"POST /api/update/check":            "config:write",
+	"POST /api/update/config":           "config:write",
+	"GET /api/update/self/status":       "view",
+	"POST /api/update/self/apply":       "update:apply",
+	"GET /api/audit":                    "audit:view",
+	"GET /api/webui/users":              "users:manage",
+	"POST /api/webui/users":             "users:manage",
+	"POST /api/webui/users/edit":        "users:manage",
+	"GET /api/groups":                   "users:manage",
+	"POST /api/groups":                  "users:manage",
+	"POST /api/groups/caps":             "users:manage",
+	"POST /api/groups/delete":           "users:manage",
+	"GET /api/api-tokens":               "view",
+	"POST /api/api-tokens":              "view",
+	"POST /api/api-tokens/revoke":       "view",
+	"POST /api/auth/password":           "users:manage",
+	"GET /api/auth/2fa/status":          "view",
+	"POST /api/auth/2fa/setup":          "secrets:view",
+	"POST /api/auth/2fa/enable":         "secrets:view",
+	"POST /api/auth/2fa/disable":        "secrets:view",
+	"GET /api/backup/files":             "view",
+	"POST /api/user/avatar":             "view",
 }
 
 func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
+	// CSRF：Cookie 会话身份的写操作要求 Origin/Referer 同源。
+	// Bearer/Basic 显式鉴权不受影响；登录/注册/2FA 在 ServeHTTP 里先于此处处理。
+	if s.isCookieSession(r) && r.Method != "GET" && r.Method != "HEAD" && !sameOriginCSRF(r) {
+		s.err(w, 403, "跨站请求已拒绝 / CSRF rejected")
+		return
+	}
 	key := r.Method + " " + r.URL.Path
 	acc := s.access(r)
+	// Bearer 令牌权限 = 所属用户能力 ∩ 令牌 scopes。旧令牌（scopes 为空）保持原行为。
+	isToken := len(acc.TokenScopes) > 0
+	scopeOK := acc.TokenAllows
 
 	// 能力校验
 	if cap, ok := routeCaps[key]; ok {
-		if !hasString(acc.Caps, cap) && !hasString(acc.Caps, "users:manage") {
+		if (!hasString(acc.Caps, cap) && !hasString(acc.Caps, "users:manage")) || (isToken && !scopeOK(cap)) {
 			s.err(w, 403, "权限不足 / insufficient capability: "+cap)
 			return
 		}
 	} else if strings.HasPrefix(r.URL.Path, "/api/devices/") && r.Method != "GET" {
 		// 设备子路径写操作（/active、/edit、/enable、/disable、/reconnect、DELETE）统一要求 device:manage
-		if !hasString(acc.Caps, "device:manage") && !hasString(acc.Caps, "users:manage") {
+		if (!hasString(acc.Caps, "device:manage") && !hasString(acc.Caps, "users:manage")) || (isToken && !scopeOK("device:manage")) {
 			s.err(w, 403, "权限不足 / insufficient capability: device:manage")
 			return
 		}
+	} else if isToken && !acc.HasScope("api:use") {
+		// 未在能力表登记的接口：令牌至少要具备 api:use 才能访问，防止空 scope 令牌越权。
+		s.err(w, 403, "权限不足 / insufficient capability: api:use")
+		return
 	}
 
-	// 设备范围校验（写操作针对指定设备）
-	if devID := r.URL.Query().Get("device"); devID != "" && acc.Devices != nil {
-		if !hasString(acc.Devices, devID) {
-			s.err(w, 403, "无权访问该设备 / device out of scope")
-			return
+	// 设备范围校验（同时覆盖 device 与 deviceId 两种传参，避免用 deviceId 绕过）
+	for _, k := range []string{"device", "deviceId"} {
+		if devID := r.URL.Query().Get(k); devID != "" && acc.Devices != nil {
+			if !hasString(acc.Devices, devID) {
+				s.err(w, 403, "无权访问该设备 / device out of scope")
+				return
+			}
 		}
 	}
 
 	p := r.URL.Path
 	/* 流量识别（内置 DPI 服务）：读走 view，写要求 config:write */
 	if strings.HasPrefix(p, "/api/dpi/") {
+		writeCapOK := hasString(acc.Caps, "config:write") || hasString(acc.Caps, "users:manage")
 		if r.Method != "GET" && r.Method != "HEAD" && s.authEnabled() &&
-			!hasString(acc.Caps, "config:write") && !hasString(acc.Caps, "users:manage") {
+			(!writeCapOK || (isToken && !scopeOK("config:write"))) {
 			s.err(w, 403, "权限不足 / insufficient capability: config:write")
 			return
 		}

@@ -69,6 +69,8 @@ type Server struct {
 	demoSeed    map[string][]map[string]any
 	demoRows    map[string]map[string][]map[string]any
 	demoSeq     map[string]int
+	loginLimit  *ipLoginLimiter
+	setupMu     sync.Mutex
 }
 
 func NewServer(cfg Config) *Server {
@@ -80,7 +82,7 @@ func NewServer(cfg Config) *Server {
 		sectionMap: map[string]catalogSection{}, runtimes: map[string]*devRuntime{},
 		metrics: cfg.Metrics, topoNodes: map[string][]map[string]any{},
 		demoSeed: loadDemoSeed(cfg.PublicDir), demoRows: map[string]map[string][]map[string]any{},
-		demoSeq: map[string]int{},
+		demoSeq: map[string]int{}, loginLimit: newIPLoginLimiter(),
 	}
 	users, _ := cfg.DB.ListUsers()
 	s.setupNeeded = len(users) == 0
@@ -318,38 +320,39 @@ func (s *Server) sessionToken(r *http.Request) string {
 }
 
 // authIdentity 解析请求身份：会话 Cookie、HTTP Basic、API Bearer Token。
-func (s *Server) authIdentity(r *http.Request) (string, bool) {
+// 返回 (用户名, 是否通过, 令牌 scopes)；scopes 非空表示 Bearer 令牌身份，需据此收窄权限。
+func (s *Server) authIdentity(r *http.Request) (string, bool, []string) {
 	if !s.authEnabled() {
-		return "", true
+		return "", true, nil
 	}
 	if token := s.sessionToken(r); token != "" {
 		if _, ok := s.verifyPending(token); ok {
 			if sess, err := s.cfg.DB.GetSession(token); err == nil && sess != nil {
-				return sess.Username, true
+				return sess.Username, true, nil
 			}
 		}
 	}
 	if user, pass, ok := r.BasicAuth(); ok {
 		if ok2, err := s.cfg.DB.CheckPassword(user, pass); err == nil && ok2 {
-			return user, true
+			return user, true, nil
 		}
 	}
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
 		if t, err := s.cfg.DB.GetApiToken(tok); err == nil && t != nil {
-			return t.Username, true
+			return t.Username, true, t.Scopes
 		}
 	}
-	return "", false
+	return "", false, nil
 }
 
 func (s *Server) authenticated(r *http.Request) bool {
-	_, ok := s.authIdentity(r)
+	_, ok, _ := s.authIdentity(r)
 	return ok
 }
 
 func (s *Server) currentUser(r *http.Request) string {
-	user, _ := s.authIdentity(r)
+	user, _, _ := s.authIdentity(r)
 	if user == "" && !s.authEnabled() {
 		return "admin"
 	}
@@ -357,7 +360,48 @@ func (s *Server) currentUser(r *http.Request) string {
 }
 
 func (s *Server) access(r *http.Request) authdb.Access {
-	return s.cfg.DB.EffectiveAccess(s.currentUser(r))
+	a := s.cfg.DB.EffectiveAccess(s.currentUser(r))
+	_, _, scopes := s.authIdentity(r)
+	if len(scopes) > 0 {
+		a.TokenScopes = scopes
+	}
+	return a
+}
+
+// isCookieSession 判断请求是否仅凭会话 Cookie 鉴权（而非 Bearer/Basic）。
+// CSRF 只针对这类请求——浏览器会自动带 Cookie，才可能被跨站表单/脚本利用。
+func (s *Server) isCookieSession(r *http.Request) bool {
+	if !s.authEnabled() {
+		return false
+	}
+	if h := r.Header.Get("Authorization"); h != "" {
+		return false // Bearer/Basic 是显式的，浏览器不会自动附加
+	}
+	return s.sessionToken(r) != ""
+}
+
+// sameOriginCSRF 对 Cookie 会话的写操作校验 Origin/Referer 是否同源。
+// 无 Origin 且无 Referer 时放行（SameSite=Lax 已提供基础防护，且部分同源请求不带 Origin）。
+func sameOriginCSRF(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		origin = r.Header.Get("Referer")
+	}
+	if origin == "" {
+		return true
+	}
+	return sameOrigin(origin, r.Host)
+}
+
+func sameOrigin(origin, host string) bool {
+	o := strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://")
+	if i := strings.IndexByte(o, '/'); i >= 0 {
+		o = o[:i]
+	}
+	if i := strings.IndexByte(o, '@'); i >= 0 {
+		o = o[i+1:]
+	}
+	return strings.EqualFold(o, host)
 }
 
 // ---- 认证端点 ----
@@ -400,6 +444,10 @@ func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	// 并发保护：首次注册是建管理员的敏感操作，两个并发请求不能都通过 setupNeeded 检查。
+	// 整个注册过程持锁串行，用户名 UNIQUE 约束作为最后兜底。
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
 	if !s.setupNeeded {
 		s.err(w, 409, "注册已完成 / Setup already completed")
 		return
@@ -444,18 +492,24 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, pass := s.str(b["user"]), s.str(b["password"])
-	if s.cfg.DB.IsLocked(user) {
+	if s.cfg.DB.IsLocked(user) || (s.loginLimit != nil && s.loginLimit.blocked(r)) {
 		s.err(w, 429, "登录失败次数过多，请稍后再试 / Too many attempts")
 		return
 	}
 	ok, err := s.cfg.DB.CheckPassword(user, pass)
 	if err != nil || !ok {
 		s.cfg.DB.RecordFailure(user)
+		if s.loginLimit != nil {
+			s.loginLimit.recordFail(r)
+		}
 		s.cfg.DB.RecordEvent("login.fail", user, r.RemoteAddr, nil)
 		s.err(w, 401, "用户名或密码不正确 / Invalid username or password")
 		return
 	}
 	s.cfg.DB.ResetFailures(user)
+	if s.loginLimit != nil {
+		s.loginLimit.reset(r)
+	}
 	if u, _ := s.cfg.DB.GetUser(user); u != nil && u.TotpEnabled {
 		pending := s.signSessionTTL("2fa:"+user, 10*time.Minute)
 		s.json(w, 200, map[string]any{"ok": false, "need2fa": true, "pending": pending})
