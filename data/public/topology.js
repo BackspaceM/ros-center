@@ -21,7 +21,7 @@
   /* 连线流动动画的全局时钟：统一推进 --flow-phase，整张 SVG 每秒只重绘约 12 次（原来每条线各自 60fps） */
   let flowTimer = null, flowPhase = 0, flowActive = false;
   let syncIpAllSwitch = () => {};  // 由 renderTopologyPage 注入，数据变更后同步「全部按 IP 测速」开关
-  let leaseRows = [], leaseByMac = new Map(), leaseByIp = new Map();
+  let leaseRows = [], leaseByMac = new Map(), leaseByIp = new Map(), leaseNodeIds = new Set();
   let leaseTimer = null, leaseBusy = false, leaseAt = 0, leaseError = '';
   let layoutStageW = 0, layoutResizeTimer = null;
   let quality = null, qualityAt = 0, qualityBusy = false, qualityTimer = null, qualityDevice = '';
@@ -673,16 +673,31 @@
   function allNodes() {
     const customList = (data && data.custom) || [];
     const hidden = new Set(customList.filter((n) => n.deleted).map((n) => n.id));
+    const autoList = (data && data.auto) || [];
+    const autoIds = new Set(autoList.map((n) => n.id));
+    /* DHCP 租约是设备存在性的权威：MAC 不在任何当前租约里的「自动发现节点」是租约被删后
+       的失效残留，不再渲染。只看 MAC 不看 IP——IP 会被旧租约映射污染（同一 IP 被删租约与
+       新租约共用时会把残留节点误判成仍在线）。手动添加的节点（非 auto_ 前缀）不受影响。 */
+    const leaseAlive = (n) => {
+      /* 仅 auto_l_（DHCP 租约来源）需要租约存活校验；auto_n_ 来自邻居发现、未必有租约，
+         手动节点（非 auto_ 前缀）与 root 均不校验。 */
+      const id = String(n.id || '');
+      if (!id.startsWith('auto_l_')) return true;
+      /* 后端已把该租约映射到的 nodeId 也算作存活，兼容未上报 MAC 的节点 */
+      if (leaseNodeIds.has(id)) return true;
+      const mk = leaseMacKey(n.mac);
+      return !!mk && leaseByMac.has(mk);
+    };
     const map = new Map();
-    for (const n of (data && data.auto) || []) if (!hidden.has(n.id)) map.set(n.id, { ...n, auto: true });
-    for (const n of customList) if (!n.deleted) {
+    for (const n of autoList) if (!hidden.has(n.id) && leaseAlive(n)) map.set(n.id, { ...n, auto: true });
+    for (const n of customList) if (!n.deleted && leaseAlive(n)) {
       /* DHCP 租约为权威、MAC 为锚点：租约的 host-name / address 覆盖本地保存的旧值，
          拓扑中的 IP 与主机名随租约变化，不在此处手工维护。后端已校正一次，这里再兜底。 */
       const l = leaseForNode(n);
       const host = l && l.hostname ? String(l.hostname) : '';
       const ip = l && l.address ? leaseIpKey(l.address) : '';
       const mac = l && l.mac ? String(l.mac) : '';
-      map.set(n.id, { ...n, name: host || n.name, ip: ip || n.ip, mac: mac || n.mac, auto: false });
+      map.set(n.id, { ...n, name: host || n.name, ip: ip || n.ip, mac: mac || n.mac, auto: autoIds.has(n.id) });
     }
     return [...map.values()];
   }
@@ -1064,10 +1079,11 @@
       dynamic: l.dynamic === true || String(l.dynamic).toLowerCase() === 'true',
       disabled: l.disabled === true || String(l.disabled).toLowerCase() === 'true',
     }));
-    leaseByMac = new Map(); leaseByIp = new Map();
+    leaseByMac = new Map(); leaseByIp = new Map(); leaseNodeIds = new Set();
     for (const l of leaseRows) {
       const mk = leaseMacKey(l.mac); if (mk) leaseByMac.set(mk, l);
       const ip = leaseIpKey(l.address); if (ip) leaseByIp.set(ip, l);
+      if (l.nodeId) leaseNodeIds.add(String(l.nodeId));
     }
   }
 
@@ -1169,7 +1185,14 @@
       if (!data || r.deviceId && r.deviceId !== currentDeviceId()) return;
       leaseAt = r.updatedAt || Date.now();
       leaseError = r.error || '';
+      /* 记录刷新前在用的租约 MAC：若有租约被删，重建拓扑让失效的自动节点同步消失 */
+      const beforeMacs = new Set(leaseByMac.keys());
       setLeaseRows(r.leases || []);
+      const removedLease = [...beforeMacs].some((mk) => mk && !leaseByMac.has(mk));
+      if (removedLease) {
+        buildLayout();
+        if (typeof window.__v2TopoKpiRefresh === 'function') window.__v2TopoKpiRefresh();
+      }
       syncDhcpChrome();
       if (manual && r.error) toast(L('租约刷新失败：', 'Lease refresh failed: ') + r.error, 'err');
     } catch (e) {
