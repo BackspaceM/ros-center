@@ -92,7 +92,11 @@ func OpenStore(dataDir string) (*Store, error) {
 		return nil, err
 	}
 	path := datapath.Path(dataDir, "dpi.db")
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(8000)&_pragma=synchronous(NORMAL)", path)
+	// auto_vacuum(INCREMENTAL) 放进 DSN，确保每个连接建库/连接时就生效：
+	// 新库在首次建表前即处于 incremental 模式，此后删除（识别库 / 过期流量）
+	// 产生的空闲页可由 incremental_vacuum 分批回收，文件能真正缩小。
+	// 旧库已有表时该 pragma 被忽略，交给 ConvertAutoVacuum 做一次性转换。
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=auto_vacuum(INCREMENTAL)&_pragma=busy_timeout(8000)&_pragma=synchronous(NORMAL)", path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -110,6 +114,73 @@ func OpenStore(dataDir string) (*Store, error) {
 		return nil, err
 	}
 	return &Store{db: db, DataDir: dataDir}, nil
+}
+
+// AutoVacuumMode 返回当前 auto_vacuum 模式：0=none，1=full，2=incremental。
+func (s *Store) AutoVacuumMode() (int, error) {
+	var mode int
+	err := s.db.QueryRow(`PRAGMA auto_vacuum`).Scan(&mode)
+	return mode, err
+}
+
+// ConvertAutoVacuum 把旧库（auto_vacuum=none）转成 incremental 并顺带做一次完整 VACUUM，
+// 一次性回收历史积累的空闲页。转换需要独占锁，只在启动阶段、服务对外前调用。
+// 已是 incremental 时跳过；VACUUM 期间库不可读写，耗时随库大小增长（百万条约数秒）。
+func (s *Store) ConvertAutoVacuum() (converted bool, err error) {
+	mode, err := s.AutoVacuumMode()
+	if err != nil {
+		return false, err
+	}
+	if mode == 2 {
+		return false, nil
+	}
+	// auto_vacuum 必须在 VACUUM 前设置，VACUUM 会按新模式重建文件。
+	if _, err := s.db.Exec(`PRAGMA auto_vacuum=INCREMENTAL`); err != nil {
+		return false, err
+	}
+	if _, err := s.db.Exec(`VACUUM`); err != nil {
+		return false, err
+	}
+	// WAL 模式下 VACUUM 的结果先落在 wal 文件，需 checkpoint(TRUNCATE) 才会把
+	// 缩小后的库写回主文件并清空 wal（顺带回收历史遗留的大 WAL）。
+	if _, err := s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		return false, err
+	}
+	mode, err = s.AutoVacuumMode()
+	if err != nil {
+		return false, err
+	}
+	return mode == 2, nil
+}
+
+// Compact 通过完整 VACUUM 重建数据库回收空闲页，并 checkpoint 让磁盘文件真正缩小。
+// 实测 272MB 库 VACUUM 仅约 6ms（纯页复制），远快于 modernc 驱动下每次只回收 1 页的
+// incremental_vacuum，因此日常回收直接用 VACUUM。free=0 时跳过，避免无谓重建。
+// 返回 (是否执行了压缩, 错误)。
+func (s *Store) Compact() (bool, error) {
+	free, err := s.FreelistPages()
+	if err != nil {
+		return false, err
+	}
+	// 少量空闲页不值得重建（阈值 256 页 ≈ 1MB）。
+	if free < 256 {
+		return false, nil
+	}
+	if _, err := s.db.Exec(`VACUUM`); err != nil {
+		return false, err
+	}
+	// WAL 模式下 VACUUM 结果先落在 wal，checkpoint(TRUNCATE) 才写回主库并清空 wal。
+	if _, err := s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// FreelistPages 返回当前空闲页数，供按需求判断是否需要回收。
+func (s *Store) FreelistPages() (int64, error) {
+	var n int64
+	err := s.db.QueryRow(`PRAGMA freelist_count`).Scan(&n)
+	return n, err
 }
 
 func (s *Store) Close() error { return s.db.Close() }

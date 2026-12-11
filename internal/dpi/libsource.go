@@ -1089,11 +1089,19 @@ func (s *Service) removeLibDir(row LibSource) {
 	_ = os.RemoveAll(filepath.Join(s.DataDir, "libraries", fmt.Sprintf("%d", row.ID)))
 }
 
-// kickReclassToday 识别库变化后异步重算今天的历史归类
+// kickReclassToday 识别库变化后异步重算今天的历史归类。
+// 重算（以及此前的删库 / 替换条目）会留下空闲页，完成后请求一次数据库压缩，
+// 让删库后文件大小能及时回落，而不必等下一轮每小时清理。
 func (s *Service) kickReclassToday() {
 	go func() {
 		day := s.TU.DayBucket(time.Now().Unix())
 		_, _ = s.Reclassify(nil, 0, day)
+		if s.compactReq != nil {
+			select {
+			case s.compactReq <- struct{}{}:
+			default: // 已有待处理请求，合并
+			}
+		}
 	}()
 }
 
@@ -1128,20 +1136,20 @@ func libInterval(rawURL string) time.Duration {
 
 // LibCheckResult 一次识别库检查的结果，供 UI 明确反馈"有没有更新"。
 type LibCheckResult struct {
-	Checked  int      `json:"checked"`  // 本次实际检查（下载/重读）的库数
-	Updated  int      `json:"updated"`  // 内容有变化的库数（条目数或字节数改变）
-	Failed   int      `json:"failed"`   // 下载/解析失败的库数
-	Skipped  int      `json:"skipped"`  // 因未到更新间隔而跳过的库数
-	EntryDelta int    `json:"entryDelta"` // 规则条目净变化（正=新增）
-	Details  []LibCheckDetail `json:"details"`
+	Checked    int              `json:"checked"`    // 本次实际检查（下载/重读）的库数
+	Updated    int              `json:"updated"`    // 内容有变化的库数（条目数或字节数改变）
+	Failed     int              `json:"failed"`     // 下载/解析失败的库数
+	Skipped    int              `json:"skipped"`    // 因未到更新间隔而跳过的库数
+	EntryDelta int              `json:"entryDelta"` // 规则条目净变化（正=新增）
+	Details    []LibCheckDetail `json:"details"`
 }
 
 // LibCheckDetail 单个库的检查结果。
 type LibCheckDetail struct {
-	Name      string `json:"name"`
-	Status    string `json:"status"` // updated / unchanged / failed / skipped
-	EntryDelta int   `json:"entryDelta"`
-	Err       string `json:"err,omitempty"`
+	Name       string `json:"name"`
+	Status     string `json:"status"` // updated / unchanged / failed / skipped
+	EntryDelta int    `json:"entryDelta"`
+	Err        string `json:"err,omitempty"`
 }
 
 // libAutoCheck 按各库的更新间隔检查启用的识别库；force 忽略间隔全部重下。

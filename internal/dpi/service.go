@@ -38,10 +38,11 @@ type Service struct {
 	// IPFIX 目标 + DNS/SNI 嗅探规则）按目标地址幂等地创建好，返回本次实际执行的变更列表。
 	EnsureRouter func(dst string) ([]string, error)
 
-	started  atomic.Bool
-	stop     chan struct{}
-	stopOnce sync.Once
-	wg       sync.WaitGroup
+	started    atomic.Bool
+	stop       chan struct{}
+	stopOnce   sync.Once
+	wg         sync.WaitGroup
+	compactReq chan struct{} // 压缩请求信号（容量 1，合并重复请求），由 flushLoop 串行处理
 }
 
 func Open(dataDir string) (*Service, error) {
@@ -51,7 +52,14 @@ func Open(dataDir string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{DataDir: dataDir, DB: st, TU: NewTimeUtil("Asia/Shanghai"), Asn: NewAsnDB()}
+	// 旧库（auto_vacuum=none）启动时一次性转成 incremental 并完整 VACUUM 回收历史空闲页。
+	// 此时服务尚未对外、无并发请求，VACUUM 拿独占锁安全；转换失败不阻断启动，下次再试。
+	if converted, cerr := st.ConvertAutoVacuum(); cerr != nil {
+		log.Printf("[dpi] auto_vacuum 转换失败（稍后重试）：%v", cerr)
+	} else if converted {
+		log.Printf("[dpi] 数据库已转为 auto_vacuum=INCREMENTAL 并完成一次完整 VACUUM")
+	}
+	s := &Service{DataDir: dataDir, DB: st, TU: NewTimeUtil("Asia/Shanghai"), Asn: NewAsnDB(), compactReq: make(chan struct{}, 1)}
 	// 识别库源目录从数字 ID 改为「作者-仓库名-ID」，升级时搬迁旧目录。
 	s.migrateLibDirs()
 	s.Asn.Load(asnPath(dataDir))
@@ -381,6 +389,15 @@ func (s *Service) listenUDP(port int, handle func([]byte, string)) {
 	}()
 }
 
+// compactDB 压缩数据库回收空闲页，失败只记日志、不影响主流程。
+func (s *Service) compactDB() {
+	if compacted, err := s.DB.Compact(); err != nil {
+		log.Printf("[dpi] 压缩数据库失败：%v", err)
+	} else if compacted {
+		log.Printf("[dpi] 数据库压缩完成，已回收空闲页")
+	}
+}
+
 func (s *Service) flushLoop() {
 	defer s.wg.Done()
 	flush := time.NewTicker(5 * time.Second)
@@ -407,6 +424,10 @@ func (s *Service) flushLoop() {
 			if err := s.DB.Cleanup(nil); err != nil {
 				log.Printf("[dpi] 清理过期数据失败：%v", err)
 			}
+			s.compactDB()
+		case <-s.compactReq:
+			// 删库 / 刷新库后延迟触发的压缩请求，与小时任务共用同一 goroutine 串行执行。
+			s.compactDB()
 		}
 	}
 }
