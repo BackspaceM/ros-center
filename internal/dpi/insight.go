@@ -852,4 +852,5 @@ func ClearInsightCache() {
 	insightCacheMu.Lock()
 	insightCache = map[string]insightCacheEntry{}
 	insightCacheMu.Unlock()
+	clearRulesStatsCache()
 }
