@@ -619,10 +619,33 @@ func (d *DB) DeleteGroupByName(name string) error {
 }
 
 type Access struct {
-	Groups  []string `json:"groups"`
-	Caps    []string `json:"caps"`
-	Devices []string `json:"devices"` // nil 表示全部设备
-	Role    string   `json:"role"`    // 兼容前端：admin/write/read
+	Groups      []string `json:"groups"`
+	Caps        []string `json:"caps"`
+	Devices     []string `json:"devices"` // nil 表示全部设备
+	Role        string   `json:"role"`    // 兼容前端：admin/write/read
+	TokenScopes []string `json:"-"`       // Bearer 令牌声明的 scopes；空表示会话/Basic，不做令牌收窄
+}
+
+// HasScope 判断令牌是否具备某项 scope。空 TokenScopes 表示非令牌身份（会话/Basic），不收窄。
+func (a Access) HasScope(scope string) bool {
+	if len(a.TokenScopes) == 0 {
+		return true
+	}
+	for _, s := range a.TokenScopes {
+		if s == scope {
+			return true
+		}
+	}
+	return false
+}
+
+// TokenAllows 判断令牌身份能否执行某能力操作：必须同时具备 api:use 与该能力。
+// 会话/Basic（TokenScopes 为空）不受令牌收窄，返回 true。
+func (a Access) TokenAllows(capability string) bool {
+	if len(a.TokenScopes) == 0 {
+		return true
+	}
+	return a.HasScope("api:use") && a.HasScope(capability)
 }
 
 // EffectiveAccess 汇总用户的能力与设备范围。
