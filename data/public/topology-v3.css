@@ -214,13 +214,14 @@ body.ui-v2.topology-page .topo-empty {
   padding: 24px; font-size: 12px; color: var(--v2-faint);
 }
 
-/* 链接线：物理链路=蓝色实线，无线链路=紫色虚线，代理隧道=品红虚线；与图例 / 双击编辑的链路类型一致 */
+/* 链接线：物理链路=蓝色实线，无线链路=紫色虚线，旁路链路=琥珀色点线；与图例 / 双击编辑的链路类型一致 */
 body.ui-v2.topology-page {
-  --topo-tunnel: #c2267e; /* 品红：代理隧道 / 代理服务器，与终端的琥珀色明确区分 */
+  --topo-tunnel: #c2267e; /* 品红：代理服务器设备图标专用色（链路类型已无代理隧道） */
   --topo-tunnel-soft: #fae8f1;
   --topo-physical: #0b63f6; /* 蓝色：物理链路（不随配色主题变化） */
+  --topo-bypass: #d98324; /* 琥珀：旁路上行链路 / 旁路层级 */
 }
-html[data-scheme="dark"] body.ui-v2.topology-page { --topo-tunnel: #ef6db4; --topo-tunnel-soft: #3a1b2e; --topo-physical: #5b9bff; }
+html[data-scheme="dark"] body.ui-v2.topology-page { --topo-tunnel: #ef6db4; --topo-tunnel-soft: #3a1b2e; --topo-physical: #5b9bff; --topo-bypass: #f0a44a; }
 body.ui-v2.topology-page .topo-link {
   fill: none;
   stroke-width: 1.4;
@@ -237,10 +238,11 @@ body.ui-v2.topology-page .topo-link.lnk-wireless {
   stroke-dasharray: 5 5;
   opacity: .85;
 }
-body.ui-v2.topology-page .topo-link.lnk-tunnel {
-  stroke: var(--topo-tunnel);
-  stroke-dasharray: 6 4;
-  opacity: .85;
+body.ui-v2.topology-page .topo-link.lnk-bypass {
+  stroke: var(--topo-bypass);
+  stroke-dasharray: 2 4; /* 点线，与无线/隧道的虚线区分 */
+  stroke-linecap: round;
+  opacity: .95;
 }
 body.ui-v2.topology-page .topo-link.flowing {
   opacity: .92;
@@ -261,7 +263,7 @@ body.ui-v2.topology-page .topo-flow {
 }
 body.ui-v2.topology-page .topo-flow.lnk-physical { stroke: var(--topo-physical); }
 body.ui-v2.topology-page .topo-flow.lnk-wireless { stroke: var(--v2-violet); }
-body.ui-v2.topology-page .topo-flow.lnk-tunnel { stroke: var(--topo-tunnel); }
+body.ui-v2.topology-page .topo-flow.lnk-bypass { stroke: var(--topo-bypass); }
 body.ui-v2.topology-page .topo-flow.flowing { display: block; }
 body.ui-v2.topology-page .topo-flow.filter-dim { opacity: .1; }
 body.ui-v2.topology-page .topo-svg.panning { cursor: grabbing; }
@@ -370,12 +372,12 @@ body.ui-v2.topology-page .topo-legend span {
 }
 body.ui-v2.topology-page .topo-legend .lk-phys i,
 body.ui-v2.topology-page .topo-legend .lk-wifi i,
-body.ui-v2.topology-page .topo-legend .lk-tunnel i {
+body.ui-v2.topology-page .topo-legend .lk-bypass i {
   width: 14px; height: 0; border-radius: 0; margin: 0;
   background: none; border-top: 1.5px solid var(--topo-physical);
 }
 body.ui-v2.topology-page .topo-legend .lk-wifi i { border-top: 1.5px dashed var(--v2-violet); }
-body.ui-v2.topology-page .topo-legend .lk-tunnel i { border-top: 1.5px dashed var(--topo-tunnel); }
+body.ui-v2.topology-page .topo-legend .lk-bypass i { border-top: 1.5px dotted var(--topo-bypass); }
 body.ui-v2.topology-page .topo-legend .topo-legend-sep {
   width: 1px; height: 11px; background: var(--v2-line); margin: 0 1px;
 }

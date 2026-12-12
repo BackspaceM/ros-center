@@ -1,6 +1,7 @@
 'use strict';
 /* 网络拓扑独立页
    - 层级完全由 parent 关系推导（根之上还能挂上级设备），同层按 IP 升序自动排列
+   - 旁路由设备（bypass）抬到「上级与本层之间」的旁路半层，连线用琥珀点线；上下级关系不变
    - 上下 / 左右两种布局；上下时上级在上、下级在下；左右时上级在左、下级在右
    - 滚轮缩放、拖拽平移、透明画布；节点位置全自动、不可拖动，改层级请编辑「层级关系」
    - 设备以 DHCP 租约为准：没有租约的设备不显示（根路由器除外）；连线只走层间空隙，不穿过设备
@@ -38,10 +39,10 @@
      注意：后端 clean() 会丢弃未知字段，所以同时按设备把 linkType 存进 localStorage 作回退：
      读取时节点字段优先，其次是本地映射，最后才按设备类型推断。 */
   const LINK_LOCAL_KEY = () => 'rosCenter.topologyLinkTypes.' + currentDeviceId();
-  const LINK_TYPES = ['physical', 'wireless', 'tunnel'];
+  const LINK_TYPES = ['physical', 'wireless', 'bypass'];
   const linkTypeLabel = (v) => v === 'wireless'
-    ? L('无线链路', 'Wireless') : v === 'tunnel'
-    ? L('代理隧道', 'Proxy tunnel') : L('物理链路', 'Physical');
+    ? L('无线链路', 'Wireless') : v === 'bypass'
+    ? L('旁路链路', 'Bypass link') : L('物理链路', 'Physical');
   function readLocalMap(key) {
     try { return JSON.parse(localStorage.getItem(key)) || {}; } catch (e) { return {}; }
   }
@@ -52,9 +53,9 @@
   }
   function linkTypeOf(n, parent) {
     if (!n) return 'physical';
-    /* 与代理服务器相连的链路固定为棕色代理隧道 */
-    const up = parent || (n.parent && map.get(n.parent));
-    if (n.type === 'proxy' || (up && up.type === 'proxy')) return 'tunnel';
+    /* 旁路上行链路固定为旁路样式（与「网关指向旁路」语义一致） */
+    if (n.bypass) return 'bypass';
+    /* 显式链路类型优先，其次本地映射，最后按设备类型推断 */
     if (LINK_TYPES.includes(n.linkType)) return n.linkType;
     const saved = readLocalMap(LINK_LOCAL_KEY())[n.id];
     if (LINK_TYPES.includes(saved)) return saved;
@@ -768,10 +769,15 @@
       depthOf.set(n.id, d);
       return d;
     };
+    /* 显示槽位 slot：普通节点 = depth×2（偶数），旁路节点 = depth×2−1（奇数），
+       即旁路设备抬到其父层(depth−1 → slot 2d−2)与本层(slot 2d)之间的半层。
+       例如 主路由(depth0→slot0) / 旁路由(depth1 旁路→slot1) / 下级(depth1→slot2，
+       或挂在旁路由下的 depth2→slot4)。slot 升序即「上级→旁路→下级」，自动排序不受影响。 */
     levels = [];
     for (const n of nodes) {
       const d = Math.min(resolve(n, new Set()), 12);
-      (levels[d] || (levels[d] = [])).push(n);
+      const slot = Math.max(0, d * 2 - (n.bypass ? 1 : 0));
+      (levels[slot] || (levels[slot] = [])).push(n);
     }
     /* 同层按 IP 升序排列；上下视图上级在上、左右视图上级在左，下级层级同样按 IP 排 */
     levels.forEach((arr) => {
@@ -977,18 +983,6 @@
     }
     return false;
   }
-  function descendantsOf(id) {
-    const out = [], visited = new Set();
-    const walk = (pid, depth) => {
-      for (const c of nodes) {
-        if (c.parent !== pid || c.id === id || visited.has(c.id)) continue;
-        visited.add(c.id); out.push({ node: c, depth }); walk(c.id, depth + 1);
-      }
-    };
-    walk(id, 0);
-    return out;
-  }
-
   /* 速率来源优先级：① 节点开启的按 IP 测速（连接表聚合）② 关联接口 ③ 上级端口 */
   function directRate(n) {
     if (n && n.ipRate) {
@@ -1005,21 +999,10 @@
     return zeroRate;
   }
 
-  /* 计算模式：节点可多选若干下级设备，取其速率之和；嵌套自动去重，避免重复计数 */
-  function effectiveRate(id, seen) {
-    seen = seen || new Set();
-    if (seen.has(id)) return zeroRate;
-    seen.add(id);
-    const n = map.get(id); if (!n) return zeroRate;
-    const calc = (Array.isArray(n.calcFrom) ? n.calcFrom : []).filter((x) => map.has(x));
-    if (!calc.length) return directRate(n);
-    const keep = calc.filter((a) => !calc.some((b) => b !== a && isDescendantOf(a, b)));
-    let rxBps = 0, txBps = 0;
-    for (const cid of keep) {
-      const r = effectiveRate(cid, new Set(seen));
-      rxBps += r.rxBps; txBps += r.txBps;
-    }
-    return { rxBps, txBps };
+  /* 设备速率：按 IP 测速 / 关联接口直接取值 */
+  function effectiveRate(id) {
+    const n = map.get(id);
+    return n ? directRate(n) : zeroRate;
   }
 
   /* 灯光强度：空闲 ~0.10（微微一束），有流量按对数映射到 0.42~1.0，
@@ -1050,9 +1033,9 @@
       /* 涌动速度取决于本条链路的下级设备下行速率；上级设备后加也不影响 */
       const dur = flowDuration(n.id);
       const d = linkPath(from, to, parent.id, n.id);
-      /* 物理链路=蓝色实线、无线链路=紫色虚线、代理隧道=品红虚线（与图例 / 编辑选项一致） */
+      /* 物理链路=蓝色实线、无线链路=紫色虚线、旁路链路=琥珀色点线（与图例 / 编辑选项一致） */
       const lt = linkTypeOf(n, parent);
-      const linkCls = lt === 'tunnel' ? 'lnk-tunnel' : lt === 'wireless' ? 'lnk-wireless' : 'lnk-physical';
+      const linkCls = lt === 'bypass' ? 'lnk-bypass' : lt === 'wireless' ? 'lnk-wireless' : 'lnk-physical';
       links.push(`<path class="topo-link ${linkCls}${dur ? ' flowing' : ''}" data-from="${esc(parent.id)}" data-to="${esc(n.id)}" style="--flow-dur:${dur || 2}s" d="${d}"/>`);
       links.push(`<path class="topo-flow ${linkCls}${dur ? ' flowing' : ''}" data-to="${esc(n.id)}" style="--flow-dur:${dur || 2}s" d="${d}"/>`);
     }
@@ -1128,12 +1111,13 @@
     const matchedNodes = devNodes.filter((n) => !!leaseForNode(n)).length;
     const notes = (data.discovery || {}).notes || [];
     const customCount = devNodes.filter((n) => !n.auto).length;
-    const typeCount = {}, linkTypeCount = { physical: 0, wireless: 0, tunnel: 0 };
+    const typeCount = {}, linkTypeCount = { physical: 0, wireless: 0, bypass: 0 };
     for (const n of nodes) {
       typeCount[n.type] = (typeCount[n.type] || 0) + 1;
       if (n.parent) linkTypeCount[linkTypeOf(n)]++;
     }
-    let legend = `<span class="lk-phys"><i></i>${esc(L('物理链路', 'Physical'))}</span><span class="lk-wifi"><i></i>${esc(L('无线链路', 'Wireless'))}</span><span class="lk-tunnel"><i></i>${esc(L('代理隧道', 'Proxy tunnel'))}</span>`;
+    let legend = `<span class="lk-phys"><i></i>${esc(L('物理链路', 'Physical'))}</span><span class="lk-wifi"><i></i>${esc(L('无线链路', 'Wireless'))}</span>`;
+    if (linkTypeCount.bypass) legend += `<span class="lk-bypass"><i></i>${esc(L('旁路链路', 'Bypass'))}</span>`;
     /* 设备类型图例：8 类全部列出，色块与射灯 / icon 配色一致 */
     const devLegend = TYPES.map((tp) => `<span class="dev-cat lg-${tp}" title="${esc(typeLabel(tp))}"><i></i>${esc(typeLabel(tp))}</span>`).join('');
     legend += `<span class="topo-legend-sep"></span>${devLegend}`;
@@ -1633,8 +1617,8 @@
       parentPort: n.parentPort || '', ports: Array.isArray(n.ports) ? n.ports.slice() : [],
       iface: n.iface || '', icon: n.icon || '', note: n.note || '',
       ipRate: !!n.ipRate,
+      bypass: !!n.bypass,
       linkType: linkTypeOf(n),
-      calcFrom: Array.isArray(n.calcFrom) ? n.calcFrom.slice() : [],
       deleted: false };
   }
 
@@ -1732,16 +1716,11 @@
     const lease = leaseForNode(node);
     const hostName = (lease && lease.hostname) || node.name || '';
     const leaseComment = lease ? String(lease.comment || '') : '';
-    const parentNode = map.get(node.parent);
     const others = nodes.filter((n) => n.id !== node.id);
     const parentOpts = others.map((n) => `<option value="${esc(n.id)}"${node.parent === n.id ? ' selected' : ''}>${esc(n.name)}</option>`).join('');
     iconUrl = node.icon || '';
     iconLabel = (iconLib.find((x) => x.url === iconUrl) || {}).label || '';
     const relationDefault = node.parent ? 'child' : 'top';
-    const portsText = Array.isArray(node.ports) ? node.ports.join(', ') : '';
-    const calcList = descendantsOf(node.id);
-    const calcSelected = Array.isArray(node.calcFrom) ? node.calcFrom : [];
-    const calcRows = calcList.map(({ node: d, depth }) => `<label class="calc-opt" style="padding-left:${Math.min(depth, 6) * 12}px"><input type="checkbox" class="calc-chk" value="${esc(d.id)}"${calcSelected.includes(d.id) ? ' checked' : ''}><span>${esc(d.name)}</span><small>${esc(d.iface || typeLabel(d.type))}</small></label>`).join('');
     const section = (num, title, sub, inner) => `<section class="te-sec"><div class="te-sec-head"><span class="te-sec-num">${num}</span><div><h4>${esc(title)}</h4><p>${esc(sub)}</p></div></div><div class="te-sec-body">${inner}</div></section>`;
     const field = (label, ctrl, hint) => `<div class="te-field"><label>${esc(label)}</label>${ctrl}${hint ? `<div class="te-hint">${esc(hint)}</div>` : ''}</div>`;
     /* 租约权威字段：主机名 / 备注 / IP / MAC 一律只读展示，不做成输入框（避免误以为能改） */
@@ -1765,19 +1744,16 @@
           <option value="parent">${esc(L('作为目标设备的上级', 'Parent of selected device'))}</option>
           <option value="top"${relationDefault === 'top' ? ' selected' : ''}>${esc(L('独立顶层', 'Standalone top level'))}</option>
         </select>`, L('选择「上级」可把现有设备挂到新设备下面，例如给主路由加光猫', 'Choose "Parent" to put a device under this one (e.g. ONT above router)'))}
-        ${field(L('链路类型', 'Link type'), `<select id="tnLinkType">
+          ${field(L('链路类型', 'Link type'), `<select id="tnLinkType">
             <option value="physical"${linkTypeOf(node) === 'physical' ? ' selected' : ''}>${esc(L('物理链路（实线）', 'Physical (solid)'))}</option>
             <option value="wireless"${linkTypeOf(node) === 'wireless' ? ' selected' : ''}>${esc(L('无线链路（虚线）', 'Wireless (dashed)'))}</option>
-            <option value="tunnel"${linkTypeOf(node) === 'tunnel' ? ' selected' : ''}>${esc(L('代理隧道（品红虚线）', 'Proxy tunnel (magenta dashed)'))}</option>
+            <option value="bypass"${linkTypeOf(node) === 'bypass' ? ' selected' : ''}>${esc(L('旁路链路（琥珀虚线）', 'Bypass link (amber dashed)'))}</option>
           </select>`, L('决定与上级设备之间连线的样式与颜色', 'Sets the style and color of the line to the parent'))}
-        <div class="te-grid-2">
-          ${field(L('目标设备', 'Target device'), `<select id="tnParent">${parentOpts}</select>`)}
-          ${field(L('上级端口', 'Parent port'), `<input id="tnParentPort" type="text" maxlength="32" list="tnKnownPorts" value="${esc(node.parentPort || '')}" placeholder="${esc(L('接在上级的哪个口', 'Upstream port'))}"><datalist id="tnKnownPorts">${((parentNode && parentNode.ports) || []).map((p) => `<option value="${esc(p)}"></option>`).join('')}</datalist>`)}
-        </div>
-        ${field(L('本机网口', 'Local ports'), `<input id="tnPorts" type="text" maxlength="400" value="${esc(portsText)}" placeholder="ether1, ether2, ...">`, L('逗号分隔，用于登记端口与下挂连接', 'Comma-separated port list'))}`)}
-      ${section('3', L('流量', 'Traffic'), L('无法直采时可用下级速率求和', 'Sum downstream rates when direct measurement is unavailable'), `
+        ${field(L('旁路由（旁路层级）', 'Bypass gateway'), `<label class="te-switch-row"><span class="te-switch-text"><b>${esc(L('作为旁路上移半层', 'Raise to bypass tier'))}</b><small>${esc(L('开启后显示在上级与下级之间的旁路层，连线用琥珀虚线；上下级关系不变，下级仍直连原上级', 'Shows this device on a bypass tier between its parent and children with an amber dashed link; hierarchy unchanged'))}</small></span><span class="upd-switch"><input type="checkbox" id="tnBypass"${node.bypass ? ' checked' : ''}><i></i></span></label>`)}
+        ${field(L('目标设备', 'Target device'), `<select id="tnParent">${parentOpts}</select>`)}
+      `)}
+      ${section('3', L('流量', 'Traffic'), L('选择实时速率的采集方式', 'Choose how the live rate is measured'), `
         ${field(L('实时测速（双栈聚合）', 'Live rate (dual-stack)'), `<label class="te-switch-row"><span class="te-switch-text"><b>${esc(L('按 IP 测速', 'Monitor by IP'))}</b><small>${esc(L('开启后按此设备 IP/MAC 聚合上下行，自动含 IPv4 + IPv6', 'Aggregate up/down by this device IP/MAC, auto IPv4 + IPv6'))}</small></span><span class="upd-switch"><input type="checkbox" id="tnIpRate"${node.ipRate ? ' checked' : ''}><i></i></span></label>`, L('填 MAC 即可从 DHCP 租约与 IPv6 邻居表自动发现该设备所有地址（含会变的 SLAAC IPv6），IPv4/IPv6 速率相加；没填 MAC 则用上方 IP。仅每秒读取连接表，不改路由器配置', 'With a MAC, all device addresses are auto-discovered from DHCP leases and IPv6 neighbours (including changing SLAAC IPv6), and IPv4/IPv6 rates are summed; otherwise the IP above is used. Reads the connection table once per second without changing router config'))}
-        ${field(L('流量计算模式', 'Traffic calculation'), `<div class="calc-list">${calcRows || `<div class="form-hint">${esc(L('该设备暂无下级设备', 'No downstream devices yet'))}</div>`}</div>`, L('多选下级设备按其速率之和显示；有包含关系的勾选会自动互斥', 'Select downstream devices to sum their rates; overlapping picks are mutually exclusive'))}
       `)}
       ${section('4', L('设备图标', 'Device icon'), L('可从图标库复用，或直接上传', 'Reuse from library or upload a new one'), `
         <div class="topo-icon-picker">
@@ -1801,14 +1777,6 @@
     const foot = `<span class="ui-summary">${esc(L('共 ', ''))}4 ${esc(L('个分区', ' sections'))}</span>
       <button class="btn" data-close type="button">${esc(L('取消', 'Cancel'))}</button><button class="btn primary" id="tnSave" type="button">${esc(L('保存', 'Save'))}</button>`;
     openModal(L('编辑网络设备', 'Edit network device'), body, foot, () => {
-      document.querySelectorAll('.calc-chk').forEach((ch) => {
-        ch.onchange = () => {
-          if (!ch.checked) return;
-          document.querySelectorAll('.calc-chk:checked').forEach((other) => {
-            if (other !== ch && (isDescendantOf(other.value, ch.value) || isDescendantOf(ch.value, other.value))) other.checked = false;
-          });
-        };
-      });
       $('tnIconFile').onchange = (e) => uploadIcon(e.target.files[0]);
       $('tnIconClear').onclick = () => selectIcon('', '');
       $('tnIconRefresh').onclick = () => loadIconLib();
@@ -1821,10 +1789,6 @@
         if (item) selectIcon(item.dataset.iconUrl, item.dataset.iconLabel);
       };
       loadIconLib();
-      $('tnParent').onchange = () => {
-        const p = map.get($('tnParent').value);
-        $('tnKnownPorts').innerHTML = ((p && p.ports) || []).map((x) => `<option value="${esc(x)}"></option>`).join('');
-      };
       $('tnSave').onclick = async () => {
         const relation = $('tnRelation').value, targetId = $('tnParent').value;
         const myId = node.id;
@@ -1839,12 +1803,12 @@
           id: myId,
           /* 主机名 / 备注 / IP / MAC 均以 DHCP 租约为准（allNodes 已按 MAC 校正），只读且不在此写回 */
           name: hostName, type: $('tnType').value, ip: node.ip || '', mac: node.mac || '',
-          parent, parentPort: $('tnParentPort').value.trim(),
-          ports: $('tnPorts').value.split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 64),
+          parent, parentPort: node.parentPort || '',
+          ports: Array.isArray(node.ports) ? node.ports.slice() : [],
           iface: node.iface || '', icon: iconUrl, note: node.note || '',
           ipRate: !!($('tnIpRate') && $('tnIpRate').checked),
+          bypass: !!($('tnBypass') && $('tnBypass').checked),
           linkType: ($('tnLinkType') && $('tnLinkType').value) || linkTypeOf(node),
-          calcFrom: [...document.querySelectorAll('.calc-chk:checked')].map((x) => x.value),
           deleted: false,
         };
         const custom = ((data && data.custom) || []).slice();
@@ -1857,8 +1821,7 @@
             const override = { id: target.id, name: target.name, type: target.type, ip: target.ip || '',
               parent: item.id, parentPort: target.parentPort || '', ports: Array.isArray(target.ports) ? target.ports : [],
               iface: target.iface || '', icon: target.icon || '', note: target.note || '',
-              linkType: linkTypeOf(target),
-              calcFrom: Array.isArray(target.calcFrom) ? target.calcFrom.slice() : [],
+              bypass: !!target.bypass, linkType: linkTypeOf(target),
               deleted: false };
             const ti = custom.findIndex((n) => n.id === targetId);
             if (ti >= 0) custom[ti] = { ...custom[ti], parent: item.id }; else custom.push(override);

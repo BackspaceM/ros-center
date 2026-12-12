@@ -333,11 +333,11 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 			"iface": truncate(s.str(n["iface"]), 64), "ipRate": toBool(n["ipRate"]),
 			"anim": s.str(n["anim"]), "deleted": toBool(n["deleted"]),
 			"note": truncate(s.str(n["note"]), 120), "icon": s.str(n["icon"]),
+			"bypass": toBool(n["bypass"]), // 旁路由设备：布局抬到父子层之间的半层，连线用专用样式
 		}
 		if row["anim"] != "pulse" && row["anim"] != "flow" && row["anim"] != "ripple" {
 			row["anim"] = "none"
 		}
-		row["calcFrom"] = strSlice(n["calcFrom"], 80, 64)
 		row["ports"] = strSlice(n["ports"], 32, 64)
 		clean = append(clean, row)
 	}
