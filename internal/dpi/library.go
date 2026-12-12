@@ -215,9 +215,7 @@ func (s *Service) apiLibList(w http.ResponseWriter, r *http.Request) {
 			activeApps += r.Apps
 		}
 	}
-	var unionApps, activeUnion int
-	_ = s.DB.DB().QueryRow(`SELECT COUNT(DISTINCT app_id) FROM lib_entries`).Scan(&unionApps)
-	_ = s.DB.DB().QueryRow(`SELECT COUNT(DISTINCT e.app_id) FROM lib_entries e JOIN lib_sources s ON s.id=e.lib_id WHERE s.enabled=1`).Scan(&activeUnion)
+	unionApps, activeUnion := s.libUnionCounts()
 	// 规则数据已全部改为识别库下载，不再随版本内置；分类骨架仍在 taxonomy.go。
 	order, _ := s.libPriorityOrder()
 	writeJSON(w, 200, map[string]interface{}{
@@ -512,6 +510,41 @@ func clearRulesStatsCache() {
 	rulesStatsVal = nil
 	rulesStatsAt = time.Time{}
 	rulesStatsMu.Unlock()
+}
+
+// libUnionCache 识别库 UNION 应用数的短时缓存：lib_entries 达百万行级，
+// 两条 COUNT(DISTINCT app_id) 每次约 1s；数字只在识别库下载 / 启用 / 删除时变化，
+// 缓存 60s 并在 ClearInsightCache 时失效。
+var (
+	libUnionMu   sync.Mutex
+	libUnionApps [2]int
+	libUnionAt   time.Time
+)
+
+func clearLibUnionCache() {
+	libUnionMu.Lock()
+	libUnionApps = [2]int{}
+	libUnionAt = time.Time{}
+	libUnionMu.Unlock()
+}
+
+// libUnionCounts 返回 (全部识别库去重应用数, 已启用识别库去重应用数)。
+func (s *Service) libUnionCounts() (int, int) {
+	libUnionMu.Lock()
+	if !libUnionAt.IsZero() && time.Since(libUnionAt) < 60*time.Second {
+		v := libUnionApps
+		libUnionMu.Unlock()
+		return v[0], v[1]
+	}
+	libUnionMu.Unlock()
+	var all, active int
+	_ = s.DB.DB().QueryRow(`SELECT COUNT(DISTINCT app_id) FROM lib_entries`).Scan(&all)
+	_ = s.DB.DB().QueryRow(`SELECT COUNT(DISTINCT e.app_id) FROM lib_entries e JOIN lib_sources s ON s.id=e.lib_id WHERE s.enabled=1`).Scan(&active)
+	libUnionMu.Lock()
+	libUnionApps = [2]int{all, active}
+	libUnionAt = time.Now()
+	libUnionMu.Unlock()
+	return all, active
 }
 
 // apiRulesStats 规则总数统计：内置域名库 + 已启用识别库条目 + 自定义规则，按匹配类型分组。

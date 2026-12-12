@@ -21,7 +21,8 @@ import (
 const (
 	Step10   = 10
 	StepHour = 3600
-	fastKeep = 7 * 24 * time.Hour
+	// 10 秒流量明细与资源采样只服务「最近 24 小时」图，保留 2 天留一天余量。
+	fastKeep = 48 * time.Hour
 )
 
 type event struct {
@@ -72,7 +73,7 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	path := datapath.Path(dir, "metrics.db")
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)", path)
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=auto_vacuum(INCREMENTAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)", path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -82,12 +83,18 @@ func Open(dir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	// 已有库的 auto_vacuum 不会被 DSN 生效，需要一次性转换（重建文件）。
+	// 放在 migrate 之前、服务对外之前执行，独占锁不影响使用。
+	if err := convertAutoVacuum(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	s := &Store{
 		db: db, path: path, ch: make(chan event, 4096),
 		stop: make(chan struct{}), done: make(chan struct{}),
 		agg: map[string]*bucket{}, resAgg: map[string]*resBucket{},
 	}
-	s.policy.Store("month")
+	s.policy.Store("twoyear")
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -99,14 +106,33 @@ func Open(dir string) (*Store, error) {
 func (s *Store) Path() string { return s.path }
 
 // NormalizePolicy 把保留档位归一化为 day/week/month/year/twoyear/forever。
-// twoyear=本年+去年；forever=不清理（仅小时桶，10 秒桶仍固定短期保留）。
+// 档位按滚动天数保留（见 PolicyDays）；forever=不清理（仅小时桶，10 秒桶仍固定短期保留）。
+// 默认 twoyear：覆盖「本年」及「较去年」对比，同时保持磁盘占用有界。
 func NormalizePolicy(v string) string {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "day", "week", "month", "year", "twoyear", "forever":
 		return strings.ToLower(strings.TrimSpace(v))
 	default:
-		return "month"
+		return "twoyear"
 	}
+}
+
+// PolicyDays 返回档位对应的滚动保留天数；0 表示永久不清理。
+// 31/366/731 保证任何日期下都能完整覆盖本月/本年/近两年（含闰年）。
+func PolicyDays(policy string) int {
+	switch NormalizePolicy(policy) {
+	case "day":
+		return 1
+	case "week":
+		return 7
+	case "month":
+		return 31
+	case "year":
+		return 366
+	case "twoyear":
+		return 731
+	}
+	return 0
 }
 
 // PolicyFromDays 兼容旧的天数配置，映射成最接近的档位。
@@ -127,36 +153,22 @@ func PolicyFromDays(days int) string {
 	}
 }
 
-// PolicyCutoff 返回保留起点（本地时区）。
-// day=今日00:00、week=本周一00:00、month=本月1号00:00、year=本年1月1号00:00、
-// twoyear=去年1月1号00:00（本年+去年）、forever=永不清理（返回极小时间）。
-// 跨周期后旧数据在下次清理时删除；统计页各档位只看当前周期。
+// PolicyCutoff 返回滚动保留起点：now 之前 N×24 小时（N 见 PolicyDays）。
+// 与自然周期无关，跨月/跨年后仍保留最近 N 天，页面上的"本周/本月/本年"和
+// "近 7/30 天"都落在窗口内；forever 返回极小时间（永不清理）。
 func PolicyCutoff(policy string, now time.Time) time.Time {
-	loc := now.Location()
-	y, m, d := now.Date()
-	midnight := time.Date(y, m, d, 0, 0, 0, 0, loc)
-	switch NormalizePolicy(policy) {
-	case "day":
-		return midnight
-	case "week":
-		wd := (int(now.Weekday()) + 6) % 7 // 周一为 0
-		return midnight.AddDate(0, 0, -wd)
-	case "year":
-		return time.Date(y, time.January, 1, 0, 0, 0, 0, loc)
-	case "twoyear":
-		return time.Date(y-1, time.January, 1, 0, 0, 0, 0, loc)
-	case "forever":
-		return time.Unix(0, 0).In(loc)
-	default:
-		return time.Date(y, m, 1, 0, 0, 0, 0, loc)
+	days := PolicyDays(policy)
+	if days == 0 {
+		return time.Unix(0, 0).In(now.Location())
 	}
+	return now.Add(-time.Duration(days) * 24 * time.Hour)
 }
 
 // SetPolicy 设置全局唯一的保留档位，对所有设备生效。
 func (s *Store) SetPolicy(policy string) {
 	p := NormalizePolicy(policy)
 	if p == "" {
-		p = "month"
+		p = "twoyear"
 	}
 	s.policy.Store(p)
 }
@@ -168,7 +180,27 @@ func (s *Store) Policy() string {
 			return p
 		}
 	}
-	return "month"
+	return "twoyear"
+}
+
+// convertAutoVacuum 把旧库（无 auto_vacuum）一次性转为 incremental：设置模式后
+// VACUUM 会按新模式重建文件并回收历史空闲页，最后截断 WAL。已是 incremental 时跳过。
+func convertAutoVacuum(db *sql.DB) error {
+	var mode int
+	if err := db.QueryRow(`PRAGMA auto_vacuum`).Scan(&mode); err != nil {
+		return err
+	}
+	if mode == 2 {
+		return nil
+	}
+	if _, err := db.Exec(`PRAGMA auto_vacuum=INCREMENTAL`); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`VACUUM`); err != nil {
+		return err
+	}
+	_, err := db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
 }
 
 func (s *Store) migrate() error {
@@ -442,9 +474,22 @@ func (s *Store) prune(now time.Time) {
 	fastCut := now.Add(-fastKeep).Unix()
 	s.db.Exec(`DELETE FROM traffic WHERE step=? AND ts<?`, Step10, fastCut)
 	s.db.Exec(`DELETE FROM resource WHERE ts<?`, fastCut)
-	/* 小时桶按全局唯一策略的自然周期起点清理，对所有设备一视同仁。 */
+	/* 小时桶按全局唯一的滚动天数清理，对所有设备一视同仁。 */
 	cut := PolicyCutoff(s.Policy(), now).Unix()
 	s.db.Exec(`DELETE FROM traffic WHERE step=? AND ts<?`, StepHour, cut)
+	s.compact()
+}
+
+// compact 让删除后的空间真正回到磁盘：空闲页足够多时 VACUUM 重建文件，
+// 随后 checkpoint(TRUNCATE) 把结果写回主文件并清空只增不减的 -wal。
+// modernc 驱动的 incremental_vacuum 每次只回收约 1 页，这里直接 VACUUM。
+func (s *Store) compact() {
+	var free int64
+	// VACUUM 失败（如正好有长查询占锁）不影响后面的 WAL 截断，下次再试。
+	if s.db.QueryRow(`PRAGMA freelist_count`).Scan(&free) == nil && free >= 256 {
+		_, _ = s.db.Exec(`VACUUM`)
+	}
+	_, _ = s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 }
 
 // DeleteDeviceData 删除指定设备的全部采样数据（10 秒桶、小时桶与资源采样）。

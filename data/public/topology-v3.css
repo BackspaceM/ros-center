@@ -269,8 +269,6 @@ body.ui-v2.topology-page .topo-svg.panning { cursor: grabbing; }
 /* 节点卡片 */
 body.ui-v2.topology-page .topo-node { cursor: pointer; transition: opacity .18s; }
 body.ui-v2.topology-page .topo-node.filter-dim { opacity: .22; }
-body.ui-v2.topology-page .topo-node.custom { cursor: grab; }
-body.ui-v2.topology-page .topo-node.custom:active { cursor: grabbing; }
 body.ui-v2.topology-page .topo-node .node-card {
   fill: var(--v2-surface);
   stroke: var(--v2-line);

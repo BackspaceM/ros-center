@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/backspacem/ros-center-go/internal/api"
@@ -114,10 +117,27 @@ func main() {
 		Handler:           srv,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	// SIGTERM（docker stop）不再直接杀进程：先停接新请求、等在途请求结束，
+	// main 正常返回后按 defer 逆序关闭各组件（dpi 会做最后一次落库）。
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	shutdownDone := make(chan struct{})
+	go func() {
+		defer close(shutdownDone)
+		<-ctx.Done()
+		log.Printf("[ros-center-go] shutting down...")
+		shCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if err := httpServer.Shutdown(shCtx); err != nil {
+			log.Printf("[server] shutdown: %v", err)
+		}
+	}()
+
 	log.Printf("[ros-center-go] listening on %s (data=%s)", httpServer.Addr, dataDir)
 	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("[server] %v", err)
 	}
+	<-shutdownDone
 }
 
 func listUsers(db *authdb.DB) []authdb.User {

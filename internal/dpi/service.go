@@ -43,6 +43,7 @@ type Service struct {
 	stopOnce   sync.Once
 	wg         sync.WaitGroup
 	compactReq chan struct{} // 压缩请求信号（容量 1，合并重复请求），由 flushLoop 串行处理
+	cleanReq   chan struct{} // 保留期修改后的立即清理请求，同样由 flushLoop 串行处理
 }
 
 func Open(dataDir string) (*Service, error) {
@@ -59,7 +60,8 @@ func Open(dataDir string) (*Service, error) {
 	} else if converted {
 		log.Printf("[dpi] 数据库已转为 auto_vacuum=INCREMENTAL 并完成一次完整 VACUUM")
 	}
-	s := &Service{DataDir: dataDir, DB: st, TU: NewTimeUtil("Asia/Shanghai"), Asn: NewAsnDB(), compactReq: make(chan struct{}, 1)}
+	s := &Service{DataDir: dataDir, DB: st, TU: NewTimeUtil("Asia/Shanghai"), Asn: NewAsnDB(),
+		compactReq: make(chan struct{}, 1), cleanReq: make(chan struct{}, 1)}
 	// 识别库源目录从数字 ID 改为「作者-仓库名-ID」，升级时搬迁旧目录。
 	s.migrateLibDirs()
 	s.Asn.Load(asnPath(dataDir))
@@ -252,11 +254,16 @@ func splitList(text string) []string {
 	return out
 }
 
-// SettingsView 管理页读的配置：端口 + mihomo 集成（不含密钥本身）
+// SettingsView 管理页读的配置：端口 + 数据保留期 + mihomo 集成（不含密钥本身）
 func (s *Service) SettingsView() map[string]interface{} {
 	url := s.settingOr("singbox_url", "")
+	rt := s.DB.Retention()
 	return map[string]interface{}{
 		"ports": map[string]interface{}{"http": 0, "ipfix": ipfixPort, "tzsp": tzspPort},
+		"retention": map[string]int{
+			"hour": rt.Hour, "day": rt.Day,
+			"domain": rt.Domain, "log": rt.Log, "unmatched": rt.Unmatched,
+		},
 		"integrations": map[string]interface{}{
 			"singbox_url": url,
 			"has_secret":  s.settingOr("singbox_secret", "") != "",
@@ -266,8 +273,34 @@ func (s *Service) SettingsView() map[string]interface{} {
 	}
 }
 
-// SaveSettings 更新 mihomo 集成（地址 / 密钥 / 代理主机 IP）和可选 LAN 网段，返回最新视图
+// SaveSettings 更新数据保留期、mihomo 集成（地址 / 密钥 / 代理主机 IP）和可选 LAN 网段，返回最新视图
 func (s *Service) SaveSettings(body map[string]interface{}) (map[string]interface{}, error) {
+	if raw, ok := body["retention"]; ok {
+		m, ok := raw.(map[string]interface{})
+		if !ok {
+			return nil, fmt.Errorf("保留期格式不正确")
+		}
+		rt := s.DB.Retention()
+		fields := map[string]*int{
+			"hour": &rt.Hour, "day": &rt.Day,
+			"domain": &rt.Domain, "log": &rt.Log, "unmatched": &rt.Unmatched,
+		}
+		for k, dst := range fields {
+			v, exists := m[k]
+			if !exists {
+				continue
+			}
+			n, isNum := v.(float64)
+			if !isNum || n != float64(int(n)) || int(n) < 1 || int(n) > 3650 {
+				return nil, fmt.Errorf("保留天数需为 1-3650 的整数")
+			}
+			*dst = int(n)
+		}
+		if err := s.DB.SaveRetention(rt); err != nil {
+			return nil, err
+		}
+		s.requestCleanup()
+	}
 	proxyChanged := false
 	if v, ok := body["singbox_url"].(string); ok {
 		v = strings.TrimSpace(v)
@@ -398,6 +431,24 @@ func (s *Service) compactDB() {
 	}
 }
 
+// cleanupAndCompact 删除过期数据并回收磁盘：清理 → 截断 WAL →（空闲页足够时）VACUUM。
+func (s *Service) cleanupAndCompact() {
+	if err := s.DB.Cleanup(nil); err != nil {
+		log.Printf("[dpi] 清理过期数据失败：%v", err)
+	}
+	// 删除释放的页即使不足压缩阈值，也要截断 WAL，避免 -wal 只增不减。
+	s.DB.CheckpointWAL()
+	s.compactDB()
+}
+
+// requestCleanup 请求后台立即清理一次过期数据（容量 1，合并重复请求）。
+func (s *Service) requestCleanup() {
+	select {
+	case s.cleanReq <- struct{}{}:
+	default:
+	}
+}
+
 func (s *Service) flushLoop() {
 	defer s.wg.Done()
 	flush := time.NewTicker(5 * time.Second)
@@ -421,13 +472,15 @@ func (s *Service) flushLoop() {
 			s.Eng.DNS.Purge(time.Now().Unix())
 			s.Eng.Names.Purge(time.Now().Unix())
 		case <-clean.C:
-			if err := s.DB.Cleanup(nil); err != nil {
-				log.Printf("[dpi] 清理过期数据失败：%v", err)
-			}
-			s.compactDB()
+			s.cleanupAndCompact()
+		case <-s.cleanReq:
+			// 网页修改保留期后立即执行一次，无需等到下一个整点。
+			s.cleanupAndCompact()
 		case <-s.compactReq:
-			// 删库 / 刷新库后延迟触发的压缩请求，与小时任务共用同一 goroutine 串行执行。
+			// 删库 / 刷新库 / 重新识别后延迟触发的压缩请求，与小时任务共用同一 goroutine 串行执行。
 			s.compactDB()
+			// 大批量 UPDATE 提交后 -wal 常涨到峰值，压缩后顺手截断。
+			s.DB.CheckpointWAL()
 		}
 	}
 }

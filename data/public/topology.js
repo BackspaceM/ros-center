@@ -1,9 +1,10 @@
 'use strict';
 /* 网络拓扑独立页
-   - 层级完全由 parent 关系推导（根之上还能挂上级设备），同层不重叠
-   - 上下 / 左右两种布局；左右时最上级在左、下级在右、同级竖排一列
-   - 滚轮缩放、拖拽平移、透明画布；所有节点可自由拖动，只要不与其它节点重叠
-   - 双击设备 = 编辑该设备本身（同 id 覆盖，绝不会新增副本）；编辑弹窗可填「本层排序」
+   - 层级完全由 parent 关系推导（根之上还能挂上级设备），同层按 IP 升序自动排列
+   - 上下 / 左右两种布局；上下时上级在上、下级在下；左右时上级在左、下级在右
+   - 滚轮缩放、拖拽平移、透明画布；节点位置全自动、不可拖动，改层级请编辑「层级关系」
+   - 设备以 DHCP 租约为准：没有租约的设备不显示（根路由器除外）；连线只走层间空隙，不穿过设备
+   - 双击设备 = 编辑该设备本身（同 id 覆盖，绝不会新增副本）
    - 点击设备只选中并显示实时上下行速率；流量走向由链路动画线条呈现 */
 (function () {
   const TYPES = ['router', 'switch', 'ap', 'nas', 'dns', 'proxy', 'client', 'other'];
@@ -17,7 +18,7 @@
   let direction = 'tb';
   let zoom = 1, panX = 0, panY = 0, baseW = 1000, baseH = 600;
   let topoFilter = 'all', topoTab = 'map';
-  let selectedId = null, drag = null, panDrag = null, rates = new Map(), ipRates = new Map(), rateTimer = null;
+  let selectedId = null, panDrag = null, rates = new Map(), ipRates = new Map(), rateTimer = null;
   /* 连线流动动画的全局时钟：统一推进 --flow-phase，整张 SVG 每秒只重绘约 12 次（原来每条线各自 60fps） */
   let flowTimer = null, flowPhase = 0, flowActive = false;
   let syncIpAllSwitch = () => {};  // 由 renderTopologyPage 注入，数据变更后同步「全部按 IP 测速」开关
@@ -289,13 +290,15 @@
     if (!data) return;
     const stats = leaseStats();
     const links = linkData();
-    const online = nodes.filter((n) => { const l = leaseForNode(n); return l && l.status === 'bound'; }).length;
-    const waiting = nodes.filter((n) => { const l = leaseForNode(n); return l && l.status === 'waiting'; }).length;
-    const matched = nodes.filter((n) => !!leaseForNode(n)).length;
+    /* 设备口径与 DHCP 租约一致：根路由器只作为拓扑锚点，不计入设备数 */
+    const devNodes = nodes.filter((n) => n.id !== 'root');
+    const online = devNodes.filter((n) => { const l = leaseForNode(n); return l && l.status === 'bound'; }).length;
+    const waiting = devNodes.filter((n) => { const l = leaseForNode(n); return l && l.status === 'waiting'; }).length;
+    const matched = devNodes.filter((n) => !!leaseForNode(n)).length;
     const wireless = links.filter(({ child }) => ['ap', 'client'].includes(child.type)).length;
     const wired = Math.max(0, links.length - wireless);
-    const types = new Set(nodes.map((n) => n.type));
-    const pct = nodes.length ? Math.round(online / nodes.length * 100) : 0;
+    const types = new Set(devNodes.map((n) => n.type));
+    const pct = devNodes.length ? Math.round(online / devNodes.length * 100) : 0;
     const avg = qualityLatency();
     const jitter = qualityAvg('jitter');
     const loss = qualityAvg('loss');
@@ -312,9 +315,9 @@
     if (!box) return;
     box.innerHTML = [
       topoKpiCard({ id: 'topoKpiDevices', icon: 'nodes', color: 'blue', label: L('设备总数', 'Devices'),
-        num: String(nodes.length), dot: nodes.length ? 'green' : 'muted',
+        num: String(devNodes.length), dot: devNodes.length ? 'green' : 'muted',
         state: L(`${online} 在线`, `${online} online`),
-        foot: [L(`${nodes.length - matched} 台未匹配租约`, `${nodes.length - matched} unmatched`), L(`${types.size} 类角色`, `${types.size} roles`)] }),
+        foot: [L(`${stats.total} 条 DHCP 租约`, `${stats.total} DHCP leases`), L(`${types.size} 类角色`, `${types.size} roles`)] }),
       topoKpiCard({ id: 'topoKpiOnline', icon: 'check', color: 'green', label: L('在线设备', 'Online'),
         num: String(online), dot: online ? 'green' : 'amber',
         state: `${pct}%`,
@@ -437,8 +440,6 @@
       el.classList.toggle('zero', on === 0);
     };
     syncIpAllSwitch();
-    /* 供「IP 流量监控」页跳转过来直接编辑指定节点 */
-    window.openTopologyEditorById = (id) => { const n = map.get(String(id || '')); if (n) openEditor(n); };
     $('topoRefresh').onclick = () => load(true);
     document.querySelectorAll('#topoTabs [data-topo-tab]').forEach((btn) => {
       btn.onclick = () => showTopoTab(btn.dataset.topoTab);
@@ -513,18 +514,18 @@
   }
 
   function renderRail(stats) {
-    const nodesNow = nodes;
+    const devNodes = nodes.filter((n) => n.id !== 'root');
     const links = linkData();
-    const boundNodes = nodesNow.filter((n) => { const l = leaseForNode(n); return l && l.status === 'bound'; }).length;
-    const waitingNodes = nodesNow.filter((n) => { const l = leaseForNode(n); return l && l.status === 'waiting'; }).length;
-    const matchedNodes = nodesNow.filter((n) => !!leaseForNode(n)).length;
+    const boundNodes = devNodes.filter((n) => { const l = leaseForNode(n); return l && l.status === 'bound'; }).length;
+    const waitingNodes = devNodes.filter((n) => { const l = leaseForNode(n); return l && l.status === 'waiting'; }).length;
+    const matchedNodes = devNodes.filter((n) => !!leaseForNode(n)).length;
     const roleRows = ['router', 'switch', 'ap', 'nas', 'client', 'other'].map((type) => ({
-      type, count: nodesNow.filter((n) => n.type === type).length,
+      type, count: devNodes.filter((n) => n.type === type).length,
     })).filter((r) => r.count);
     const devBox = $('topoRailDevices');
     if (devBox) {
       /* 状态摘要：像设计稿一样用一句话串联，不再分列，也不加绿色底纹 */
-      const unmatchedNodes = Math.max(0, nodesNow.length - matchedNodes);
+      const unmatchedNodes = Math.max(0, devNodes.length - matchedNodes);
       const notes = ((data && data.discovery) || {}).notes || [];
       const parts = [];
       if (!leaseError) parts.push(L('所有核心链路正常', 'All core links healthy'));
@@ -538,7 +539,7 @@
         ? roleRows.map(({ type, count }) => `<div class="kv"><span><i class="topo-type-dot lg-${type}"></i>${esc(typeLabel(type))}</span><b>${count} ${esc(L('台', ''))}</b></div>`).join('')
         : `<div class="topo-rail-empty">${esc(L('尚未发现设备', 'No devices discovered'))}</div>`)
         + `<div class="topo-rail-split"></div>
-        <div class="kv"><span>${esc(L('已联动 DHCP', 'DHCP linked'))}</span><b>${matchedNodes} / ${nodesNow.length}</b></div>
+        <div class="kv"><span>${esc(L('已联动 DHCP', 'DHCP linked'))}</span><b>${matchedNodes} / ${devNodes.length}</b></div>
         <div class="kv"><span>${esc(L('已绑定租约', 'Bound leases'))}</span><b>${boundNodes}</b></div>
         <div class="topo-dev-status">
           <div class="topo-dev-status-line"><span class="dot is-${statusDot}"></span>${esc(parts.join(sep) + L('。', '.'))}</div>
@@ -618,7 +619,7 @@
         <small>${esc((l.address || '—') + ' · ' + (l.server || 'DHCP') + ' · ' + seen)}</small></div></div>`;
     });
     if (!items.length) {
-      const custom = (data && data.custom || []).filter((n) => !n.deleted).slice(-3).reverse();
+      const custom = (data && data.custom || []).filter((n) => !n.deleted && leaseForNode(n)).slice(-3).reverse();
       custom.forEach((n) => items.push(`<div class="tl-item"><span class="tl-dot"></span><div><b>${esc(L('新设备接入：', 'New device: ') + (n.name || n.id))}</b><small>${esc((n.ip || L('手动节点', 'Manual node')) + ' · ' + (n.type ? typeLabel(n.type) : ''))}</small></div></div>`));
     }
     if (!items.length) {
@@ -675,50 +676,86 @@
     const hidden = new Set(customList.filter((n) => n.deleted).map((n) => n.id));
     const autoList = (data && data.auto) || [];
     const autoIds = new Set(autoList.map((n) => n.id));
-    /* DHCP 租约是设备存在性的权威：MAC 不在任何当前租约里的「自动发现节点」是租约被删后
-       的失效残留，不再渲染。只看 MAC 不看 IP——IP 会被旧租约映射污染（同一 IP 被删租约与
-       新租约共用时会把残留节点误判成仍在线）。手动添加的节点（非 auto_ 前缀）不受影响。 */
-    const leaseAlive = (n) => {
-      /* 仅 auto_l_（DHCP 租约来源）需要租约存活校验；auto_n_ 来自邻居发现、未必有租约，
-         手动节点（非 auto_ 前缀）与 root 均不校验。 */
-      const id = String(n.id || '');
-      if (!id.startsWith('auto_l_')) return true;
-      /* 后端已把该租约映射到的 nodeId 也算作存活，兼容未上报 MAC 的节点 */
-      if (leaseNodeIds.has(id)) return true;
-      const mk = leaseMacKey(n.mac);
-      return !!mk && leaseByMac.has(mk);
-    };
+    /* DHCP 租约是设备存在性的唯一依据：只保留根路由器与有租约的设备。
+       邻居发现或历史自定义节点只要没有当前租约，就不再出现在拓扑里。 */
+    const hasLease = (n) => String(n.id || '') === 'root'
+      || !!leaseForNode(n) || leaseNodeIds.has(String(n.id || ''));
     const map = new Map();
-    for (const n of autoList) if (!hidden.has(n.id) && leaseAlive(n)) map.set(n.id, { ...n, auto: true });
-    for (const n of customList) if (!n.deleted && leaseAlive(n)) {
+    for (const n of autoList) if (!hidden.has(n.id) && hasLease(n)) map.set(n.id, { ...n, auto: true });
+    for (const n of customList) if (!n.deleted && hasLease(n)) {
       /* DHCP 租约为权威、MAC 为锚点：租约的 host-name / address 覆盖本地保存的旧值，
          拓扑中的 IP 与主机名随租约变化，不在此处手工维护。后端已校正一次，这里再兜底。 */
       const l = leaseForNode(n);
       const host = l && l.hostname ? String(l.hostname) : '';
       const ip = l && l.address ? leaseIpKey(l.address) : '';
       const mac = l && l.mac ? String(l.mac) : '';
+      /* 同一台设备可能同时以邻居节点和自定义节点出现：自定义节点是人维护的层级，优先，
+         并移除 MAC / IP 相同的自动节点，保证一台设备只出现一次 */
+      const mk = leaseMacKey(n.mac || mac), ik = leaseIpKey(n.ip || ip);
+      for (const [id, cur] of map) {
+        if (id === n.id || !cur.auto) continue;
+        if ((mk && leaseMacKey(cur.mac) === mk) || (ik && leaseIpKey(cur.ip) === ik)) map.delete(id);
+      }
       map.set(n.id, { ...n, name: host || n.name, ip: ip || n.ip, mac: mac || n.mac, auto: autoIds.has(n.id) });
     }
     return [...map.values()];
   }
 
   let nodes = [], map = new Map(), levels = [], pos = new Map();
-  /* 画布世界范围 = 自动布局外再扩一圈空白边距：节点可拖出布局盒、画布可拖到布局之外，
-     上下左右四个方向都有余量，而不是只能在自动布局那一小块里移动 */
+  /* 画布世界范围 = 自动布局外再扩一圈空白边距，画布可平移到布局之外，四周都有余量 */
   let worldX0 = 0, worldY0 = 0, worldW = 0, worldH = 0;
-  /* 唯一的拖动约束：不与其它设备卡片重叠。层级由 parent 决定，位置可自由摆放 */
-  function spotFree(n, x, y) {
-    for (const other of nodes) {
-      if (other.id === n.id) continue;
-      const op = pos.get(other.id); if (!op) continue;
-      if (Math.abs(op.x - x) < NODE_W + 12 && Math.abs(op.y - y) < NODE_H + 12) return false;
-    }
-    return true;
+  /* IP 升序：IPv4 按数字、IPv6 按 8 组十六进制；无地址 / 非法地址排在最后，同 IP 再按名称 */
+  function ipv6Groups(s) {
+    const str = String(s || '').split('%')[0];
+    if (!str || str.indexOf(':') < 0) return null;
+    const halves = str.split('::');
+    if (halves.length > 2) return null;
+    const expand = (part) => {
+      if (!part) return [];
+      const out = [];
+      for (const g of part.split(':')) {
+        if (g.indexOf('.') >= 0) {
+          const o = g.split('.').map(Number);
+          if (o.length !== 4 || o.some((x) => !(x >= 0 && x <= 255))) return null;
+          out.push((o[0] << 8) | o[1], (o[2] << 8) | o[3]);
+        } else {
+          if (!/^[0-9a-fA-F]{1,4}$/.test(g)) return null;
+          out.push(parseInt(g, 16));
+        }
+      }
+      return out;
+    };
+    const head = expand(halves[0]);
+    const tail = halves.length === 2 ? expand(halves[1]) : [];
+    if (!head || !tail) return null;
+    if (halves.length === 1) return head.length === 8 ? head : null;
+    const zeros = 8 - head.length - tail.length;
+    if (zeros < 1) return null;
+    return head.concat(new Array(zeros).fill(0), tail);
   }
-  const clampPos = (x, y) => ({
-    x: Math.max(worldX0 + NODE_W / 2 + 8, Math.min(worldX0 + worldW - NODE_W / 2 - 8, x)),
-    y: Math.max(worldY0 + NODE_H / 2 + 8, Math.min(worldY0 + worldH - NODE_H / 2 - 8, y)),
-  });
+  function ipParts(ip) {
+    const s = String(ip || '').trim();
+    const m = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (m) {
+      const o = m.slice(1).map(Number);
+      if (o.every((x) => x <= 255)) return { k: 0, v: o };
+    }
+    const g = ipv6Groups(s);
+    if (g) return { k: 1, v: g };
+    return { k: 2, v: [] };
+  }
+  function cmpNodeIP(a, b) {
+    const pa = ipParts(a.ip), pb = ipParts(b.ip);
+    if (pa.k !== pb.k) return pa.k - pb.k;
+    if (pa.k < 2) {
+      const n = Math.min(pa.v.length, pb.v.length);
+      for (let i = 0; i < n; i++) if (pa.v[i] !== pb.v[i]) return pa.v[i] - pb.v[i];
+      if (pa.v.length !== pb.v.length) return pa.v.length - pb.v.length;
+    }
+    const na = String(a.name || a.id || ''), nb = String(b.name || b.id || '');
+    if (na !== nb) return na.localeCompare(nb);
+    return String(a.id || '').localeCompare(String(b.id || ''));
+  }
   function buildLayout() {
     nodes = allNodes();
     map = new Map(nodes.map((n) => [n.id, n]));
@@ -731,20 +768,15 @@
       depthOf.set(n.id, d);
       return d;
     };
-    const originalIndex = new Map(nodes.map((n, i) => [n.id, i]));
     levels = [];
     for (const n of nodes) {
       const d = Math.min(resolve(n, new Set()), 12);
       (levels[d] || (levels[d] = [])).push(n);
     }
-    /* 每层按用户填写的「本层排序」（从 1 开始）排列，未填写的保持发现顺序在后 */
+    /* 同层按 IP 升序排列；上下视图上级在上、左右视图上级在左，下级层级同样按 IP 排 */
     levels.forEach((arr) => {
       if (!arr) return;
-      arr.sort((a, b) => {
-        const ao = Number(a.order) || 0, bo = Number(b.order) || 0;
-        if (ao !== bo) return (ao || 9999) - (bo || 9999);
-        return (originalIndex.get(a.id) || 0) - (originalIndex.get(b.id) || 0);
-      });
+      arr.sort(cmpNodeIP);
     });
     let maxRow = 1; levels.forEach((a) => { if (a) maxRow = Math.max(maxRow, a.length); });
     /* 上下：同层横排、跨层纵向；左右：最上级在左、下级在右、同层竖排一列。
@@ -792,22 +824,6 @@
       }
       band += rows;
     });
-    /* 手动拖动的绝对坐标：与其它节点（含同样手动定位的节点）不重叠即可沿用 */
-    const autoPos = new Map(pos);
-    const saved = new Map();
-    for (const n of nodes) {
-      const sx = Number(n.x), sy = Number(n.y);
-      if (sx && sy) saved.set(n.id, clampPos(sx, sy));
-    }
-    for (const [id, p] of saved) {
-      let ok = true;
-      for (const [otherId, auto] of autoPos) {
-        if (otherId === id) continue;
-        const op = saved.has(otherId) ? saved.get(otherId) : auto;
-        if (Math.abs(op.x - p.x) < NODE_W + 12 && Math.abs(op.y - p.y) < NODE_H + 12) { ok = false; break; }
-      }
-      if (ok) pos.set(id, p);
-    }
   }
 
   function fitView() { zoom = 1; panX = 0; panY = 0; }
@@ -851,6 +867,93 @@
     const p = pos.get(n.id);
     if (direction === 'tb') return { x: p.x, y: p.y + (side === 'bottom' ? NODE_H / 2 : -NODE_H / 2) };
     return { x: p.x + (side === 'bottom' ? NODE_W / 2 : -NODE_W / 2), y: p.y };
+  }
+
+  /* 线段避让：横向 / 纵向线段是否压到其它设备卡片（两端设备本身除外） */
+  function hClear(y, x1, x2, aId, bId) {
+    const lo = Math.min(x1, x2), hi = Math.max(x1, x2);
+    for (const o of nodes) {
+      if (o.id === aId || o.id === bId) continue;
+      const p = pos.get(o.id); if (!p) continue;
+      if (Math.abs(y - p.y) < NODE_H / 2 + 6 && lo < p.x + NODE_W / 2 + 6 && hi > p.x - NODE_W / 2 - 6) return false;
+    }
+    return true;
+  }
+  function vClear(x, y1, y2, aId, bId) {
+    const lo = Math.min(y1, y2), hi = Math.max(y1, y2);
+    for (const o of nodes) {
+      if (o.id === aId || o.id === bId) continue;
+      const p = pos.get(o.id); if (!p) continue;
+      if (Math.abs(x - p.x) < NODE_W / 2 + 6 && lo < p.y + NODE_H / 2 + 6 && hi > p.y - NODE_H / 2 - 6) return false;
+    }
+    return true;
+  }
+  /* 正交折线（圆角），比贝塞尔更可控，横竖段都能落在层间空隙里 */
+  function orthPath(points) {
+    const pts = [];
+    for (const p of points) {
+      const last = pts[pts.length - 1];
+      if (!last || Math.abs(last.x - p.x) > 0.1 || Math.abs(last.y - p.y) > 0.1) pts.push(p);
+    }
+    if (pts.length < 2) return '';
+    let d = `M${pts[0].x} ${pts[0].y}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const prev = pts[i - 1], cur = pts[i], next = pts[i + 1];
+      const l1 = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+      const l2 = Math.hypot(next.x - cur.x, next.y - cur.y);
+      const rr = Math.min(12, l1 / 2, l2 / 2);
+      if (rr < 0.5) { d += ` L${cur.x} ${cur.y}`; continue; }
+      const u1x = (cur.x - prev.x) / l1, u1y = (cur.y - prev.y) / l1;
+      const u2x = (next.x - cur.x) / l2, u2y = (next.y - cur.y) / l2;
+      d += ` L${cur.x - u1x * rr} ${cur.y - u1y * rr}`
+        + ` Q${cur.x} ${cur.y} ${cur.x + u2x * rr} ${cur.y + u2y * rr}`;
+    }
+    const last = pts[pts.length - 1];
+    return d + ` L${last.x} ${last.y}`;
+  }
+  /* 连线只走层间空隙：先尝试两层之间的中线；跨多行时走卡片外侧的侧边走廊，避免穿过设备 */
+  function linkPath(a, b, fromId, toId) {
+    const isTB = direction === 'tb';
+    const gap = isTB ? b.y - a.y : b.x - a.x;
+    if (gap >= 12) {
+      const lane = isTB ? (a.y + b.y) / 2 : (a.x + b.x) / 2;
+      const clear = isTB ? hClear(lane, a.x, b.x, fromId, toId) : vClear(lane, a.y, b.y, fromId, toId);
+      if (clear) {
+        return orthPath(isTB
+          ? [a, { x: a.x, y: lane }, { x: b.x, y: lane }, b]
+          : [a, { x: lane, y: a.y }, { x: lane, y: b.y }, b]);
+      }
+    }
+    const ps = nodes.map((o) => pos.get(o.id)).filter(Boolean);
+    if (ps.length) {
+      const minX = Math.min(...ps.map((p) => p.x)) - NODE_W / 2;
+      const maxX = Math.max(...ps.map((p) => p.x)) + NODE_W / 2;
+      const minY = Math.min(...ps.map((p) => p.y)) - NODE_H / 2;
+      const maxY = Math.max(...ps.map((p) => p.y)) + NODE_H / 2;
+      if (isTB && gap >= 24) {
+        /* 先下到本行下方空隙，再沿全局外沿走廊绕过所有卡片，最后从目标行上方空隙进入 */
+        const upper = a.y + NODE_H / 2 + 8, lower = b.y - NODE_H / 2 - 8;
+        for (const cx of [minX - 28, maxX + 28]) {
+          if (hClear(upper, a.x, cx, fromId, toId) && vClear(cx, upper, lower, fromId, toId)
+            && hClear(lower, cx, b.x, fromId, toId)) {
+            return orthPath([a, { x: a.x, y: upper }, { x: cx, y: upper },
+              { x: cx, y: lower }, { x: b.x, y: lower }, b]);
+          }
+        }
+      }
+      if (!isTB && gap >= 24) {
+        /* 左右视图同理：先到本列右侧空隙，沿全局外沿走廊，再从目标列左侧空隙进入 */
+        const near = a.x + NODE_W / 2 + 8, far = b.x - NODE_W / 2 - 8;
+        for (const cy of [minY - 28, maxY + 28]) {
+          if (vClear(near, a.y, cy, fromId, toId) && hClear(cy, near, far, fromId, toId)
+            && vClear(far, cy, b.y, fromId, toId)) {
+            return orthPath([a, { x: near, y: a.y }, { x: near, y: cy },
+              { x: far, y: cy }, { x: far, y: b.y }, b]);
+          }
+        }
+      }
+    }
+    return curve(a, b);
   }
 
   function curve(a, b) {
@@ -946,7 +1049,7 @@
       const to = edgeOf(n, 'top');
       /* 涌动速度取决于本条链路的下级设备下行速率；上级设备后加也不影响 */
       const dur = flowDuration(n.id);
-      const d = curve(from, to);
+      const d = linkPath(from, to, parent.id, n.id);
       /* 物理链路=蓝色实线、无线链路=紫色虚线、代理隧道=品红虚线（与图例 / 编辑选项一致） */
       const lt = linkTypeOf(n, parent);
       const linkCls = lt === 'tunnel' ? 'lnk-tunnel' : lt === 'wireless' ? 'lnk-wireless' : 'lnk-physical';
@@ -1019,11 +1122,12 @@
     const counts = (data.discovery || {}).counts || {};
     const stats = leaseStats();
     const links = linkData();
-    const boundNodes = nodes.filter((n) => { const l = leaseForNode(n); return l && l.status === 'bound'; }).length;
-    const waitingNodes = nodes.filter((n) => { const l = leaseForNode(n); return l && l.status === 'waiting'; }).length;
-    const matchedNodes = nodes.filter((n) => !!leaseForNode(n)).length;
+    const devNodes = nodes.filter((n) => n.id !== 'root');
+    const boundNodes = devNodes.filter((n) => { const l = leaseForNode(n); return l && l.status === 'bound'; }).length;
+    const waitingNodes = devNodes.filter((n) => { const l = leaseForNode(n); return l && l.status === 'waiting'; }).length;
+    const matchedNodes = devNodes.filter((n) => !!leaseForNode(n)).length;
     const notes = (data.discovery || {}).notes || [];
-    const customCount = (data.custom || []).filter((n) => !n.deleted).length;
+    const customCount = devNodes.filter((n) => !n.auto).length;
     const typeCount = {}, linkTypeCount = { physical: 0, wireless: 0, tunnel: 0 };
     for (const n of nodes) {
       typeCount[n.type] = (typeCount[n.type] || 0) + 1;
@@ -1035,7 +1139,7 @@
     legend += `<span class="topo-legend-sep"></span>${devLegend}`;
     if (leaseRows.length) legend += `<span class="lg-dhcp" title="${esc(L('DHCP 已绑定租约', 'Bound DHCP lease'))}"><i></i>${esc(L('已绑定', 'Bound'))}</span><span class="lg-dhcp wait" title="${esc(L('DHCP 等待租约', 'Waiting DHCP lease'))}"><i></i>${esc(L('等待', 'Waiting'))}</span>`;
     if (legendBox) legendBox.innerHTML = legend;
-    meta.innerHTML = `<span><b>${nodes.length}</b> ${esc(L('台设备', 'devices'))}</span>
+    meta.innerHTML = `<span><b>${devNodes.length}</b> ${esc(L('台设备', 'devices'))}</span>
       <span><b>${links.length}</b> ${esc(L('条链路', 'links'))}</span>
       <span>${esc(L('DHCP 在线', 'DHCP online'))} <b>${stats.bound}</b></span>
       <span class="topo-meta-soft">${esc(L('自动发现', 'Discovered'))} ${Number(counts.neighbors) || 0} ${esc(L('邻居', 'neighbors'))} · ${customCount} ${esc(L('自定义', 'custom'))}</span>
@@ -1046,12 +1150,12 @@
       const warn = leaseError || notes.length;
       cardStatus.innerHTML = `<span class="dot ${warn ? 'is-amber' : 'is-green'}"></span>${warn ? esc(L('部分数据不可用', 'Partial data')) : esc(L('链路健康', 'Link health'))}`;
     }
-    const mapCount = $('topoTabMapCount'); if (mapCount) mapCount.textContent = String(nodes.length);
+    const mapCount = $('topoTabMapCount'); if (mapCount) mapCount.textContent = String(devNodes.length);
     const linkCount = $('topoTabLinkCount'); if (linkCount) linkCount.textContent = String(links.length);
     const note = $('topoRefreshNote');
     if (note && leaseAt) note.textContent = L(`租约 ${Math.max(0, Math.round((Date.now() - leaseAt) / 1000))} 秒前`, `leases ${Math.max(0, Math.round((Date.now() - leaseAt) / 1000))}s ago`);
     window.__topoSummary = {
-      total: nodes.length,
+      total: devNodes.length,
       links: links.length,
       custom: customCount,
       manualLinks: links.filter((l) => !l.child.auto).length,
@@ -1256,36 +1360,11 @@
     svg.querySelectorAll('.topo-node').forEach((g) => {
       const n = map.get(g.dataset.id); if (!n) return;
       g.addEventListener('click', (ev) => {
-        if (drag && drag.moved) return;
         ev.stopPropagation();
         selectedId = n.id;
         draw();
       });
       g.addEventListener('dblclick', (ev) => { ev.stopPropagation(); openEditor(n); });
-      /* 所有设备都可自由拖动（x / y 双向），唯一约束是不与其它设备卡片重叠 */
-      g.addEventListener('mousedown', (ev) => {
-        if (ev.button !== 0) return;
-        if (state.authRole === 'read') return;
-        ev.preventDefault(); ev.stopPropagation();
-        const p0 = pos.get(n.id), rect = svg.getBoundingClientRect();
-        drag = { moved: false, node: n, x: p0.x, y: p0.y, sx0: ev.clientX, sy0: ev.clientY };
-        const move = (e) => {
-          if (Math.abs(e.clientX - drag.sx0) + Math.abs(e.clientY - drag.sy0) > 3) drag.moved = true;
-          const dx = (e.clientX - drag.sx0) / rect.width * (baseW / zoom);
-          const dy = (e.clientY - drag.sy0) / rect.height * (baseH / zoom);
-          const c = clampPos(p0.x + dx, p0.y + dy);
-          if (!spotFree(n, c.x, c.y)) return;
-          drag.x = c.x; drag.y = c.y;
-          g.setAttribute('transform', `translate(${c.x},${c.y})`);
-        };
-        const up = () => {
-          document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up);
-          if (drag && drag.moved && (Math.abs(drag.x - p0.x) > 1 || Math.abs(drag.y - p0.y) > 1))
-            savePosition(n, drag.x, drag.y);
-          setTimeout(() => { drag = null; }, 0);
-        };
-        document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
-      });
     });
   }
   function onPanMove(e) {
@@ -1548,15 +1627,6 @@
     } catch (e) { toast(e.message, 'err'); }
   }
 
-  /* 拖动落点持久化；自动节点会生成同 id 的 custom 覆盖版本 */
-  function savePosition(n, x, y) {
-    const list = ((data && data.custom) || []).slice();
-    const idx = list.findIndex((c) => c.id === n.id);
-    if (idx >= 0) list[idx] = { ...list[idx], x: Math.round(x), y: Math.round(y) };
-    else list.push({ ...overrideOf(n), x: Math.round(x), y: Math.round(y) });
-    saveCustom(list);
-  }
-
   /* 为自动发现的节点建立可持久化的覆盖版本（同 id，custom 优先） */
   function overrideOf(n) {
     return { id: n.id, name: n.name, type: n.type, ip: n.ip || '', mac: n.mac || '', parent: n.parent || null,
@@ -1565,8 +1635,7 @@
       ipRate: !!n.ipRate,
       linkType: linkTypeOf(n),
       calcFrom: Array.isArray(n.calcFrom) ? n.calcFrom.slice() : [],
-      order: Number(n.order) || 0,
-      deleted: false, x: n.x || 0, y: n.y || 0 };
+      deleted: false };
   }
 
   /* 批量测速点选面板：一屏勾选要为哪些设备开启按 IP 实时测速 */
@@ -1705,10 +1774,7 @@
           ${field(L('目标设备', 'Target device'), `<select id="tnParent">${parentOpts}</select>`)}
           ${field(L('上级端口', 'Parent port'), `<input id="tnParentPort" type="text" maxlength="32" list="tnKnownPorts" value="${esc(node.parentPort || '')}" placeholder="${esc(L('接在上级的哪个口', 'Upstream port'))}"><datalist id="tnKnownPorts">${((parentNode && parentNode.ports) || []).map((p) => `<option value="${esc(p)}"></option>`).join('')}</datalist>`)}
         </div>
-        <div class="te-grid-2">
-          ${field(L('本机网口', 'Local ports'), `<input id="tnPorts" type="text" maxlength="400" value="${esc(portsText)}" placeholder="ether1, ether2, ...">`, L('逗号分隔，用于登记端口与下挂连接', 'Comma-separated port list'))}
-          ${field(L('本层排序', 'Order in level'), `<input id="tnOrder" type="number" min="1" max="999" value="${Number(node.order) > 0 ? Number(node.order) : ''}" placeholder="1">`, L('同层左右顺序，留空排最后', 'Left-to-right order; blank sorts last'))}
-        </div>`)}
+        ${field(L('本机网口', 'Local ports'), `<input id="tnPorts" type="text" maxlength="400" value="${esc(portsText)}" placeholder="ether1, ether2, ...">`, L('逗号分隔，用于登记端口与下挂连接', 'Comma-separated port list'))}`)}
       ${section('3', L('流量', 'Traffic'), L('无法直采时可用下级速率求和', 'Sum downstream rates when direct measurement is unavailable'), `
         ${field(L('实时测速（双栈聚合）', 'Live rate (dual-stack)'), `<label class="te-switch-row"><span class="te-switch-text"><b>${esc(L('按 IP 测速', 'Monitor by IP'))}</b><small>${esc(L('开启后按此设备 IP/MAC 聚合上下行，自动含 IPv4 + IPv6', 'Aggregate up/down by this device IP/MAC, auto IPv4 + IPv6'))}</small></span><span class="upd-switch"><input type="checkbox" id="tnIpRate"${node.ipRate ? ' checked' : ''}><i></i></span></label>`, L('填 MAC 即可从 DHCP 租约与 IPv6 邻居表自动发现该设备所有地址（含会变的 SLAAC IPv6），IPv4/IPv6 速率相加；没填 MAC 则用上方 IP。仅每秒读取连接表，不改路由器配置', 'With a MAC, all device addresses are auto-discovered from DHCP leases and IPv6 neighbours (including changing SLAAC IPv6), and IPv4/IPv6 rates are summed; otherwise the IP above is used. Reads the connection table once per second without changing router config'))}
         ${field(L('流量计算模式', 'Traffic calculation'), `<div class="calc-list">${calcRows || `<div class="form-hint">${esc(L('该设备暂无下级设备', 'No downstream devices yet'))}</div>`}</div>`, L('多选下级设备按其速率之和显示；有包含关系的勾选会自动互斥', 'Select downstream devices to sum their rates; overlapping picks are mutually exclusive'))}
@@ -1779,8 +1845,6 @@
           ipRate: !!($('tnIpRate') && $('tnIpRate').checked),
           linkType: ($('tnLinkType') && $('tnLinkType').value) || linkTypeOf(node),
           calcFrom: [...document.querySelectorAll('.calc-chk:checked')].map((x) => x.value),
-          order: Math.max(0, Math.min(999, Math.round(Number($('tnOrder').value) || 0))),
-          x: Number(node.x) || 0, y: Number(node.y) || 0,
           deleted: false,
         };
         const custom = ((data && data.custom) || []).slice();
@@ -1794,8 +1858,8 @@
               parent: item.id, parentPort: target.parentPort || '', ports: Array.isArray(target.ports) ? target.ports : [],
               iface: target.iface || '', icon: target.icon || '', note: target.note || '',
               linkType: linkTypeOf(target),
-              calcFrom: Array.isArray(target.calcFrom) ? target.calcFrom.slice() : [], order: Number(target.order) || 0,
-              deleted: false, x: target.x || 0, y: target.y || 0 };
+              calcFrom: Array.isArray(target.calcFrom) ? target.calcFrom.slice() : [],
+              deleted: false };
             const ti = custom.findIndex((n) => n.id === targetId);
             if (ti >= 0) custom[ti] = { ...custom[ti], parent: item.id }; else custom.push(override);
           }

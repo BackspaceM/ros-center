@@ -131,7 +131,7 @@ func NewServer(cfg Config) *Server {
 	s.startDPIHostSync()
 	// 应用内自动更新调度（仅在 autoApply 开启且有可用更新时动作）
 	s.startAutoUpdate()
-	// 启动即应用数据保留策略（自然周期），避免重启后回落到默认 30 天。
+	// 启动即应用数据保留策略（滚动天数），避免重启后回落到默认 31 天。
 	s.applyRetentionPolicy()
 	return s
 }

@@ -1363,6 +1363,8 @@
     openModal(L('mihomo 接入指引', 'mihomo setup'), body, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
   }
 
+  /* 数据保留已并入 WebUI 设置里的「采集策略」，识别规则页只保留规则相关卡片。 */
+
   async function saveProxySettings() {
     const url = ($('dpiProxyUrl') || {}).value || '';
     const secret = ($('dpiProxySecret') || {}).value || '';
@@ -2590,7 +2592,9 @@
       };
     }
     if (SECTIONS.indexOf(state.section) >= 0) enter();
-    /* 后端每 5s 落库一次；3s 轮询 + 共享源 1.2s TTL，刷新更快且不重复打后端 */
+    /* 保持 3s 轮询 + 1.2s TTL，不拉长：用户注重数据新鲜度。
+       减负已由后端响应缓存承担（落库即失效 + 30s TTL 兜底），前端命中时零后端查询开销。
+       实时速率另走 /api/ip-rates（1.5s），不受此处影响。 */
     setInterval(() => {
       if (!onPage() || document.hidden) return;
       const mm = $('modalMask');
