@@ -333,7 +333,7 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 			"iface": truncate(s.str(n["iface"]), 64), "ipRate": toBool(n["ipRate"]),
 			"anim": s.str(n["anim"]), "deleted": toBool(n["deleted"]),
 			"note": truncate(s.str(n["note"]), 120), "icon": s.str(n["icon"]),
-			"bypass": toBool(n["bypass"]), // 旁路由设备：布局抬到父子层之间的半层，连线用专用样式
+			"bypass": toBool(n["bypass"]), // 旁路设备：显示在目标设备左右下方略低处，连线用旁路虚线样式
 		}
 		if row["anim"] != "pulse" && row["anim"] != "flow" && row["anim"] != "ripple" {
 			row["anim"] = "none"
@@ -341,6 +341,9 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 		row["ports"] = strSlice(n["ports"], 32, 64)
 		clean = append(clean, row)
 	}
+	/* 按设备身份(MAC)去重：删除旧设备换新型号时，避免残留两条同 MAC/IP 的记录。
+	   IP 不参与身份判断——两台设备交换 IP 时 MAC 不同仍是两条，IP 由租约按 MAC 刷新。 */
+	clean = dedupTopoNodes(clean)
 	doc.Devices[d.ID] = topoDevice{Nodes: clean, UpdatedAt: time.Now().UnixMilli()}
 	if err := s.saveTopo(doc); err != nil {
 		s.err(w, 400, "保存拓扑失败: "+err.Error())

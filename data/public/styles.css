@@ -995,8 +995,15 @@ tr.row-fail td { color: var(--red); }
 .topo-icon-upload label.btn { cursor: pointer; }
 .topo-icon-upload .topo-hint { flex-basis: 100%; }
 
-/* 网络设备编辑弹窗：分区卡片式，去掉平铺表单的拥挤感 */
-#modal:has(.topo-editor) { width: min(720px, 100%); }
+/* 网络设备编辑弹窗：分区卡片式，去掉平铺表单的拥挤感。
+   内容较长时只滚动中间区，标题（编辑网络设备）与右上角 X 关闭按钮、底部保存栏保持固定可见。 */
+#modal:has(.topo-editor) {
+  width: min(720px, 100%);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+#modal:has(.topo-editor) .modal-head { flex: none; }
+#modal:has(.topo-editor) .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#modal:has(.topo-editor) .modal-foot { flex: none; }
 .topo-editor { display: flex; flex-direction: column; gap: 12px; }
 .te-sec { border: 1px solid var(--line); border-radius: 11px; background: var(--card); overflow: hidden; }
 .te-sec-head { display: flex; align-items: center; gap: 11px; padding: 11px 15px; background: var(--soft); border-bottom: 1px solid var(--line); }
