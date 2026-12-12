@@ -120,6 +120,9 @@ func NewServer(cfg Config) *Server {
 	/* 一次性迁移：把历史随机设备 ID（dev-<时间戳> / d_xxx）改为可读的设备名，
 	   并同步趋势 / 用量 / 授权 / 拓扑数据，便于在数据库和目录里分辨设备。 */
 	s.migrateDeviceIDs()
+	/* 一次性迁移：按设备身份(MAC)清理历史拓扑里的重复节点并回写，
+	   根治「删旧设备换新型号后残留两条同 MAC/IP 记录」的问题。 */
+	s.migrateTopoDedup()
 	// 单后台 poller：每设备一条持久连接，采集结果写入内存 + SQLite + WebSocket。
 	s.poll = newPoller(s)
 	s.mon.onWake = s.poll.wakeNow

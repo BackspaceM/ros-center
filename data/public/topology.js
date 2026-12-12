@@ -1,10 +1,10 @@
 'use strict';
 /* 网络拓扑独立页
    - 层级完全由 parent 关系推导（根之上还能挂上级设备），同层按 IP 升序自动排列
-   - 旁路由设备（bypass）抬到「上级与本层之间」的旁路半层，连线用琥珀点线；上下级关系不变
+   - 旁路设备由用户在「层级关系」里选：显示在目标设备左右下方、纵向略低，用琥珀点线相连，不占独立层级
    - 上下 / 左右两种布局；上下时上级在上、下级在下；左右时上级在左、下级在右
    - 滚轮缩放、拖拽平移、透明画布；节点位置全自动、不可拖动，改层级请编辑「层级关系」
-   - 设备以 DHCP 租约为准：没有租约的设备不显示（根路由器除外）；连线只走层间空隙，不穿过设备
+   - 设备以 DHCP 租约为准：没有租约的设备不显示（根路由器除外）；连线用贝塞尔曲线直连父子，不共用公共横线
    - 双击设备 = 编辑该设备本身（同 id 覆盖，绝不会新增副本）
    - 点击设备只选中并显示实时上下行速率；流量走向由链路动画线条呈现 */
 (function () {
@@ -682,22 +682,63 @@
     const hasLease = (n) => String(n.id || '') === 'root'
       || !!leaseForNode(n) || leaseNodeIds.has(String(n.id || ''));
     const map = new Map();
-    for (const n of autoList) if (!hidden.has(n.id) && hasLease(n)) map.set(n.id, { ...n, auto: true });
+    /* 同一台设备可能在自动发现里留下多条记录（同 MAC 或同 IP，例如手动改层级时生成的副本）。
+       按设备身份（MAC 优先、IP 次之）合并成一条，合并时并集双方的用户设置（旁路/父节点/图标/名称），
+       否则拓扑会显示两张一模一样的卡片（典型症状：出现两个 10.0.0.2）。 */
+    const alias = new Map();
+    const autoByIdentity = new Map();
+    for (const n of autoList) {
+      if (hidden.has(n.id) || !hasLease(n)) continue;
+      const mk = leaseMacKey(n.mac), ik = leaseIpKey(n.ip);
+      const key = mk ? 'mac:' + mk : (ik ? 'ip:' + ik : 'id:' + n.id);
+      const prev = autoByIdentity.get(key);
+      if (!prev) { autoByIdentity.set(key, { ...n, auto: true }); continue; }
+      alias.set(n.id, prev.id);
+      autoByIdentity.set(key, {
+        ...prev,
+        bypass: !!(prev.bypass || n.bypass),
+        parent: prev.parent || n.parent,
+        icon: prev.icon || n.icon,
+        name: prev.name || n.name,
+        note: prev.note || n.note,
+        ipRate: prev.ipRate || n.ipRate,
+      });
+    }
+    for (const n of autoByIdentity.values()) map.set(n.id, n);
+    /* 自定义节点也要按身份去重：删除旧设备(如 mosdns)换成新设备(如 AdGuard)时，
+       后端保存可能残留两条同 MAC/IP 的记录，这里合并成一条，避免拓扑出现两个同名同址卡片。 */
+    const customByIdentity = new Map();
     for (const n of customList) if (!n.deleted && hasLease(n)) {
       /* DHCP 租约为权威、MAC 为锚点：租约的 host-name / address 覆盖本地保存的旧值，
          拓扑中的 IP 与主机名随租约变化，不在此处手工维护。后端已校正一次，这里再兜底。 */
       const l = leaseForNode(n);
       const host = l && l.hostname ? String(l.hostname) : '';
-      const ip = l && l.address ? leaseIpKey(l.address) : '';
-      const mac = l && l.mac ? String(l.mac) : '';
-      /* 同一台设备可能同时以邻居节点和自定义节点出现：自定义节点是人维护的层级，优先，
-         并移除 MAC / IP 相同的自动节点，保证一台设备只出现一次 */
-      const mk = leaseMacKey(n.mac || mac), ik = leaseIpKey(n.ip || ip);
+      const rip = l && l.address ? leaseIpKey(l.address) : '';
+      const rmac = l && l.mac ? String(l.mac) : '';
+      const mk = leaseMacKey(n.mac || rmac), ik = leaseIpKey(n.ip || rip);
+      const key = mk ? 'mac:' + mk : (ik ? 'ip:' + ik : 'id:' + n.id);
+      const merged = { ...n, name: host || n.name, ip: rip || n.ip, mac: rmac || n.mac, auto: autoIds.has(n.id) };
+      const prev = customByIdentity.get(key);
+      if (prev) {
+        /* 同身份的后写覆盖先写的，并把被替换的旧 id 记入 alias 以便修正 parent 引用 */
+        alias.set(prev.id, merged.id);
+        /* 旧记录若是别的节点的 parent，改指向新 id */
+        for (const m of customByIdentity.values()) if (m.parent === prev.id) m.parent = merged.id;
+      }
+      customByIdentity.set(key, merged);
+    }
+    /* custom 优先：移除 MAC / IP 相同的自动节点，再把合并后的 custom 写回 */
+    for (const [key, n] of customByIdentity) {
+      const mk = leaseMacKey(n.mac), ik = leaseIpKey(n.ip);
       for (const [id, cur] of map) {
-        if (id === n.id || !cur.auto) continue;
+        if (!cur.auto) continue;
         if ((mk && leaseMacKey(cur.mac) === mk) || (ik && leaseIpKey(cur.ip) === ik)) map.delete(id);
       }
-      map.set(n.id, { ...n, name: host || n.name, ip: ip || n.ip, mac: mac || n.mac, auto: autoIds.has(n.id) });
+      map.set(n.id, n);
+    }
+    /* 被合并掉的旧 id 若仍是其它节点的 parent，改指向保留的那条，避免层级断链 */
+    if (alias.size) for (const n of map.values()) {
+      if (n.parent && alias.has(n.parent) && map.has(alias.get(n.parent))) n.parent = alias.get(n.parent);
     }
     return [...map.values()];
   }
@@ -769,15 +810,14 @@
       depthOf.set(n.id, d);
       return d;
     };
-    /* 显示槽位 slot：普通节点 = depth×2（偶数），旁路节点 = depth×2−1（奇数），
-       即旁路设备抬到其父层(depth−1 → slot 2d−2)与本层(slot 2d)之间的半层。
-       例如 主路由(depth0→slot0) / 旁路由(depth1 旁路→slot1) / 下级(depth1→slot2，
-       或挂在旁路由下的 depth2→slot4)。slot 升序即「上级→旁路→下级」，自动排序不受影响。 */
+    /* 显示层级：旁路设备不单独占一层，而是挂在其目标设备（parent）的左右下方、纵向略低。
+       普通节点仍按 depth 分层；旁路节点从主层级里剔除，单独在布局末尾相对目标设备定位。 */
+    const bypassIds = new Set(nodes.filter((n) => n.bypass && n.parent && map.has(n.parent)).map((n) => n.id));
     levels = [];
     for (const n of nodes) {
+      if (bypassIds.has(n.id)) continue;
       const d = Math.min(resolve(n, new Set()), 12);
-      const slot = Math.max(0, d * 2 - (n.bypass ? 1 : 0));
-      (levels[slot] || (levels[slot] = [])).push(n);
+      (levels[d] || (levels[d] = [])).push(n);
     }
     /* 同层按 IP 升序排列；上下视图上级在上、左右视图上级在左，下级层级同样按 IP 排 */
     levels.forEach((arr) => {
@@ -809,8 +849,19 @@
     stage.classList.toggle('narrow', narrow);
     const swipeHint = $('topoSwipeHint');
     if (swipeHint) swipeHint.hidden = !narrow;
+    /* 先按目标设备给旁路分组：旁路要在主层级定位时为下层预留空间，
+       否则旁路会被紧接着的下一行主层卡片盖住（典型症状：mihomo 消失）。 */
+    const bpGroups = new Map();
+    for (const n of nodes) {
+      if (!bypassIds.has(n.id)) continue;
+      const arr = bpGroups.get(n.parent) || [];
+      arr.push(n); bpGroups.set(n.parent, arr);
+    }
+    for (const arr of bpGroups.values()) arr.sort(cmpNodeIP);
+
     pos = new Map();
-    let band = 0;
+    let cursor = direction === 'tb' ? 48 + NODE_H / 2 : 56 + NODE_W / 2;
+    const bandStep = direction === 'tb' ? NODE_H + 46 : NODE_W + 64;
     levels.forEach((arr) => {
       if (!arr || !arr.length) return;
       const nodeCross = direction === 'tb' ? NODE_W : NODE_H;
@@ -819,17 +870,61 @@
         const chunk = arr.slice(r * maxPerRow, (r + 1) * maxPerRow);
         const rowSize = (chunk.length - 1) * crossStep + nodeCross;
         const start = (crossSize - rowSize) / 2 + nodeCross / 2;
-        const b = band + r;
-        const depth = direction === 'tb'
-          ? (bandCount === 1 ? baseH / 2 : 48 + NODE_H / 2 + b * (baseH - 96 - NODE_H) / (bandCount - 1))
-          : (bandCount === 1 ? baseW / 2 : 56 + NODE_W / 2 + b * (baseW - 112 - NODE_W) / (bandCount - 1));
+        const along = cursor;
         chunk.forEach((n, i) => {
           const cross = start + i * crossStep;
-          pos.set(n.id, direction === 'tb' ? { x: cross, y: depth } : { x: depth, y: cross });
+          pos.set(n.id, direction === 'tb' ? { x: cross, y: along } : { x: along, y: cross });
         });
+        /* 这一行若有旁路挂在其中的设备上，旁路会落在行下方的左右侧。
+           若剩余空间不够放下旁路卡片，就把下面的主层级整行往下挪，保证不被遮挡。 */
+        let bpRows = 0;
+        for (const n of chunk) if (bpGroups.has(n.id)) {
+          bpRows = Math.max(bpRows, Math.ceil(bpGroups.get(n.id).length / 2));
+        }
+        const extra = bpRows ? bpRows * (NODE_H + 14) : 0;
+        cursor += (direction === 'tb' ? NODE_H + 46 : NODE_W + 64) + extra;
       }
-      band += rows;
     });
+
+    /* 旁路设备：相对目标设备（parent）放到其左侧或右侧、纵向略低一点。
+       同一目标的多个旁路按 IP 升序交替左右、同侧再纵向错开，避免卡片重叠。
+       旁路不占主层级带，因此不参与 band 计数和自动排序；其占用空间已在上方为父节点所在行预留。 */
+    for (const [pid, arr] of bpGroups) {
+      const p = pos.get(pid); if (!p) continue;
+      arr.sort(cmpNodeIP);
+      arr.forEach((n, i) => {
+        const side = i % 2 === 0 ? 1 : -1;      // 偶数放右、奇数放左
+        const rank = Math.floor(i / 2);         // 同侧第几个，纵向依次错开
+        if (direction === 'tb') {
+          pos.set(n.id, {
+            x: p.x + side * (NODE_W + GAP + rank * 0),
+            y: p.y + NODE_H * 0.5 + rank * (NODE_H + 14),
+          });
+        } else {
+          pos.set(n.id, {
+            x: p.x + NODE_W * 0.5 + rank * (NODE_W + 14),
+            y: p.y + side * (NODE_H + GAP),
+          });
+        }
+      });
+    }
+    /* 旁路卡片可能伸到原画布之外：按所有节点（含旁路）的实际包围盒扩展画布并整体平移到正区间，
+       让平移/缩放的钳制范围仍然覆盖整张图。 */
+    const pad = 56;
+    let minX = 0, minY = 0, maxX = baseW, maxY = baseH;
+    for (const p of pos.values()) {
+      minX = Math.min(minX, p.x - NODE_W / 2 - pad);
+      minY = Math.min(minY, p.y - NODE_H / 2 - pad);
+      maxX = Math.max(maxX, p.x + NODE_W / 2 + pad);
+      maxY = Math.max(maxY, p.y + NODE_H / 2 + pad);
+    }
+    if (minX < 0 || minY < 0) {
+      for (const [id, p] of pos) pos.set(id, { x: p.x - minX, y: p.y - minY });
+      maxX -= minX; maxY -= minY; minX = 0; minY = 0;
+    }
+    baseW = maxX; baseH = maxY;
+    const mx2 = Math.max(260, Math.round(baseW * 0.6)), my2 = Math.max(220, Math.round(baseH * 0.6));
+    worldX0 = -mx2; worldY0 = -my2; worldW = baseW + mx2 * 2; worldH = baseH + my2 * 2;
   }
 
   function fitView() { zoom = 1; panX = 0; panY = 0; }
@@ -875,93 +970,8 @@
     return { x: p.x + (side === 'bottom' ? NODE_W / 2 : -NODE_W / 2), y: p.y };
   }
 
-  /* 线段避让：横向 / 纵向线段是否压到其它设备卡片（两端设备本身除外） */
-  function hClear(y, x1, x2, aId, bId) {
-    const lo = Math.min(x1, x2), hi = Math.max(x1, x2);
-    for (const o of nodes) {
-      if (o.id === aId || o.id === bId) continue;
-      const p = pos.get(o.id); if (!p) continue;
-      if (Math.abs(y - p.y) < NODE_H / 2 + 6 && lo < p.x + NODE_W / 2 + 6 && hi > p.x - NODE_W / 2 - 6) return false;
-    }
-    return true;
-  }
-  function vClear(x, y1, y2, aId, bId) {
-    const lo = Math.min(y1, y2), hi = Math.max(y1, y2);
-    for (const o of nodes) {
-      if (o.id === aId || o.id === bId) continue;
-      const p = pos.get(o.id); if (!p) continue;
-      if (Math.abs(x - p.x) < NODE_W / 2 + 6 && lo < p.y + NODE_H / 2 + 6 && hi > p.y - NODE_H / 2 - 6) return false;
-    }
-    return true;
-  }
-  /* 正交折线（圆角），比贝塞尔更可控，横竖段都能落在层间空隙里 */
-  function orthPath(points) {
-    const pts = [];
-    for (const p of points) {
-      const last = pts[pts.length - 1];
-      if (!last || Math.abs(last.x - p.x) > 0.1 || Math.abs(last.y - p.y) > 0.1) pts.push(p);
-    }
-    if (pts.length < 2) return '';
-    let d = `M${pts[0].x} ${pts[0].y}`;
-    for (let i = 1; i < pts.length - 1; i++) {
-      const prev = pts[i - 1], cur = pts[i], next = pts[i + 1];
-      const l1 = Math.hypot(cur.x - prev.x, cur.y - prev.y);
-      const l2 = Math.hypot(next.x - cur.x, next.y - cur.y);
-      const rr = Math.min(12, l1 / 2, l2 / 2);
-      if (rr < 0.5) { d += ` L${cur.x} ${cur.y}`; continue; }
-      const u1x = (cur.x - prev.x) / l1, u1y = (cur.y - prev.y) / l1;
-      const u2x = (next.x - cur.x) / l2, u2y = (next.y - cur.y) / l2;
-      d += ` L${cur.x - u1x * rr} ${cur.y - u1y * rr}`
-        + ` Q${cur.x} ${cur.y} ${cur.x + u2x * rr} ${cur.y + u2y * rr}`;
-    }
-    const last = pts[pts.length - 1];
-    return d + ` L${last.x} ${last.y}`;
-  }
-  /* 连线只走层间空隙：先尝试两层之间的中线；跨多行时走卡片外侧的侧边走廊，避免穿过设备 */
-  function linkPath(a, b, fromId, toId) {
-    const isTB = direction === 'tb';
-    const gap = isTB ? b.y - a.y : b.x - a.x;
-    if (gap >= 12) {
-      const lane = isTB ? (a.y + b.y) / 2 : (a.x + b.x) / 2;
-      const clear = isTB ? hClear(lane, a.x, b.x, fromId, toId) : vClear(lane, a.y, b.y, fromId, toId);
-      if (clear) {
-        return orthPath(isTB
-          ? [a, { x: a.x, y: lane }, { x: b.x, y: lane }, b]
-          : [a, { x: lane, y: a.y }, { x: lane, y: b.y }, b]);
-      }
-    }
-    const ps = nodes.map((o) => pos.get(o.id)).filter(Boolean);
-    if (ps.length) {
-      const minX = Math.min(...ps.map((p) => p.x)) - NODE_W / 2;
-      const maxX = Math.max(...ps.map((p) => p.x)) + NODE_W / 2;
-      const minY = Math.min(...ps.map((p) => p.y)) - NODE_H / 2;
-      const maxY = Math.max(...ps.map((p) => p.y)) + NODE_H / 2;
-      if (isTB && gap >= 24) {
-        /* 先下到本行下方空隙，再沿全局外沿走廊绕过所有卡片，最后从目标行上方空隙进入 */
-        const upper = a.y + NODE_H / 2 + 8, lower = b.y - NODE_H / 2 - 8;
-        for (const cx of [minX - 28, maxX + 28]) {
-          if (hClear(upper, a.x, cx, fromId, toId) && vClear(cx, upper, lower, fromId, toId)
-            && hClear(lower, cx, b.x, fromId, toId)) {
-            return orthPath([a, { x: a.x, y: upper }, { x: cx, y: upper },
-              { x: cx, y: lower }, { x: b.x, y: lower }, b]);
-          }
-        }
-      }
-      if (!isTB && gap >= 24) {
-        /* 左右视图同理：先到本列右侧空隙，沿全局外沿走廊，再从目标列左侧空隙进入 */
-        const near = a.x + NODE_W / 2 + 8, far = b.x - NODE_W / 2 - 8;
-        for (const cy of [minY - 28, maxY + 28]) {
-          if (vClear(near, a.y, cy, fromId, toId) && hClear(cy, near, far, fromId, toId)
-            && vClear(far, cy, b.y, fromId, toId)) {
-            return orthPath([a, { x: near, y: a.y }, { x: near, y: cy },
-              { x: far, y: cy }, { x: far, y: b.y }, b]);
-          }
-        }
-      }
-    }
-    return curve(a, b);
-  }
-
+  /* 连线统一用贝塞尔曲线直连父子两端：不再让同层子节点共用一条横向中线（公共线），
+     每条线各自平滑地从上级连到下级，扇形展开更清晰，也避免横穿其它卡片。 */
   function curve(a, b) {
     /* 连线形状只由两端实际坐标决定；上下/左右按钮只改变布局，不改连线规则 */
     const dx = Math.abs(b.x - a.x), dy = Math.abs(b.y - a.y);
@@ -1028,11 +1038,23 @@
     for (const n of nodes) {
       const parent = n.parent && map.get(n.parent);
       if (!parent || !pos.has(n.id)) continue;
-      const from = edgeOf(parent, 'bottom');
-      const to = edgeOf(n, 'top');
+      const isBypass = !!n.bypass;
+      /* 旁路连线：从目标设备左右侧边引出，斜向连到侧下方的旁路卡片（呼应示意图的虚线旁路）。
+         普通连线从上级底边到下级顶边；全部用贝塞尔曲线直连，不再有公共横线。 */
+      const pp = pos.get(parent.id), np = pos.get(n.id);
+      const from = isBypass
+        ? (direction === 'tb'
+            ? { x: pp.x + (np.x >= pp.x ? NODE_W / 2 : -NODE_W / 2), y: pp.y }
+            : { x: pp.x, y: pp.y + (np.y >= pp.y ? NODE_H / 2 : -NODE_H / 2) })
+        : edgeOf(parent, 'bottom');
+      const to = isBypass
+        ? (direction === 'tb'
+            ? { x: np.x + (np.x >= pp.x ? -NODE_W / 2 : NODE_W / 2), y: np.y }
+            : { x: np.x, y: np.y + (np.y >= pp.y ? -NODE_H / 2 : NODE_H / 2) })
+        : edgeOf(n, 'top');
       /* 涌动速度取决于本条链路的下级设备下行速率；上级设备后加也不影响 */
       const dur = flowDuration(n.id);
-      const d = linkPath(from, to, parent.id, n.id);
+      const d = curve(from, to);
       /* 物理链路=蓝色实线、无线链路=紫色虚线、旁路链路=琥珀色点线（与图例 / 编辑选项一致） */
       const lt = linkTypeOf(n, parent);
       const linkCls = lt === 'bypass' ? 'lnk-bypass' : lt === 'wireless' ? 'lnk-wireless' : 'lnk-physical';
@@ -1720,7 +1742,8 @@
     const parentOpts = others.map((n) => `<option value="${esc(n.id)}"${node.parent === n.id ? ' selected' : ''}>${esc(n.name)}</option>`).join('');
     iconUrl = node.icon || '';
     iconLabel = (iconLib.find((x) => x.url === iconUrl) || {}).label || '';
-    const relationDefault = node.parent ? 'child' : 'top';
+    /* 旁路由用户在「层级关系」里自己选（作为目标设备的旁路），不是独立开关 */
+    const relationDefault = node.bypass ? 'bypass' : (node.parent ? 'child' : 'top');
     const section = (num, title, sub, inner) => `<section class="te-sec"><div class="te-sec-head"><span class="te-sec-num">${num}</span><div><h4>${esc(title)}</h4><p>${esc(sub)}</p></div></div><div class="te-sec-body">${inner}</div></section>`;
     const field = (label, ctrl, hint) => `<div class="te-field"><label>${esc(label)}</label>${ctrl}${hint ? `<div class="te-hint">${esc(hint)}</div>` : ''}</div>`;
     /* 租约权威字段：主机名 / 备注 / IP / MAC 一律只读展示，不做成输入框（避免误以为能改） */
@@ -1741,15 +1764,14 @@
       ${section('2', L('层级与连接', 'Hierarchy & links'), L('决定设备在拓扑中的位置与连线', 'Where the device sits and how it connects'), `
         ${field(L('层级关系', 'Hierarchy'), `<select id="tnRelation">
           <option value="child"${relationDefault === 'child' ? ' selected' : ''}>${esc(L('作为目标设备的下级', 'Child of selected device'))}</option>
+          <option value="bypass"${relationDefault === 'bypass' ? ' selected' : ''}>${esc(L('作为目标设备的旁路', 'Bypass of selected device'))}</option>
           <option value="parent">${esc(L('作为目标设备的上级', 'Parent of selected device'))}</option>
           <option value="top"${relationDefault === 'top' ? ' selected' : ''}>${esc(L('独立顶层', 'Standalone top level'))}</option>
-        </select>`, L('选择「上级」可把现有设备挂到新设备下面，例如给主路由加光猫', 'Choose "Parent" to put a device under this one (e.g. ONT above router)'))}
+        </select>`, L('选「旁路」后，本设备显示在目标设备左右下方、用虚线相连（如旁路由挂在主路由侧下方）；选「上级」可把现有设备挂到新设备下面', 'Choose "Bypass" to show this device below-left/right of the target with a dashed link (e.g. a旁router aside the main router); "Parent" puts a device under this one'))}
           ${field(L('链路类型', 'Link type'), `<select id="tnLinkType">
             <option value="physical"${linkTypeOf(node) === 'physical' ? ' selected' : ''}>${esc(L('物理链路（实线）', 'Physical (solid)'))}</option>
             <option value="wireless"${linkTypeOf(node) === 'wireless' ? ' selected' : ''}>${esc(L('无线链路（虚线）', 'Wireless (dashed)'))}</option>
-            <option value="bypass"${linkTypeOf(node) === 'bypass' ? ' selected' : ''}>${esc(L('旁路链路（琥珀虚线）', 'Bypass link (amber dashed)'))}</option>
-          </select>`, L('决定与上级设备之间连线的样式与颜色', 'Sets the style and color of the line to the parent'))}
-        ${field(L('旁路由（旁路层级）', 'Bypass gateway'), `<label class="te-switch-row"><span class="te-switch-text"><b>${esc(L('作为旁路上移半层', 'Raise to bypass tier'))}</b><small>${esc(L('开启后显示在上级与下级之间的旁路层，连线用琥珀虚线；上下级关系不变，下级仍直连原上级', 'Shows this device on a bypass tier between its parent and children with an amber dashed link; hierarchy unchanged'))}</small></span><span class="upd-switch"><input type="checkbox" id="tnBypass"${node.bypass ? ' checked' : ''}><i></i></span></label>`)}
+          </select>`, L('决定与目标设备之间连线的样式与颜色；旁路设备自动使用旁路虚线', 'Sets the link style and color to the target; bypass devices always use the bypass dashed line'))}
         ${field(L('目标设备', 'Target device'), `<select id="tnParent">${parentOpts}</select>`)}
       `)}
       ${section('3', L('流量', 'Traffic'), L('选择实时速率的采集方式', 'Choose how the live rate is measured'), `
@@ -1792,9 +1814,10 @@
       $('tnSave').onclick = async () => {
         const relation = $('tnRelation').value, targetId = $('tnParent').value;
         const myId = node.id;
-        /* 编辑时保持原有上级，除非用户明确改了层级关系或目标设备 */
+        /* 编辑时保持原有上级，除非用户明确改了层级关系或目标设备。
+           旁路与下级都指向「目标设备」作为 parent，仅视觉布局与连线样式不同。 */
         let parent = node.parent || null;
-        if (relation === 'child') parent = targetId || null;
+        if (relation === 'child' || relation === 'bypass') parent = targetId || null;
         else if (relation === 'top') parent = null;
         if (parent === myId || (parent && isDescendantOf(parent, myId))) {
           toast(L('该层级关系会形成循环', 'This hierarchy would create a cycle'), 'err'); return;
@@ -1807,7 +1830,7 @@
           ports: Array.isArray(node.ports) ? node.ports.slice() : [],
           iface: node.iface || '', icon: iconUrl, note: node.note || '',
           ipRate: !!($('tnIpRate') && $('tnIpRate').checked),
-          bypass: !!($('tnBypass') && $('tnBypass').checked),
+          bypass: relation === 'bypass',
           linkType: ($('tnLinkType') && $('tnLinkType').value) || linkTypeOf(node),
           deleted: false,
         };
