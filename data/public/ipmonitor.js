@@ -281,8 +281,8 @@
 
           <div class="tab-panel on" data-panel="hosts">
             <div class="table-scroll"><table class="dt">
-              <colgroup><col style="width:23%"><col style="width:9%"><col style="width:12%"><col style="width:12%"><col style="width:13%"><col style="width:15%"><col style="width:10%"><col></colgroup>
-              <thead><tr><th>${esc(L('主机', 'Host'))}</th><th class="r">${esc(L('连接', 'Conns'))}</th><th class="r">${esc(L('下行', 'Down'))}</th><th class="r">${esc(L('上行', 'Up'))}</th><th class="r">${esc(L('总速率', 'Total'))}</th><th>${esc(L('占比', 'Share'))}</th><th>${esc(L('趋势', 'Trend'))}</th><th></th></tr></thead>
+              <colgroup><col style="width:23%"><col style="width:9%"><col style="width:12%"><col style="width:12%"><col style="width:13%"><col style="width:15%"><col></colgroup>
+              <thead><tr><th>${esc(L('主机', 'Host'))}</th><th class="r">${esc(L('连接', 'Conns'))}</th><th class="r">${esc(L('下行', 'Down'))}</th><th class="r">${esc(L('上行', 'Up'))}</th><th class="r">${esc(L('总速率', 'Total'))}</th><th>${esc(L('占比', 'Share'))}</th><th>${esc(L('趋势', 'Trend'))}</th></tr></thead>
               <tbody id="ipmHostBody"></tbody>
             </table></div>
             <div class="table-foot" id="ipmHostFoot"></div>
@@ -365,13 +365,6 @@
     if (s) { s.value = query; s.oninput = () => { query = s.value.trim().toLowerCase(); hostPage = 1; paintHosts(); }; }
     const menu = el('ipmMenu');
     if (menu) menu.onclick = () => openCardMenu(menu);
-    const body = el('ipmHostBody');
-    if (body) body.onclick = (e) => {
-      const b = e.target.closest('[data-edit]');
-      if (!b) return;
-      navigate('topology');
-      setTimeout(() => { if (typeof window.openTopologyEditorById === 'function') window.openTopologyEditorById(b.dataset.edit); }, 250);
-    };
   }
   function openCardMenu(anchor) {
     UI.openMenu(anchor, [
@@ -465,7 +458,7 @@
     const shown = filtered.slice(start, start + HOST_PAGE_SIZE);
 
     if (!shown.length) {
-      body.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--v2-faint);height:56px">${esc(rows.length ? L('没有匹配的主机', 'No matching host') : L('暂无设备开启 IP 测速。请到网络拓扑中编辑设备，填写 IP 并勾选「按 IP 实时测速」。', 'No devices with IP monitoring yet. Enable "Live rate by IP" in topology.'))}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--v2-faint);height:56px">${esc(rows.length ? L('没有匹配的主机', 'No matching host') : L('暂无设备开启 IP 测速。请到网络拓扑中编辑设备，填写 IP 并勾选「按 IP 实时测速」。', 'No devices with IP monitoring yet. Enable "Live rate by IP" in topology.'))}</td></tr>`;
       const foot = el('ipmHostFoot'); if (foot) foot.textContent = '';
       return;
     }
@@ -482,7 +475,6 @@
         <td class="r"><span class="cell-num"><b>${mbps(totalBps)} Mbps</b><small>${esc(L('合计', 'Total'))}</small></span></td>
         <td><div class="share"><span class="bar"><i style="width:${pct.toFixed(1)}%"></i></span><span>${pct.toFixed(1)}%</span></div></td>
         <td class="r">${miniSpark(h, 'var(--v2-accent)')}</td>
-        <td>${state.authRole === 'read' ? '' : `<button class="row-more" type="button" data-edit="${esc(r.id)}" title="${esc(L('在网络拓扑中编辑', 'Edit in topology'))}"><svg class="i" style="width:14px;height:14px"><use href="#i-more"/></svg></button>`}</td>
       </tr>`;
     }).join('');
     /* 翻页按钮与 DHCP/DNS 租约·解析卡片同款：上一页 / 当前页 / 下一页 */

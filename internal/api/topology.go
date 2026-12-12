@@ -347,9 +347,6 @@ func (s *Server) autoTopology(d *device, demo bool) ([]map[string]any, []map[str
 			if v, ok := cn["anim"]; ok {
 				node["anim"] = v
 			}
-			if v, ok := cn["order"]; ok {
-				node["order"] = v
-			}
 			if v, ok := cn["note"]; ok && fmt.Sprint(v) != "" {
 				node["note"] = v
 			}

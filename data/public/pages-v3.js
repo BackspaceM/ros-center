@@ -25,7 +25,7 @@
   }
 
   /* ---------- 数据采集保留策略（RouterOS设置 → 数据采集保留） ---------- */
-  const DP = { data: null, err: '', loading: false };
+  const DP = { data: null, retention: null, err: '', loading: false };
   function fmtBytes(n) {
     n = num(n); if (n < 1024) return n + ' B';
     if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
@@ -35,8 +35,16 @@
   async function loadDataPolicy() {
     if (DP.loading) return;
     DP.loading = true;
-    try { DP.data = await api('/api/data-policy'); DP.err = ''; }
-    catch (e) { DP.err = (e && e.message) || '加载失败'; }
+    try {
+      /* 设备采样策略 + DPI 识别数据保留期，统一在「采集策略」弹窗里管理 */
+      const [data, dpiView] = await Promise.all([
+        api('/api/data-policy'),
+        api('/api/dpi/admin/settings').catch(() => null),
+      ]);
+      DP.data = data;
+      if (dpiView && dpiView.retention) DP.retention = dpiView.retention;
+      DP.err = '';
+    } catch (e) { DP.err = (e && e.message) || '加载失败'; }
     DP.loading = false;
     if (state.section === 'webuiSettings') paintDataPolicyInto();
   }
@@ -224,28 +232,70 @@
   }
   function openDataPolicyForm() {
     const d = DP.data || {};
-    const cur = d.policy || 'month';
+    const cur = d.policy || 'twoyear';
+    const rt = DP.retention || {};
+    const rtv = (k, def) => num(rt[k] || def);
     UI.openForm({
       title: L('采集策略', 'Collection policy'),
-      sub: L('作用于全部设备的采样数据保留策略', 'Retention policy applied to all devices'),
-      note: L('数据统一存于 SQLite。天=今日、周=本周、月=本月、年=本年、两年=本年+去年、永久=不清理；跨周期后旧数据自动清理。', 'Stored in SQLite. Day=today, week=this week, month=this month, year=this year, two years=this+last year, forever=never purge; old periods are purged automatically.'),
+      sub: L('统一管理各类历史数据的保留时长', 'How long each kind of history is kept'),
+      note: L('只影响历史数据能回看多久，不影响实时监控。缩短并保存后会立即清理过期数据并释放磁盘。', 'Affects how far back history goes, not live monitoring. Shorter values purge expired data right after saving.'),
       fields: [
-        { key: 'policy', label: L('采集策略', 'Retention policy'), type: 'select', value: cur,
+        { type: 'heading', label: L('设备流量', 'Device traffic') },
+        { key: 'policy', type: 'select', value: cur,
+          label: L('趋势与用量统计', 'Trends & usage'),
           options: [
-            { value: 'day', label: L('天', 'Day') },
-            { value: 'week', label: L('周', 'Week') },
-            { value: 'month', label: L('月', 'Month') },
-            { value: 'year', label: L('年', 'Year') },
-            { value: 'twoyear', label: L('两年', 'Two years') },
-            { value: 'forever', label: L('永久', 'Forever') }
+            { value: 'day', label: L('最近 1 天', 'Last 1 day') },
+            { value: 'week', label: L('最近 7 天', 'Last 7 days') },
+            { value: 'month', label: L('最近 31 天', 'Last 31 days') },
+            { value: 'year', label: L('最近 1 年', 'Last 1 year') },
+            { value: 'twoyear', label: L('最近 2 年', 'Last 2 years') },
+            { value: 'forever', label: L('永久保留', 'Keep forever') }
           ],
-          hint: L('按所选范围保留，跨周期后旧数据自动清理；永久不清理', 'Keeps the selected range; old periods are purged at the boundary; forever never purges') }
+          hint: L('影响：流量趋势、用量统计（按小时/天/月汇总），跨月不丢数据', 'Affects traffic trends & usage stats; no loss across months') },
+        { key: 'fixed10s', type: 'text', value: L('固定 2 天', 'Fixed 2 days'), disabled: true,
+          label: L('实时明细（10 秒）', 'Live detail (10s)'),
+          hint: L('影响：最近 1 小时 / 24 小时实时曲线，不可修改', 'Affects last-1h/24h live charts; fixed') },
+        { key: 'fixedRes', type: 'text', value: L('固定 2 天', 'Fixed 2 days'), disabled: true,
+          label: L('CPU / 内存采样', 'CPU / memory samples'),
+          hint: L('影响：设备资源监控曲线，不可修改', 'Affects device resource charts; fixed') },
+        { type: 'heading', label: L('识别数据（DPI）', 'DPI data'), hint: L('单位：天，1–3650', 'Days, 1–3650') },
+        { key: 'rtHour', type: 'number', min: 1, max: 3650, step: 1, value: rtv('hour', 2),
+          label: L('小时汇总', 'Hourly rollup'), hint: L('影响：今日、昨日流量趋势', 'Affects today/yesterday trends') },
+        { key: 'rtDay', type: 'number', min: 1, max: 3650, step: 1, value: rtv('day', 31),
+          label: L('天汇总', 'Daily rollup'), hint: L('影响：本周、本月、近 7/30 天排行与趋势', 'Affects week/month/7d/30d rankings') },
+        { key: 'rtDomain', type: 'number', min: 1, max: 3650, step: 1, value: rtv('domain', 31),
+          label: L('域名明细', 'Domain detail'), hint: L('影响：访问目标排行', 'Affects destination rankings') },
+        { key: 'rtLog', type: 'number', min: 1, max: 3650, step: 1, value: rtv('log', 31),
+          label: L('访问日志', 'Access log'), hint: L('影响：访问记录、成员与设备详情', 'Affects access records & member details') },
+        { key: 'rtUnmatched', type: 'number', min: 1, max: 3650, step: 1, value: rtv('unmatched', 2),
+          label: L('未匹配诊断', 'Unmatched diagnostics'), hint: L('影响：未识别流量的排查线索', 'Affects unidentified traffic triage') }
       ],
       submitLabel: L('保存并应用', 'Save & apply'),
       onSubmit: async (v) => {
-        try { await api('/api/data-policy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ policy: v.policy || 'month' }) });
-          UI.toast(L('采集策略已保存，已应用到全部设备', 'Collection policy saved for all devices'), 'ok'); loadDataPolicy();
-        } catch (e) { UI.toast((e && e.message) || '保存失败', 'err'); return false; }
+        const defs = [
+          ['rtHour', 'hour', 2], ['rtDay', 'day', 31],
+          ['rtDomain', 'domain', 31], ['rtLog', 'log', 31], ['rtUnmatched', 'unmatched', 2],
+        ];
+        const retention = {};
+        for (const [id, key] of defs) {
+          const n = Math.round(Number(v[id]));
+          if (!Number.isFinite(n) || n < 1 || n > 3650) {
+            UI.toast(L('保留天数需在 1–3650 之间', 'Days must be 1–3650'), 'warn');
+            return false;
+          }
+          retention[key] = n;
+        }
+        let ok = true;
+        try {
+          await api('/api/data-policy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ policy: v.policy || 'twoyear' }) });
+        } catch (e) { ok = false; UI.toast((e && e.message) || L('设备流量策略保存失败', 'Failed to save device policy'), 'danger'); }
+        try {
+          await api('/api/dpi/admin/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ retention }) });
+        } catch (e) { ok = false; UI.toast((e && e.message) || L('识别数据保留期保存失败', 'Failed to save DPI retention'), 'danger'); }
+        if (!ok) return false;
+        UI.toast(L('采集策略已保存并立即生效', 'Collection policy saved & applied'), 'success');
+        loadDataPolicy();
+        return true;
       }
     });
   }

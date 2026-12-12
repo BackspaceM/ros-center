@@ -25,10 +25,6 @@ type Store struct {
 }
 
 const dpiSchema = `
-CREATE TABLE IF NOT EXISTS traffic_minute (ts INTEGER NOT NULL, host TEXT NOT NULL, app TEXT NOT NULL,
-  up INTEGER NOT NULL DEFAULT 0, down INTEGER NOT NULL DEFAULT 0, flows INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (ts, host, app)) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS ix_tmin_host_ts ON traffic_minute(host, ts);
 CREATE TABLE IF NOT EXISTS traffic_hour (ts INTEGER NOT NULL, host TEXT NOT NULL, app TEXT NOT NULL,
   up INTEGER NOT NULL DEFAULT 0, down INTEGER NOT NULL DEFAULT 0, flows INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (ts, host, app)) WITHOUT ROWID;
@@ -113,6 +109,9 @@ func OpenStore(dataDir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	/* 分钟明细已停写：早期版本每秒级窗口会为「终端×应用」落一行，但从未有页面
+	   或接口按分钟读取。旧库启动时直接删表，释放占用；失败不影响启动（下次再试）。 */
+	_, _ = db.Exec(`DROP TABLE IF EXISTS traffic_minute`)
 	return &Store{db: db, DataDir: dataDir}, nil
 }
 
@@ -174,6 +173,13 @@ func (s *Store) Compact() (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// CheckpointWAL 把 WAL 合并回主库并截断 -wal 文件。WAL 的自动 checkpoint 是 PASSIVE，
+// 只复用帧、从不缩小文件；定期 TRUNCATE 才能让 -wal 的磁盘占用归零。
+// 有活跃读者时 TRUNCATE 可能返回 busy（checkpoint 部分仍生效，不报错），下次再试即可。
+func (s *Store) CheckpointWAL() {
+	_, _ = s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 }
 
 // FreelistPages 返回当前空闲页数，供按需求判断是否需要回收。
@@ -547,9 +553,9 @@ func (s *Store) WritePayload(p *Payload) error {
 		return err
 	}
 	defer tx.Rollback()
-	m, h, d := p.TS[0], p.TS[1], p.TS[2]
+	h, d := p.TS[1], p.TS[2]
 
-	// 流量三张表
+	// 流量表（按小时 / 天两级；分钟明细已停写）
 	type appBuf struct {
 		host, app       string
 		up, down, flows int64
@@ -561,7 +567,7 @@ func (s *Store) WritePayload(p *Payload) error {
 	for _, spec := range []struct {
 		table string
 		ts    int64
-	}{{"traffic_minute", m}, {"traffic_hour", h}, {"traffic_day", d}} {
+	}{{"traffic_hour", h}, {"traffic_day", d}} {
 		stmt, err := tx.Prepare(`INSERT INTO ` + spec.table + `(ts,host,app,up,down,flows) VALUES(?,?,?,?,?,?)
 			ON CONFLICT(ts,host,app) DO UPDATE SET up=up+excluded.up, down=down+excluded.down, flows=flows+excluded.flows`)
 		if err != nil {
@@ -780,17 +786,21 @@ func (s *Store) DumpDNS(now int64) (map[string]dnsEntry, error) {
 	return out, rows.Err()
 }
 
-// Retention 天：分钟 2 / 小时 31 / 天 31 / 域名 31 / 日志 31；网页设置里的留存可覆盖
+// Retention 天：小时 2 / 天 31 / 域名 31 / 日志 31 / 未匹配诊断 2；网页设置里的留存可覆盖。
+// 小时明细只服务「今日 / 昨日」趋势；天、域名、日志需覆盖「本月 / 近 30 天」。
 type Retention struct {
-	Minute, Hour, Day, Domain, Log int
+	Hour, Day, Domain, Log, Unmatched int
 }
 
 func (s *Store) Retention() Retention {
-	r := Retention{Minute: 2, Hour: 31, Day: 31, Domain: 31, Log: 31}
+	r := Retention{Hour: 2, Day: 31, Domain: 31, Log: 31, Unmatched: 2}
 	if v, ok := s.GetSetting("retention"); ok {
 		var saved map[string]int
 		if json.Unmarshal([]byte(v), &saved) == nil {
-			for k, dst := range map[string]*int{"minute": &r.Minute, "hour": &r.Hour, "day": &r.Day, "domain": &r.Domain, "log": &r.Log} {
+			for k, dst := range map[string]*int{
+				"hour": &r.Hour, "day": &r.Day,
+				"domain": &r.Domain, "log": &r.Log, "unmatched": &r.Unmatched,
+			} {
 				if n, ok := saved[k]; ok && n > 0 {
 					*dst = n
 				}
@@ -798,6 +808,18 @@ func (s *Store) Retention() Retention {
 		}
 	}
 	return r
+}
+
+// SaveRetention 持久化网页上配置的保留天数；保存后 flushLoop 会立即清理一次，之后按整点执行。
+func (s *Store) SaveRetention(r Retention) error {
+	raw, err := json.Marshal(map[string]int{
+		"hour": r.Hour, "day": r.Day,
+		"domain": r.Domain, "log": r.Log, "unmatched": r.Unmatched,
+	})
+	if err != nil {
+		return err
+	}
+	return s.PutSetting("retention", string(raw))
 }
 
 func (s *Store) Cleanup(retentionOverride *Retention) error {
@@ -812,11 +834,10 @@ func (s *Store) Cleanup(retentionOverride *Retention) error {
 		days  int
 		pk    []string
 	}{
-		{"traffic_minute", "ts", r.Minute, []string{"ts", "host", "app"}},
 		{"traffic_hour", "ts", r.Hour, []string{"ts", "host", "app"}},
 		{"traffic_day", "ts", r.Day, []string{"ts", "host", "app"}},
 		{"host_domain_day", "ts", r.Domain, []string{"ts", "host", "domain"}},
-		{"unmatched_day", "ts", 30, []string{"ts", "host", "proto", "port", "kind", "app"}},
+		{"unmatched_day", "ts", r.Unmatched, []string{"ts", "host", "proto", "port", "kind", "app"}},
 		{"domain_geo", "updated", r.Domain, []string{"domain"}},
 		{"access_log", "ts_start", r.Log, []string{"id"}},
 	}
@@ -850,6 +871,16 @@ func (s *Store) Cleanup(retentionOverride *Retention) error {
 			}
 		}
 	}
+	// 终端元数据：90 天（或 2 倍天级保留）内没再出现的匿名终端可以清掉，
+	// 避免 IPv6 隐私地址轮换等场景无限积累；绑定过人员或设置过别名的保留。
+	hostDays := 90
+	if r.Day*2 > hostDays {
+		hostDays = r.Day * 2
+	}
+	hostCut := now - int64(hostDays)*86400
+	_, _ = s.db.Exec(`DELETE FROM hosts WHERE COALESCE(last_seen, first_seen, 0) < ?
+		AND COALESCE(alias,'')=''
+		AND key NOT IN (SELECT host FROM person_devices)`, hostCut)
 	_, err := s.db.Exec(`DELETE FROM dns_cache WHERE expires < ?`, now)
 	return err
 }
@@ -1109,11 +1140,10 @@ func (s *Store) RulesUnion(source, kind, q string, offset, limit int) ([]RuleRow
 		COALESCE(e.app_name,''), COALESCE(e.category,''), 0, 0
 		FROM lib_entries e JOIN lib_sources s ON s.id=e.lib_id WHERE s.enabled=1)`
 	whereSQL := strings.Join(where, " AND ")
-	var total int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM `+from+` WHERE `+whereSQL, args...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	rows, err := s.db.Query(`SELECT src, rid, lib_id, lib_name, kind, pattern, app_id, app_name, category, created, share
+	// COUNT(*) OVER() 与分页共用一次扫描/排序（lib_entries 百万行时省掉整趟 COUNT），
+	// SQLite 会在 LIMIT 之前按 WHERE 后的全集计算窗口计数。
+	rows, err := s.db.Query(`SELECT src, rid, lib_id, lib_name, kind, pattern, app_id, app_name, category, created, share,
+		COUNT(*) OVER() AS total
 		FROM `+from+` WHERE `+whereSQL+` ORDER BY (src='lib'), lib_id, app_id, pattern LIMIT ? OFFSET ?`,
 		append(args, limit, offset)...)
 	if err != nil {
@@ -1121,13 +1151,23 @@ func (s *Store) RulesUnion(source, kind, q string, offset, limit int) ([]RuleRow
 	}
 	defer rows.Close()
 	var out []RuleRow
+	total := 0
 	for rows.Next() {
 		var r RuleRow
+		var n int64
 		if err := rows.Scan(&r.Src, &r.ID, &r.LibID, &r.LibName, &r.Kind, &r.Pattern, &r.AppID,
-			&r.AppName, &r.Category, &r.Created, &r.Share); err != nil {
+			&r.AppName, &r.Category, &r.Created, &r.Share, &n); err != nil {
 			return nil, 0, err
 		}
+		total = int(n)
 		out = append(out, r)
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	// 越界页没有行，窗口计数拿不到，退回 COUNT 查询补齐总数（低频路径）。
+	if total == 0 && offset > 0 {
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM `+from+` WHERE `+whereSQL, args...).Scan(&total)
+	}
+	return out, total, nil
 }

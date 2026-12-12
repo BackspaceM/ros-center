@@ -853,4 +853,7 @@ func ClearInsightCache() {
 	insightCache = map[string]insightCacheEntry{}
 	insightCacheMu.Unlock()
 	clearRulesStatsCache()
+	clearLibUnionCache()
+	// 后台重算 / 识别库自动更新走这里（不经 HTTP 写操作），同步清空统计响应快照
+	InvalidateRespCache()
 }

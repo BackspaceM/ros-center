@@ -56,6 +56,8 @@
 .ui-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .ui-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .ui-field.full { grid-column: 1 / -1; }
+.ui-field.ui-heading { margin-top: 4px; gap: 2px; }
+.ui-field.ui-heading b { font-size: 11px; color: var(--v2-ink); }
 .ui-field > span { font-size: 10px; font-weight: 600; color: var(--v2-muted); letter-spacing: .01em; }
 .ui-field > span em { font-style: normal; color: var(--v2-red); margin-left: 2px; }
 .ui-field input, .ui-field select, .ui-field textarea {

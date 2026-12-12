@@ -142,7 +142,6 @@ type Payload struct {
 	Visits   []VisitRow
 	VisitUpd []VisitRow
 	DNS      map[string]dnsEntry
-	Finished []VisitRow
 	FailTS   int64
 }
 
@@ -364,7 +363,6 @@ func (e *Engine) dropHostLocked(key string) {
 		delete(p.Seen, key)
 		p.Visits = dropVisitRows(p.Visits, key)
 		p.VisitUpd = dropVisitRows(p.VisitUpd, key)
-		p.Finished = dropVisitRows(p.Finished, key)
 	}
 }
 
@@ -384,7 +382,7 @@ func dropVisitRows(rows []VisitRow, key string) []VisitRow {
 // purgeHostDB 删除某终端在数据库里的历史记录
 func (e *Engine) purgeHostDB(key string) {
 	db := e.svc.DB.DB()
-	for _, table := range []string{"traffic_minute", "traffic_hour", "traffic_day", "host_domain_day", "unmatched_day", "access_log"} {
+	for _, table := range []string{"traffic_hour", "traffic_day", "host_domain_day", "unmatched_day", "access_log"} {
 		if _, err := db.Exec("DELETE FROM "+table+" WHERE host=?", key); err != nil {
 			log.Printf("[dpi] 清理 %s 的 %s 失败：%v", key, table, err)
 		}
@@ -811,16 +809,11 @@ type visitOut struct {
 	dirty   bool
 }
 
-// takeVisits 调用方持有 e.mu。返回 (要插入的行, 要更新的行, 已结束的行)
-func (e *Engine) takeVisits(now float64, final bool) ([]VisitRow, []VisitRow, []VisitRow) {
+// takeVisits 调用方持有 e.mu。返回 (要插入的行, 要更新的行)
+func (e *Engine) takeVisits(now float64, final bool) ([]VisitRow, []VisitRow) {
 	var outs []visitOut
-	var finished []VisitRow
 	for _, c := range e.closed {
-		row := c.v.row(c.k)
-		if row.Up != 0 || row.Down != 0 {
-			finished = append(finished, row)
-		}
-		outs = append(outs, visitOut{row, c.v.written, c.v.dirty})
+		outs = append(outs, visitOut{c.v.row(c.k), c.v.written, c.v.dirty})
 	}
 	e.closed = nil
 	for _, k := range e.visitOrd {
@@ -830,18 +823,10 @@ func (e *Engine) takeVisits(now float64, final bool) ([]VisitRow, []VisitRow, []
 		}
 		switch {
 		case final || now-v.last > VisitGap:
-			row := v.row(k)
-			if row.Up != 0 || row.Down != 0 {
-				finished = append(finished, row)
-			}
-			outs = append(outs, visitOut{row, v.written, v.dirty})
+			outs = append(outs, visitOut{v.row(k), v.written, v.dirty})
 			delete(e.visits, k)
 		case v.last-v.start > VisitSplit:
-			row := v.row(k)
-			if row.Up != 0 || row.Down != 0 {
-				finished = append(finished, row)
-			}
-			outs = append(outs, visitOut{row, v.written, v.dirty})
+			outs = append(outs, visitOut{v.row(k), v.written, v.dirty})
 			v.start, v.conns, v.up, v.down = v.last, 0, 0, 0
 			v.id = e.nextVid()
 			v.written, v.dirty = false, false
@@ -870,7 +855,7 @@ func (e *Engine) takeVisits(now float64, final bool) ([]VisitRow, []VisitRow, []
 			ins = append(ins, o.row)
 		}
 	}
-	return ins, upd, finished
+	return ins, upd
 }
 
 func (e *Engine) SessionList() []map[string]interface{} {
@@ -1138,7 +1123,7 @@ func (e *Engine) Flush(final bool) {
 	now := float64(time.Now().UnixNano()) / 1e9
 
 	e.mu.Lock()
-	visits, visitUpd, finished := e.takeVisits(now, final)
+	visits, visitUpd := e.takeVisits(now, final)
 	buf := e.buf
 	e.buf = map[bufKey][3]int64{}
 	dom := e.dom
@@ -1207,12 +1192,18 @@ func (e *Engine) Flush(final bool) {
 	p := &Payload{
 		TS:  [3]int64{e.svc.TU.MinuteBucket(ref), e.svc.TU.HourBucket(ref), e.svc.TU.DayBucket(ref)},
 		Buf: buf, Dom: dom, DomIP: domIP, Seen: seen, IPDest: ipdest, Unm: unm,
-		Visits: visits, VisitUpd: visitUpd, DNS: e.DNS.TakeDirty(), Finished: finished,
+		Visits: visits, VisitUpd: visitUpd, DNS: e.DNS.TakeDirty(),
 	}
 
-	// 上次落库失败遗留的数据按各自的时间桶排队、依次写入；数据库故障超过 2 小时的部分放弃
+	// 空窗口不排队：没有流量/DNS/访问变化时，写空事务并递增数据版本只会让统计响应
+	// 缓存全部失效，空闲期白白重算。遗留待写队列非空时仍照常合并写入。
 	queue := make([]*Payload, 0, len(e.pending)+1)
-	for _, old := range append(append([]*Payload{}, e.pending...), p) {
+	all := append([]*Payload{}, e.pending...)
+	if !payloadEmpty(p) {
+		all = append(all, p)
+	}
+	// 上次落库失败遗留的数据按各自的时间桶排队、依次写入；数据库故障超过 2 小时的部分放弃
+	for _, old := range all {
 		if old.FailTS > 0 && now-float64(old.FailTS) > PendingMaxAge {
 			log.Printf("[dpi] 数据库长时间写不进去，放弃遗留的 %d 条访问、%d 组流量", len(old.Visits), len(old.Buf))
 			continue
@@ -1239,13 +1230,25 @@ func (e *Engine) Flush(final bool) {
 			return
 		}
 	}
+	// 落库成功后递增数据版本：让统计响应快照立即失效，保证 UI 看到的是最新已落库数据。
+	// 未失败（上面已 return）且 queue 非空时才递增，避免空窗口制造无谓失效。
+	if len(queue) > 0 {
+		BumpDataVersion()
+	}
+}
+
+// payloadEmpty 判断一次 flush 是否没有任何可落库的数据。
+func payloadEmpty(p *Payload) bool {
+	return len(p.Buf) == 0 && len(p.Dom) == 0 && len(p.DomIP) == 0 && len(p.Seen) == 0 &&
+		len(p.IPDest) == 0 && len(p.Unm) == 0 && len(p.DNS) == 0 && len(p.Visits) == 0 &&
+		len(p.VisitUpd) == 0
 }
 
 // mergePayload 把两次分钟窗口的落库数据合并成一份（a 较早）：数值累加、seen/DNS 取较新的，访问行拼接
 func mergePayload(a, b *Payload) *Payload {
 	out := &Payload{TS: b.TS, DomIP: map[string]string{}, Buf: map[bufKey][3]int64{}, Dom: map[domKey]int64{},
 		IPDest: map[ipdstKey]int64{}, Unm: map[unmKey][3]int64{}, Seen: map[string]seenRow{},
-		DNS: map[string]dnsEntry{}, VisitUpd: nil, Visits: nil, Finished: nil}
+		DNS: map[string]dnsEntry{}, VisitUpd: nil, Visits: nil}
 	for k, v := range b.Buf {
 		out.Buf[k] = v
 	}
@@ -1309,7 +1312,6 @@ func mergePayload(a, b *Payload) *Payload {
 	for k, v := range b.DNS {
 		out.DNS[k] = v
 	}
-	out.Finished = append(append([]VisitRow{}, a.Finished...), b.Finished...)
 	return out
 }
 

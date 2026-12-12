@@ -103,6 +103,26 @@ func ApplyPending(dataDir string) (bool, error) {
 	return true, nil
 }
 
+// convertAutoVacuum 把旧库（无 auto_vacuum）一次性转为 incremental：设置模式后
+// VACUUM 按新模式重建文件并回收历史空闲页，最后截断 WAL。已是 incremental 时跳过。
+func convertAutoVacuum(db *sql.DB) error {
+	var mode int
+	if err := db.QueryRow(`PRAGMA auto_vacuum`).Scan(&mode); err != nil {
+		return err
+	}
+	if mode == 2 {
+		return nil
+	}
+	if _, err := db.Exec(`PRAGMA auto_vacuum=INCREMENTAL`); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`VACUUM`); err != nil {
+		return err
+	}
+	_, err := db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
+}
+
 func Open(cfg Config) (*DB, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0700); err != nil {
 		return nil, err
@@ -111,7 +131,7 @@ func Open(cfg Config) (*DB, error) {
 		log.Printf("[authdb] restored ros-center.db from pending backup")
 	}
 	path := datapath.Path(cfg.DataDir, "ros-center.db")
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)", path)
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=auto_vacuum(INCREMENTAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)", path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -120,6 +140,10 @@ func Open(cfg Config) (*DB, error) {
 	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, err
+	}
+	// 旧库一次性转 incremental 并回收历史空闲页；失败不阻断启动，下次再试。
+	if cErr := convertAutoVacuum(db); cErr != nil {
+		log.Printf("[authdb] auto_vacuum 转换失败（稍后重试）：%v", cErr)
 	}
 	d := &DB{path: path, db: db}
 	d.key = cfg.Key

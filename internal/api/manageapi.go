@@ -115,7 +115,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 
 // ---- /api/data-policy ----
 
-// dataPolicyDoc 保存全局唯一的「天/周/月/年」自然周期档位，对所有设备生效。
+// dataPolicyDoc 保存全局唯一的「天/周/月/年/两年/永久」滚动保留档位，对所有设备生效。
 // 采集数据统一存于 SQLite metrics.db，不存在按文件分片，故无 chunkMB/maxFiles。
 type dataPolicyDoc struct {
 	Policy string `json:"policy"`
@@ -126,7 +126,7 @@ func (s *Server) policyFile() string { return datapath.Path(s.cfg.DataDir, "data
 // loadPolicy 兼容旧版 keepDays（整数）配置，自动换算为档位。
 // 旧版 devices 设备级策略已废弃，加载时直接忽略。
 func (s *Server) loadPolicy() dataPolicyDoc {
-	p := dataPolicyDoc{Policy: "month"}
+	p := dataPolicyDoc{Policy: "twoyear"}
 	b, err := os.ReadFile(s.policyFile())
 	if err != nil {
 		return p
@@ -155,11 +155,8 @@ func (s *Server) applyRetentionPolicy() {
 }
 
 func policyCoveredDays(policy string) int {
-	if metrics.NormalizePolicy(policy) == "forever" {
-		return 0 // 0 表示不限天数
-	}
-	cut := metrics.PolicyCutoff(policy, time.Now())
-	return int(time.Since(cut).Hours()/24) + 1
+	// 滚动保留：覆盖天数即档位天数，0 表示不限（永久）。
+	return metrics.PolicyDays(policy)
 }
 
 func (s *Server) handleDataPolicy(w http.ResponseWriter, r *http.Request) {
@@ -335,8 +332,7 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 			"parent": n["parent"], "parentPort": truncate(s.str(n["parentPort"]), 32),
 			"iface": truncate(s.str(n["iface"]), 64), "ipRate": toBool(n["ipRate"]),
 			"anim": s.str(n["anim"]), "deleted": toBool(n["deleted"]),
-			"note": truncate(s.str(n["note"]), 120), "x": toInt(n["x"]), "y": toInt(n["y"]),
-			"order": toInt(n["order"]), "icon": s.str(n["icon"]),
+			"note": truncate(s.str(n["note"]), 120), "icon": s.str(n["icon"]),
 		}
 		if row["anim"] != "pulse" && row["anim"] != "flow" && row["anim"] != "ripple" {
 			row["anim"] = "none"

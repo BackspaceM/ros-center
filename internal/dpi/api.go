@@ -84,6 +84,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if p == "" {
 		p = "/"
 	}
+	// 任何写操作都可能改变统计结果（规则/识别库/人员/绑定/重算/设置），
+	// 立即清空响应快照，保证保存后 UI 立刻看到新数据，不受 3s TTL 延迟影响。
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		InvalidateRespCache()
+	}
 	switch {
 	case p == "/admin/meta" && r.Method == http.MethodGet:
 		s.apiMeta(w)
@@ -158,19 +163,20 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/admin/rules/") && r.Method == http.MethodDelete:
 		s.apiRuleDelete(w, r, strings.TrimPrefix(p, "/admin/rules/"))
 	case p == "/stats/apps" && r.Method == http.MethodGet:
-		s.apiApps(w, r)
+		s.cached(w, r, p, s.apiApps)
 	case strings.HasPrefix(p, "/stats/apps/") && strings.HasSuffix(p, "/detail") && r.Method == http.MethodGet:
 		id := strings.TrimSuffix(strings.TrimPrefix(p, "/stats/apps/"), "/detail")
 		if v, err := url.PathUnescape(id); err == nil {
 			id = v
 		}
-		s.apiAppDetail(w, r, id)
+		appID := id
+		s.cached(w, r, p, func(ww http.ResponseWriter, rr *http.Request) { s.apiAppDetail(ww, rr, appID) })
 	case p == "/stats/hosts" && r.Method == http.MethodGet:
-		s.apiHosts(w)
+		s.cached(w, r, p, func(ww http.ResponseWriter, rr *http.Request) { s.apiHosts(ww) })
 	case p == "/stats/destinations" && r.Method == http.MethodGet:
-		s.apiDestinations(w, r)
+		s.cached(w, r, p, s.apiDestinations)
 	case p == "/stats/destinations/hosts" && r.Method == http.MethodGet:
-		s.apiDestinationHosts(w, r)
+		s.cached(w, r, p, s.apiDestinationHosts)
 	case p == "/stats/proxy/routes" && r.Method == http.MethodGet:
 		s.apiProxyRoutes(w)
 	case p == "/people" && r.Method == http.MethodGet:

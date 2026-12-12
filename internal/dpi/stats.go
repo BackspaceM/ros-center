@@ -51,12 +51,27 @@ func (e *Engine) Total(start, end int64, hosts []string, app string) Totals {
 }
 
 func (e *Engine) Totals3(hosts []string, app string) map[string]map[string]interface{} {
-	out := map[string]map[string]interface{}{}
-	for _, r := range []string{"today", "week", "month"} {
-		s, en := e.svc.Bounds(r)
-		out[r] = e.Total(s, en, hosts, app).Map()
+	ts, te := e.svc.Bounds("today")
+	ws, we := e.svc.Bounds("week")
+	ms, me := e.svc.Bounds("month")
+	q := "SELECT " + rangeSumExpr(ts, te) + ", " + rangeSumExpr(ws, we) + ", " + rangeSumExpr(ms, me) +
+		" FROM traffic_day WHERE ts>=? AND ts<?"
+	args := []interface{}{ms, me}
+	q, args = e.hostWhere(q, args, hosts)
+	if app != "" {
+		q += " AND app=?"
+		args = append(args, app)
 	}
-	return out
+	var tu, td, tf, wu, wd, wf, mu, md, mf int64
+	if err := e.svc.DB.DB().QueryRow(q, args...).Scan(&tu, &td, &tf, &wu, &wd, &wf, &mu, &md, &mf); err != nil {
+		tu, td, tf, wu, wd, wf, mu, md, mf = 0, 0, 0, 0, 0, 0, 0, 0, 0
+	}
+	mk := func(up, down, flows int64) map[string]interface{} {
+		return map[string]interface{}{"up": up, "down": down, "total": up + down, "flows": flows}
+	}
+	return map[string]map[string]interface{}{
+		"today": mk(tu, td, tf), "week": mk(wu, wd, wf), "month": mk(mu, md, mf),
+	}
 }
 
 func (e *Engine) AppMeta(appID string) map[string]interface{} {
@@ -368,7 +383,7 @@ type granSpec struct {
 	step  int64
 }
 
-var granSpecs = map[string]granSpec{"minute": {"traffic_minute", 60}, "hour": {"traffic_hour", 3600}, "day": {"traffic_day", 86400}}
+var granSpecs = map[string]granSpec{"hour": {"traffic_hour", 3600}, "day": {"traffic_day", 86400}}
 
 func (e *Engine) buckets(gran string, start, end int64) []int64 {
 	var out []int64
@@ -520,26 +535,37 @@ func (e *Engine) NewHosts(since int64) int64 {
 	return n
 }
 
-// AllHosts 主机监控列表：每台终端的 今日/本周/本月 流量
+// rangeSumExpr 生成一段条件聚合列：在 [start,end) 内的行累加 up/down/flows，
+// 否则记 0。用于一次扫描同时汇总多个嵌套区间，避免每个区间各查一遍天表。
+func rangeSumExpr(start, end int64) string {
+	return fmt.Sprintf(`COALESCE(SUM(CASE WHEN ts>=%d AND ts<%d THEN up ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN ts>=%d AND ts<%d THEN down ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN ts>=%d AND ts<%d THEN flows ELSE 0 END),0)`,
+		start, end, start, end, start, end)
+}
+
+// AllHosts 主机监控列表：每台终端的 今日/本周/本月 流量。
+// 三个区间嵌套（month ⊇ week ⊇ today），用一次 GROUP BY + 条件聚合同时算出，
+// 取代原本 each-range 三次全表扫描。
 func (e *Engine) AllHosts() []map[string]interface{} {
+	ts, te := e.svc.Bounds("today")
+	ws, we := e.svc.Bounds("week")
+	ms, me := e.svc.Bounds("month")
+	q := "SELECT host, " + rangeSumExpr(ts, te) + ", " + rangeSumExpr(ws, we) + ", " + rangeSumExpr(ms, me) +
+		" FROM traffic_day WHERE ts>=? AND ts<? GROUP BY host"
 	per := map[string]map[string][3]int64{}
-	for _, r := range []string{"today", "week", "month"} {
-		start, end := e.svc.Bounds(r)
-		rows, err := e.svc.DB.DB().Query("SELECT host, "+sumCols()+" FROM traffic_day WHERE ts>=? AND ts<? GROUP BY host", start, end)
-		if err != nil {
-			continue
-		}
-		for rows.Next() {
+	qrows, err := e.svc.DB.DB().Query(q, ms, me)
+	if err == nil {
+		for qrows.Next() {
 			var h string
-			var up, down, flows int64
-			if rows.Scan(&h, &up, &down, &flows) == nil {
-				if per[h] == nil {
-					per[h] = map[string][3]int64{}
+			var tu, td, tf, wu, wd, wf, mu, md, mf int64
+			if qrows.Scan(&h, &tu, &td, &tf, &wu, &wd, &wf, &mu, &md, &mf) == nil {
+				per[h] = map[string][3]int64{
+					"today": {tu, td, tf}, "week": {wu, wd, wf}, "month": {mu, md, mf},
 				}
-				per[h][r] = [3]int64{up, down, flows}
 			}
 		}
-		rows.Close()
+		qrows.Close()
 	}
 	keys := map[string]bool{}
 	for h := range per {

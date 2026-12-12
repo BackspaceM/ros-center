@@ -21,6 +21,17 @@ import (
 var userinfoRe = regexp.MustCompile(`://[^/@]*@`)
 var ruleSetRe = regexp.MustCompile(`^\s*rule_set=\[?([^\]=]*?)\]?\s*=>`)
 
+// 轮询共用同一个客户端，复用 TCP/TLS 连接；每 5s 新建 Transport 会不断丢弃
+// 空闲连接并堆积 TIME_WAIT。与源码一致：轮询允许自签证书。
+var proxyHTTP = &http.Client{
+	Timeout: 8 * time.Second,
+	Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+		MaxIdleConns:    4,
+		IdleConnTimeout: 90 * time.Second,
+	},
+}
+
 type ProxyPoller struct {
 	eng *Engine
 
@@ -148,10 +159,7 @@ func (p *ProxyPoller) get(path string) ([]byte, error) {
 	if secret != "" {
 		req.Header.Set("Authorization", "Bearer "+secret)
 	}
-	client := &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // 与源码一致：轮询允许自签证书
-	}}
-	resp, err := client.Do(req)
+	resp, err := proxyHTTP.Do(req)
 	if err != nil {
 		return nil, err
 	}

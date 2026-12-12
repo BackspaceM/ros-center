@@ -72,8 +72,12 @@
   function fieldHtml(field) {
     const f = field || {};
     const key = esc(f.key || '');
-    const attrs = `name="${key}" autocomplete="off"${f.required ? ' required' : ''}`;
+    const numAttr = (n, name) => (n == null ? '' : ` ${name}="${esc(n)}"`);
+    const attrs = `name="${key}" autocomplete="off"${f.required ? ' required' : ''}${f.disabled ? ' disabled' : ''}${numAttr(f.min, 'min')}${numAttr(f.max, 'max')}${numAttr(f.step, 'step')}`;
     let input = '';
+    if (f.type === 'heading') {
+      return `<div class="ui-field ui-heading full"><b>${esc(f.label || '')}</b>${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</div>`;
+    }
     if (f.type === 'switch') {
       return `<label class="ui-field ui-switch-row">
         <span class="sw-txt"><b>${esc(f.label || '')}</b>${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</span>
@@ -95,7 +99,7 @@
     } else {
       input = `<input type="${esc(f.type || 'text')}" ${attrs} value="${esc(f.value == null ? '' : f.value)}" placeholder="${esc(f.placeholder || '')}">`;
     }
-    return `<label class="ui-field${f.full ? ' full' : ''}"><span>${esc(f.label || '')}${f.required ? '<em>*</em>' : ''}</span>${input}${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</label>`;
+    return `<label class="ui-field${f.full ? ' full' : ''}${f.disabled ? ' is-disabled' : ''}"><span>${esc(f.label || '')}${f.required ? '<em>*</em>' : ''}</span>${input}${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</label>`;
   }
 
   function submitFields(host, fields, callback) {

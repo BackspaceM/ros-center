@@ -350,26 +350,42 @@ func parsePortSpec(spec string) (int, int, int, bool) {
 
 // MatchDomain 按来源优先级逐级识别：高优先级来源先命中即生效，
 // 同一来源内从完整域名开始逐级去左边（越具体越优先）。空字符串表示未识别。
+//
+// 这是每条流都会走的热路径。原先每次调用都 strings.Split + strings.Join 构造
+// 候选后缀 slice（多次内存分配）；这里改为记录候选在原字符串上的起始偏移、
+// 直接用 name[off:] 查表 —— 零分配，且候选集合与顺序完全一致：
+//
+//	完整域名、去掉最左段的后缀……直到最后两段，不含纯 TLD（与原 parts[i:], i<len-1 等价）。
+//
+// 语义（来源优先级 > 后缀长度）保持不变：外层仍是 srcOrder，仍是首个命中即返回。
 func (c *Classifier) MatchDomain(name string) string {
 	if name == "" {
 		return ""
 	}
 	name = strings.Trim(strings.ToLower(name), ".")
-	parts := strings.Split(name, ".")
-	if name == "" || len(parts) < 1 {
+	if name == "" {
 		return ""
 	}
-	cands := make([]string, 0, len(parts)-1)
-	for i := 0; i < len(parts)-1; i++ {
-		cands = append(cands, strings.Join(parts[i:], "."))
+	lastDot := strings.LastIndexByte(name, '.')
+	if lastDot < 0 { // 只有一段（如 "com"）：原实现候选集为空
+		return ""
+	}
+	// 候选起始偏移：栈上数组覆盖绝大多数域名（层数 < 64），超出时 append 自动扩容。
+	var stackOffs [64]int
+	offs := stackOffs[:0]
+	offs = append(offs, 0) // 完整域名
+	for i := 0; i < lastDot; i++ {
+		if name[i] == '.' {
+			offs = append(offs, i+1) // 去掉 i 之前所有段的后缀
+		}
 	}
 	for _, tok := range c.srcOrder {
 		m := c.srcSuffix[tok]
 		if len(m) == 0 {
 			continue
 		}
-		for _, cand := range cands {
-			if hit, ok := m[cand]; ok {
+		for _, off := range offs {
+			if hit, ok := m[name[off:]]; ok {
 				return hit
 			}
 		}
