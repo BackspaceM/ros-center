@@ -1082,14 +1082,20 @@
          底边宽度与 icon 一致；强度按实时速率在 paintRates() 里更新。 */
       const lightApexX = ix + ICON_SZ / 2, lightTop = -NODE_H / 2 + 1, lightBottom = -ICON_SZ / 2 + 1;
       const light = `<path class="topo-light" d="M ${lightApexX} ${lightTop} L ${lightApexX + ICON_SZ / 2} ${lightBottom} L ${lightApexX - ICON_SZ / 2} ${lightBottom} Z" fill="url(#topoLight-${esc(n.type)})" opacity="${lightIntensity(rate)}"/>`;
-      const mac = String(n.mac || '').toUpperCase().slice(0, 15) || typeLabel(n.type);
+      /* MAC 完整显示（标准 17 字符 BC:24:11:E8:05:AE），不再砍末两位；仅异常超长值截断兜底 */
+      const macRaw = String(n.mac || '').toUpperCase();
+      const mac = (macRaw.length <= 17 ? macRaw : macRaw.slice(0, 16) + '…') || typeLabel(n.type);
+      /* IP 完整显示：IPv4 最长 15 字符（如 192.168.100.155）文本区放得下，
+         不再 slice(0,12) 砍掉末三位；仅超长地址（IPv6）截断加省略号，避免压到右侧速率区 */
+      const ipRaw = String(n.ip || typeLabel(n.type));
+      const ipShown = ipRaw.length <= 15 ? ipRaw : ipRaw.slice(0, 14) + '…';
       nodeHtml.push(`<g class="topo-node type-${esc(n.type)} ${n.auto ? 'auto' : 'custom'}${selectedId === n.id ? ' selected' : ''}" data-id="${esc(n.id)}" transform="translate(${p.x},${p.y})">
         <rect class="node-card type-${esc(n.type)}" x="${-NODE_W / 2}" y="${-NODE_H / 2}" width="${NODE_W}" height="${NODE_H}" rx="10"/>
         ${light}
         ${icon}
         <rect class="topo-rate-divider" x="${NODE_W / 2 - RATE_W - 2}" y="${-NODE_H / 2 + 10}" width="1" height="${NODE_H - 20}"/>
         <text class="topo-name" x="${cx}" y="-16" text-anchor="middle">${esc(name)}</text>
-        <text class="topo-sub" x="${cx}" y="-2" text-anchor="middle">${esc(String(n.ip || typeLabel(n.type)).slice(0, 12))}</text>
+        <text class="topo-sub" x="${cx}" y="-2" text-anchor="middle">${esc(ipShown)}</text>
         <text class="topo-mac" x="${cx}" y="14" text-anchor="middle">${esc(mac)}</text>
         <text class="topo-rate up" x="${NODE_W / 2 - 7}" y="-12" text-anchor="end">${esc(upText)}</text>
         <text class="topo-rate down" x="${NODE_W / 2 - 7}" y="16" text-anchor="end">${esc(downText)}</text>
