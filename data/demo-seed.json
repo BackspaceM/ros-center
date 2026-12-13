@@ -259,10 +259,10 @@
  "ipv6Addresses": [
   {
    ".id": "*1",
-   "address": "2001:db8:10::1/64",
+   "address": "2408:8207:78ab:1c00::5/64",
    "interface": "bridge-lan",
    "advertise": "true",
-   "comment": "LAN IPv6（文档前缀）",
+   "comment": "LAN 公网 IPv6（上层下发，勾选 WAN6 后识别）",
    "disabled": "false"
   },
   {

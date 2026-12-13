@@ -48,7 +48,10 @@ var (
 func cacheableGET(p string) bool {
 	switch p {
 	case "/stats/apps", "/stats/hosts", "/stats/destinations",
-		"/stats/destinations/hosts", "/stats/proxy/routes":
+		"/stats/destinations/hosts", "/stats/proxy/routes",
+		// 洞察下三页首次打开慢：这两条此前既不在白名单也没走 cached 包装，
+		// 每次进入都全量重算（LoadInsightRowsMulti + AnalyzeMany）。纳入快照缓存。
+		"/people", "/admin/rules/stats", "/admin/rules/unknown-domains":
 		return true
 	}
 	// 应用详情 /stats/apps/<id>/detail、人员详情 /people/<id>/detail
@@ -115,6 +118,27 @@ func putRespCache(key string, body []byte) {
 
 // BumpDataVersion 落库成功后调用：让所有统计快照失效。
 func BumpDataVersion() { dataVersion.Add(1) }
+
+// bumpMinInterval 是落库驱动的版本递增最小间隔。生产端每约 5s 落库一次，若每次都递增，
+// 30s TTL 的响应快照几乎命中不了——用户首次打开洞察页必然撞上冷查询（最慢 1.27s）。
+// 统计聚合类页面对 10s 级新鲜度不敏感，节流让快照稳定复用；管理类写操作仍走
+// InvalidateRespCache 立即清空，保存后 UI 立刻更新，不受影响。
+const bumpMinInterval = 10 * time.Second
+
+var lastBump atomic.Int64 // UnixNano
+
+// BumpDataVersionThrottled 落库成功后调用，最多每 bumpMinInterval 递增一次版本。
+// 相比 BumpDataVersion，它避免高频落库把整批响应快照反复打散。
+func BumpDataVersionThrottled() {
+	now := time.Now().UnixNano()
+	last := lastBump.Load()
+	if now-last < int64(bumpMinInterval) {
+		return
+	}
+	if lastBump.CompareAndSwap(last, now) {
+		dataVersion.Add(1)
+	}
+}
 
 // InvalidateRespCache 规则/识别库/人员/设置等写操作后调用，立即清空全部统计快照。
 func InvalidateRespCache() {

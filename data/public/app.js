@@ -478,9 +478,10 @@ const qualityShared = createSharedLoader('quality-data', (q) => {
     + (p.targets ? '&targets=' + p.targets : '');
 }, 6000);
 /* DPI 统计/管理读接口也纳入共享源：按 path 分桶（含 query），TTL 内并发去重。
-   后端每 5s 落库一次，读取 TTL 取 1200ms：既挡住同一时刻的重复请求，
-   又能让前端 3s 轮询稳定拿到新数据。写操作后由 clearDpiData 强制失效。 */
-const dpiShared = createSharedLoader('dpi-data', (p) => '/api/dpi' + (p || ''), 1200);
+   洞察首次打开慢的主因是缓存反复失效 + 前端 TTL 过短导致切页就真打后端。
+   后端已有 30s 响应快照且落库版本递增节流到 10s，前端 TTL 取 4000ms：
+   3s 轮询下多数请求直接命中内存，写操作后由 clearDpiData 强制失效保证新鲜。 */
+const dpiShared = createSharedLoader('dpi-data', (p) => '/api/dpi' + (p || ''), 4000);
 window.sharedData = { logs: logsShared, devices: devicesShared, update: updateShared, interfaces: interfacesShared, quality: qualityShared, ipAddresses: ipAddressesShared, ipv6Addresses: ipv6AddressesShared, netwatch: netwatchShared, audit: auditShared, dpi: dpiShared };
 /* 切换设备时清空按设备隔离的缓存，避免 TTL 内显示上一台设备的数据 */
 window.clearSharedData = () => Object.values(window.sharedData).forEach((x) => x.clear());

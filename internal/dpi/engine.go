@@ -1230,10 +1230,11 @@ func (e *Engine) Flush(final bool) {
 			return
 		}
 	}
-	// 落库成功后递增数据版本：让统计响应快照立即失效，保证 UI 看到的是最新已落库数据。
-	// 未失败（上面已 return）且 queue 非空时才递增，避免空窗口制造无谓失效。
+	// 落库成功后递增数据版本：让统计响应快照失效。改为节流版——生产端每 ~5s 落库，
+	// 若每次都递增，30s TTL 快照几乎命中不了，首次打开洞察页必撞冷查询。
+	// 统计聚合对 10s 级新鲜度不敏感，管理类写操作仍走 InvalidateRespCache 立即失效。
 	if len(queue) > 0 {
-		BumpDataVersion()
+		BumpDataVersionThrottled()
 	}
 }
 

@@ -121,9 +121,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/admin/rules/test" && r.Method == http.MethodGet:
 		s.apiRulesTest(w, r)
 	case p == "/admin/rules/unknown-domains" && r.Method == http.MethodGet:
-		s.apiRulesUnknown(w, r)
+		s.cached(w, r, p, s.apiRulesUnknown)
 	case p == "/admin/rules/stats" && r.Method == http.MethodGet:
-		s.apiRulesStats(w)
+		s.cached(w, r, p, func(ww http.ResponseWriter, rr *http.Request) { s.apiRulesStats(ww) })
 	case p == "/admin/app/rename" && r.Method == http.MethodPut:
 		s.apiAppRename(w, r)
 	case p == "/admin/library" && r.Method == http.MethodGet:
@@ -180,7 +180,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/stats/proxy/routes" && r.Method == http.MethodGet:
 		s.apiProxyRoutes(w)
 	case p == "/people" && r.Method == http.MethodGet:
-		s.apiPeopleList(w, r)
+		s.cached(w, r, p, s.apiPeopleList)
 	case p == "/people" && r.Method == http.MethodPost:
 		s.apiPersonAdd(w, r)
 	case strings.HasPrefix(p, "/people/") && strings.HasSuffix(p, "/detail") && r.Method == http.MethodGet:

@@ -140,6 +140,37 @@
     return /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.64\.)/.test(String(ip || ''))
       || /^fe[89ab]/i.test(String(ip || '')) || /^(::1|fc|fd)/i.test(String(ip || ''));
   }
+  /* IPv6 全球单播地址（公网）：2000::/3。排除 link-local(fe80)、ULA(fc/fd)、回环与 IPv4 映射地址。 */
+  function isGlobalIPv6(ip) {
+    const s = String(ip || '');
+    if (s.indexOf(':') < 0 || !/^[0-9a-f:]+$/i.test(s)) return false;
+    const h = parseInt(s.split(':')[0], 16);
+    return h >= 0x2000 && h <= 0x3fff;
+  }
+  /* 按角色筛选地址。IPv6 一律只认公网 GUA（2000::/3）：
+     ULA(fc/fd)、fe80 链路本地、回环都不算公网，一律不显示；
+     某口没有公网 IPv6 时，IPv6 部分就为空（不会拿私网 IPv6 充数）。
+     - wan  ：全部 IPv4（私网/公网）+ 公网 IPv6；有公网 IPv6 时优先展示它
+     - wan6 ：只要公网 IPv6，不含 IPv4 */
+  function wanAddrs(name, role) {
+    const a = addrsFor(name);
+    const all = a.v4.concat(a.v6).map((r) => {
+      const address = String(r.address || '');
+      const slash = address.indexOf('/');
+      const ip = slash >= 0 ? address.slice(0, slash) : address;
+      return {
+        address, ip,
+        prefix: slash >= 0 ? address.slice(slash) : '',
+        dynamic: r.dynamic === 'true' || r.dynamic === true,
+        v6: ip.indexOf(':') >= 0,
+      };
+    }).filter((x) => x.ip);
+    /* 只保留公网 IPv6，私网/链路本地/ULA 直接丢弃 */
+    const publicV6 = all.filter((x) => x.v6 && isGlobalIPv6(x.ip));
+    if (role === 'wan6') return publicV6;
+    /* wan：公网 IPv6 优先，其后全部 IPv4；无公网 IPv6 时列表里就没有 IPv6 */
+    return publicV6.concat(all.filter((x) => !x.v6));
+  }
 
   /* 实时速率：下方所有接口 rx/tx 之和；共享速率源无数据时回退到测速主机汇总 */
   function rateSources() {
@@ -184,6 +215,25 @@
       }));
     } catch (e) { /* ignore */ }
     UI.toast(names.length ? L('已标记为 WAN 口', 'Marked as WAN') : L('已取消 WAN 口', 'WAN mark removed'), 'ok');
+    paint();
+  }
+  /* WAN6：独立勾选「承载公网 IPv6 的口」（常见是 LAN 口从上层拿到 IPv6 前缀）。
+     存储与 ros-center-wan 完全分开，不影响 WAN 速率/带宽计算。 */
+  function wan6Names() {
+    try {
+      const c = JSON.parse(localStorage.getItem('ros-center-wan6') || 'null');
+      if (c && Array.isArray(c.names)) return c.names.map(String).filter(Boolean);
+      if (c && c.name) return [String(c.name)];
+    } catch (e) { /* ignore */ }
+    return [];
+  }
+  function isWan6Name(name) { return wan6Names().indexOf(String(name)) >= 0; }
+  function toggleWan6Name(name) {
+    name = String(name || '');
+    const names = wan6Names(), i = names.indexOf(name);
+    if (i >= 0) names.splice(i, 1); else names.push(name);
+    try { localStorage.setItem('ros-center-wan6', JSON.stringify({ names })); } catch (e) { /* ignore */ }
+    UI.toast(names.length ? L('已标记为 WAN6 口', 'Marked as WAN6') : L('已取消 WAN6 口', 'WAN6 mark removed'), 'ok');
     paint();
   }
   function wanSpeed(name) {
@@ -439,40 +489,52 @@
 
   /* ---------- 右侧卡片：WAN 连接 / 错误与丢包 ---------- */
   function wanCard() {
-    /* WAN 连接卡片严格来自本页三点菜单勾选的 WAN，勾选多个时逐条显示并自动缩放。 */
+    /* WAN 连接卡片来自本页三点菜单勾选的 WAN（IPv4 主连接）与 WAN6（IPv6 来源）。
+       WAN6 独立勾选、独立展示：常见场景是 WAN 口无 IPv6、LAN 口从上层拿到 IPv6 前缀。 */
     const names = wanNames();
-    if (!names.length) {
+    const wan6Names_ = wan6Names();
+    if (!names.length && !wan6Names_.length) {
       return `<section class="card">
         <div class="card-head"><div><h2 class="card-title">${esc(L('WAN 连接', 'WAN connection'))}</h2>
-          <div class="card-sub">${esc(L('在接口三点菜单中勾选 WAN 口', 'Mark a WAN in the interface row menu'))}</div></div>
+          <div class="card-sub">${esc(L('在接口三点菜单中勾选 WAN / WAN6 口', 'Mark a WAN / WAN6 in the interface row menu'))}</div></div>
           <span class="status"><span class="dot is-amber"></span>${esc(L('未选择', 'None'))}</span></div>
-        <div class="rail-body"><div class="empty">${esc(L('尚未勾选 WAN 口', 'No WAN port selected'))}</div></div></section>`;
+        <div class="rail-body"><div class="empty">${esc(L('尚未勾选 WAN / WAN6 口', 'No WAN / WAN6 port selected'))}</div></div></section>`;
     }
-    const items = names.map((name) => {
+    const mkItem = (name, role) => {
       const row = (IV.data.interfaces || []).find((r) => r.name === name) || {};
       const live = ifaceRaw(name);
       const st = ifaceState(Object.assign({}, row, live));
-      const addrRow = (IV.data.ipAddresses || []).find((a) => a.interface === name)
-        || (IV.data.ipv6Addresses || []).find((a) => a.interface === name) || {};
-      const full = String(addrRow.address || '');
-      const slash = full.indexOf('/');
-      const ip = slash >= 0 ? full.slice(0, slash) : (full || '—');
-      const prefix = slash >= 0 ? full.slice(slash) : '';
-      const dynamic = /pppoe|dhcp/i.test(String(row.type || '')) || addrRow.dynamic === 'true';
-      return { name, row, live, st, ip, prefix, dynamic, connected: st.d === 'is-green' };
-    });
+      const all = wanAddrs(name, role); // 已按角色过滤：wan=IPv4+公网IPv6，wan6=仅公网IPv6
+      const primary = all[0] || {};
+      const ip = primary.ip || '—';
+      const prefix = primary.prefix || '';
+      const dynamic = /pppoe|dhcp/i.test(String(row.type || '')) || all.some((a) => a.dynamic);
+      return { name, role, row, live, st, all, ip, prefix, dynamic, connected: st.d === 'is-green' };
+    };
+    /* 同一接口可同时被勾为 WAN 和 WAN6：出两个独立条目，WAN 显 IPv4、WAN6 显公网 IPv6。 */
+    const items = names.map((n) => mkItem(n, 'wan'))
+      .concat(wan6Names_.map((n) => mkItem(n, 'wan6')));
     const up = items.filter((x) => x.connected).length;
     const stText = (x) => x.connected ? L('已连接', 'Connected')
       : (x.st.d === 'is-muted' ? L('已禁用', 'Disabled') : L('未连接', 'Disconnected'));
+    const kindOf = (a) => isGlobalIPv6(a.ip) ? L('公网 IPv6', 'Public IPv6')
+      : (a.v6 ? 'IPv6' : (isPrivateIp(a.ip) ? L('私网 IPv4', 'Private IPv4') : L('公网 IPv4', 'Public IPv4')));
+    const roleTag = (x) => x.role === 'wan6' ? 'WAN6' : 'WAN';
+    const noAddrNote = (x) => x.role === 'wan6'
+      ? L('该口未发现公网 IPv6', 'No public IPv6 on this interface')
+      : L('该口未发现 IPv4 地址', 'No IPv4 address on this interface');
     if (items.length === 1) {
       const x = items[0];
+      const isV6 = x.ip.indexOf(':') >= 0;
+      const bigStyle = isV6 ? ' style="font-size:12px;overflow-wrap:anywhere;line-height:1.5"' : '';
       return `<section class="card">
         <div class="card-head"><div><h2 class="card-title">${esc(L('WAN 连接', 'WAN connection'))}</h2>
-          <div class="card-sub">${ex(x.name)} · ${esc(x.dynamic ? L('动态获取', 'Dynamic') : L('静态配置', 'Static'))}</div></div>
+          <div class="card-sub">${ex(x.name)} · ${esc(roleTag(x))} · ${esc(x.dynamic ? L('动态获取', 'Dynamic') : L('静态配置', 'Static'))}</div></div>
           <span class="status"><span class="dot ${x.connected ? 'is-green' : 'is-muted'}"></span>${esc(stText(x))}</span></div>
         <div class="rail-body">
-          <div class="ip-big">${ex(x.ip)}${x.prefix ? `<span style="font:500 11px var(--v2-font);color:var(--v2-faint);margin-left:6px">${ex(x.prefix)}</span>` : ''}</div>
-          <div class="sub-note" style="margin-top:3px">${esc(isPrivateIp(x.ip) ? L('私网地址', 'Private address') : L('公网地址', 'Public address'))} · ${esc(String(x.row.type || '—'))}</div>
+          <div class="ip-big"${bigStyle}>${x.all.length ? ex(x.ip) : esc(noAddrNote(x))}${x.all.length && x.prefix ? `<span style="font:500 11px var(--v2-font);color:var(--v2-faint);margin-left:6px">${ex(x.prefix)}</span>` : ''}</div>
+          <div class="sub-note" style="margin-top:3px">${x.all.length ? esc(kindOf({ ip: x.ip, v6: isV6 })) + ' · ' : ''}${esc(String(x.row.type || '—'))}</div>
+          ${x.all.length > 1 ? `<div style="height:6px"></div>${x.all.slice(1).map((a) => `<div class="kv"><span>${esc(kindOf(a))}</span><b class="mono" style="font-size:11px;overflow-wrap:anywhere;text-align:right" title="${ex(a.address)}">${ex(a.address)}</b></div>`).join('')}` : ''}
           <div style="height:10px"></div>
           <div class="kv"><span>${esc(L('下行', 'RX'))}</span><b class="mono" id="ivWanRx">${fmtRate(x.live.rxBps)}</b></div>
           <div class="kv"><span>${esc(L('上行', 'TX'))}</span><b class="mono" id="ivWanTx">${fmtRate(x.live.txBps)}</b></div>
@@ -482,15 +544,17 @@
     }
     return `<section class="card">
       <div class="card-head"><div><h2 class="card-title">${esc(L('WAN 连接', 'WAN connection'))}</h2>
-        <div class="card-sub">${esc(L('接口与地址页已勾选的 WAN', 'WANs marked in Interfaces'))}</div></div>
+        <div class="card-sub">${esc(L('已勾选的 WAN / WAN6 口', 'WAN / WAN6 marked in Interfaces'))}</div></div>
         <span class="status"><span class="dot ${up ? 'is-green' : 'is-muted'}"></span>${up}/${items.length} ${esc(L('已连接', 'up'))}</span></div>
       <div class="rail-body"><div class="iv-wan-list${items.length > 2 ? ' dense' : ''}">
         ${items.map((x) => `<div class="iv-wan-item">
           <div class="iv-wan-top"><span class="dot ${x.connected ? 'is-green' : 'is-muted'}"></span><b title="${ex(x.name)}">${ex(x.name)}</b>
-            <span class="iv-wan-kind">${ex(String(x.row.type || '—'))}</span>
+            <span class="iv-wan-kind">${esc(roleTag(x))}</span>
             <span class="iv-wan-live" data-iv-wan-rate="${ex(x.name)}">↓ ${fmtRate(x.live.rxBps)} · ↑ ${fmtRate(x.live.txBps)}</span></div>
-          <div class="iv-wan-detail"><span>${esc(L('地址', 'IP'))}</span><b class="mono" title="${ex(x.ip + x.prefix)}">${ex(x.ip + x.prefix)}</b></div>
-          <div class="iv-wan-detail"><span>${esc(stText(x))}</span><b>${esc(isPrivateIp(x.ip) ? L('私网', 'Private') : L('公网', 'Public'))} · MTU ${ex(x.row.mtu || '—')}</b></div>
+          ${x.all.length
+            ? x.all.map((a) => `<div class="iv-wan-detail"><span>${esc(kindOf(a))}</span><b class="mono" title="${ex(a.address)}">${ex(a.address)}</b></div>`).join('')
+            : `<div class="iv-wan-detail"><span>${esc(x.role === 'wan6' ? 'WAN6' : 'WAN')}</span><b class="mono">${esc(noAddrNote(x))}</b></div>`}
+          <div class="iv-wan-detail"><span>${esc(stText(x))}</span><b>${esc(x.all.length ? (x.role === 'wan6' ? L('公网 IPv6', 'Public IPv6') : (isPrivateIp(x.ip) ? L('私网', 'Private') : L('公网', 'Public'))) : '—')} · MTU ${ex(x.row.mtu || '—')}</b></div>
         </div>`).join('')}
       </div></div></section>`;
   }
@@ -687,6 +751,7 @@
       ...(tab === 'ifaces' ? [
         { sep: true },
         { label: L('WAN 口', 'WAN port'), checkSlot: true, checked: isWanName(name), action: () => toggleWanName(name) },
+        { label: L('WAN6 口', 'WAN6 port'), checkSlot: true, checked: isWan6Name(name), action: () => toggleWan6Name(name) },
       ] : []),
       ...(canEditNow() ? [
         { sep: true },
@@ -936,12 +1001,21 @@
   function openWanSettings() {
     const ifs = liveIfaces();
     const cur = wanName();
-    UI.openForm({ title: L('WAN 口设置', 'WAN settings'), sub: L('用于流量统计与峰值计算', 'Used for traffic stats and peak calculation'),
+    const cur6 = wan6Names()[0] || '';
+    const opts = [{ value: '', label: L('未选择', 'None') }].concat(ifs.map((i) => ({ value: i.name, label: i.name })));
+    UI.openForm({ title: L('WAN 口设置', 'WAN settings'), sub: L('WAN 用于流量统计；WAN6 用于识别公网 IPv6', 'WAN for traffic stats; WAN6 for public IPv6'),
       fields: [
         { key: 'name', label: L('WAN 接口', 'WAN interface'), type: 'select', value: cur, options: ifs.map((i) => i.name) },
+        { key: 'wan6', label: L('WAN6 接口（IPv6）', 'WAN6 interface (IPv6)'), type: 'select', value: cur6, options: opts, hint: L('承载公网 IPv6 的接口，常见为 LAn 口；WAN 口无 IPv6 时在此指定', 'Interface carrying public IPv6, often a LAN port') },
         { key: 'capMbps', label: L('线路带宽 (Mbps)', 'Line speed (Mbps)'), type: 'number', value: (() => { try { const c = JSON.parse(localStorage.getItem('ros-center-wan') || 'null'); return c && c.capMbps ? c.capMbps : 100; } catch (e) { return 100; } })(), hint: L('100 / 1000 / 2500 / 10000 等；显示时自动换算为 100M / 1G / 2.5G / 10G', '100 / 1000 / 2500 / 10000 etc.') },
       ],
-      onSubmit: (v) => { const names = v.name ? [String(v.name)] : []; localStorage.setItem('ros-center-wan', JSON.stringify({ names, name: names[0] || '', capMbps: Number(v.capMbps) || 100 })); UI.toast(L('WAN 设置已保存', 'WAN settings saved'), 'ok'); paint(); }
+      onSubmit: (v) => {
+        const names = v.name ? [String(v.name)] : [];
+        localStorage.setItem('ros-center-wan', JSON.stringify({ names, name: names[0] || '', capMbps: Number(v.capMbps) || 100 }));
+        const names6 = v.wan6 ? [String(v.wan6)] : [];
+        localStorage.setItem('ros-center-wan6', JSON.stringify({ names: names6 }));
+        UI.toast(L('WAN / WAN6 设置已保存', 'WAN / WAN6 settings saved'), 'ok'); paint();
+      }
     });
   }
 
