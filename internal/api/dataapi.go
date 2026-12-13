@@ -289,8 +289,8 @@ func emptyUsage() map[string]any {
 			"month": map[string]any{"rx": 0, "tx": 0},
 			"year":  map[string]any{"rx": 0, "tx": 0},
 		},
-		"rate":      map[string]any{"rx": 0, "tx": 0, "real": false},
-		"peak":      map[string]any{"rx": 0, "tx": 0, "total": 0, "at": 0},
+		"rate": map[string]any{"rx": 0, "tx": 0, "real": false},
+		"peak": map[string]any{"rx": 0, "tx": 0, "total": 0, "at": 0},
 		"peaks": map[string]any{
 			"today": map[string]any{"rx": 0, "tx": 0, "total": 0, "at": 0},
 			"week":  map[string]any{"rx": 0, "tx": 0, "total": 0, "at": 0},
@@ -798,8 +798,6 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	s.json(w, 200, out)
 }
 
-
-
 // ---- /api/link-quality ----
 
 /* 允许 % 以兼容 IPv6 link-local 网关（fe80::1%pppoe-out1）作为探测目标 */
@@ -1251,7 +1249,10 @@ func (s *Server) handleIPRates(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, map[string]any{
 			"id": t.ID, "name": t.Name, "ip": t.IPs[0], "ips": t.IPs, "mac": t.Mac,
-			"rxBps": rec.RxBps, "txBps": rec.TxBps, "rxBytes": rec.RxBytes, "txBytes": rec.TxBytes,
+			"rxBps": rec.RxBps, "txBps": rec.TxBps,
+			"rx4Bps": rec.Rx4Bps, "tx4Bps": rec.Tx4Bps,
+			"rx6Bps": rec.Rx6Bps, "tx6Bps": rec.Tx6Bps,
+			"rxBytes": rec.RxBytes, "txBytes": rec.TxBytes,
 			"connections": rec.Connections, "ts": rec.Ts,
 		})
 	}

@@ -2,12 +2,8 @@
 
 package main
 
-func main() {
-	ready := make(chan string, 1)
-	go startServer(func(u string) { ready <- u })
-	// Wait for the server to bind, then open the browser.
-	url := <-ready
-	openBrowser(url)
-	// Block forever; the server goroutine runs until the process is killed.
-	select {}
+// runAsService is only meaningful on Windows. On other platforms the
+// "-service" argument simply uses the normal background path.
+func runAsService() {
+	runInteractive()
 }

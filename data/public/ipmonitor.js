@@ -120,8 +120,21 @@
   function hostOf(addr) {
     const s = String(addr || '').trim();
     if (s.startsWith('[')) { const i = s.indexOf(']'); return i > 0 ? s.slice(1, i) : s.slice(1); }
-    const i = s.lastIndexOf(':');
-    return i > 0 ? s.slice(0, i) : s;
+    /* 裸 IPv6 没有端口，不能把最后一段 hextet 当成端口截掉；只有单个冒号且尾部是数字才是 host:port */
+    const colons = (s.match(/:/g) || []).length;
+    if (colons === 1) {
+      const i = s.lastIndexOf(':');
+      if (/^\d+$/.test(s.slice(i + 1))) return s.slice(0, i);
+    }
+    return s;
+  }
+  function findHostByAddr(addr) {
+    const ip = hostOf(addr);
+    if (!ip) return null;
+    return rows.find((r) => {
+      const all = Array.isArray(r.ips) && r.ips.length ? r.ips : [r.ip];
+      return all.some((x) => String(x || '').trim() === ip);
+    }) || null;
   }
   function portOf(addr) {
     const s = String(addr || '');
@@ -517,7 +530,7 @@
         const src = String(r['src-address'] || ''), dst = String(r['dst-address'] || '');
         const proto = String(r.protocol || '').toLowerCase();
         const st = stateBadge(r['connection-state']);
-        const host = rows.find((x) => String(x.ip) === hostOf(src));
+        const host = findHostByAddr(src) || findHostByAddr(dst);
         return `<tr>
           <td><div class="flow-conn"><b>${esc(src)}</b><span class="arrow">→</span><span>${esc(dst)}</span></div></td>
           <td>${protoTag(proto)}</td>

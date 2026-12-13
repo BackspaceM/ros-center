@@ -69,7 +69,7 @@ curl -b cookies.txt 'http://127.0.0.1:10086/api/status'
 | `GET /api/history` | `range=1h\|24h\|7d\|30d`, `device` | `points[{ts,rx,tx,per{iface:{rx,tx}}}]`, `resource[{ts,cpu,free,total}]`, `range`, `updatedAt` | `view` |
 | `GET /api/usage` | `range=today\|week\|month\|year\|total`, `device` | `today/week/month/year/total/yesterday{rx,tx}`, `compare{}`, `rate{rx,tx,real}`, `peak{}`, `peaks{}`, `series{}`, `detail[]`, `interfaces[]`, `resets`, `gaps`, `source`, `dataReal` | `view` |
 | `POST /api/usage` | `interfaces[]`（≤64） | 同 `/api/usage` 的 today 汇总 + `ok`（`range` 字段被忽略） | `config:write` |
-| `GET /api/ip-rates` | `device` | `ok`, `rows[{id,name,ip,ips,mac,rxBps,txBps,rxBytes,txBytes,connections,ts}]`, `interval:1500`, `dataReal` | `view` |
+| `GET /api/ip-rates` | `device` | `ok`, `rows[{id,name,ip,ips,mac,rxBps,txBps,rx4Bps,tx4Bps,rx6Bps,tx6Bps,rxBytes,txBytes,connections,ts}]`, `interval:1500`, `dataReal` | `view` |
 | `GET /api/link-quality` | `mode=netwatch\|icmp\|legacy`, `targets=host\|label,...`（≤5）, `device` | `ok`, `ts`, `mode`, `rows[{host,label,avg,jitter,loss,error?,nwStatus?,source,state}]` | `view` |
 | `GET /api/dhcp/leases` | `device` | `deviceId`, `leases[]`, `counts{total,bound,waiting,dynamic,matched}`, `updatedAt`, `error?` | `view` |
 | `GET /api/schema` | 无 | `data/catalog.json` 原文：`groups`, `sections`, `sectionMap` | `view` |

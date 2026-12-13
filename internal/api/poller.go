@@ -13,14 +13,14 @@ import (
 )
 
 const (
-	fastInterval  = time.Second
-	slowInterval  = 2 * time.Second
-	resourceEvery = 4 * time.Second
-	connEvery     = 3 * time.Second
-	ipRateEvery   = 1500 * time.Millisecond
+	fastInterval   = time.Second
+	slowInterval   = 2 * time.Second
+	resourceEvery  = 4 * time.Second
+	connEvery      = 3 * time.Second
+	ipRateEvery    = 1500 * time.Millisecond
 	ifaceMetaEvery = 60 * time.Second // 接口不变元数据（type/comment/speed/mac）刷新周期
-	historyCap    = 720
-	resourceCap   = 900
+	historyCap     = 720
+	resourceCap    = 900
 	/* 高频（每秒）只取计数器与易变状态；不变字段走 ifaceMetaProplist 每 60 秒一次，降低传输量。 */
 	ifaceProplist     = "name,disabled,running,rx-byte,tx-byte,rx-packet,tx-packet,rx-error,tx-error,rx-drop,tx-drop"
 	ifaceMetaProplist = "name,type,comment,speed,mac-address,mtu"
@@ -57,20 +57,29 @@ type ipTarget struct {
 
 type ipRateRec struct {
 	RxBps, TxBps     float64
+	Rx4Bps, Tx4Bps   float64
+	Rx6Bps, Tx6Bps   float64
 	RxBytes, TxBytes float64
 	Connections      float64
 	Ts               int64
 	Name, ID         string
 }
 
+type connOwner struct {
+	ID string
+	V6 bool
+}
+
 type connPrev struct {
 	Up, Down float64
-	Owners   []string
+	Owners   []connOwner
 }
 
 type ipHistEntry struct {
-	Up, Down float64
-	T        int64
+	Up, Down   float64
+	Up4, Down4 float64
+	Up6, Down6 float64
+	T          int64
 }
 
 // devRuntime 是 poller 为每台设备维护的运行时缓存（内存态）。
@@ -455,7 +464,6 @@ func (p *poller) liveCycle(d device, rt *devRuntime) time.Duration {
 		rt.mu.Unlock()
 	}
 
-
 	// 组装实时帧
 	uptime := parseRosUptime(strV(resource, "uptime"))
 	resAny := map[string]any{}
@@ -616,7 +624,10 @@ func (p *poller) ipRatesSnapshot(rt *devRuntime) any {
 	out := map[string]any{}
 	for ip, r := range rt.ipRates {
 		out[ip] = map[string]any{
-			"rxBps": r.RxBps, "txBps": r.TxBps, "rxBytes": r.RxBytes, "txBytes": r.TxBytes,
+			"rxBps": r.RxBps, "txBps": r.TxBps,
+			"rx4Bps": r.Rx4Bps, "tx4Bps": r.Tx4Bps,
+			"rx6Bps": r.Rx6Bps, "tx6Bps": r.Tx6Bps,
+			"rxBytes": r.RxBytes, "txBytes": r.TxBytes,
 			"ts": r.Ts, "name": r.Name, "id": r.ID, "connections": r.Connections,
 		}
 	}
@@ -626,9 +637,9 @@ func (p *poller) ipRatesSnapshot(rt *devRuntime) any {
 // ---- 连接表：一次拉取，连接数统计与按 IP 测速共用 ----
 
 /*
- RouterOS 7.25.x 下 count-only 经 API 查询返回 0，改用普通 /print 拉行本地统计。
- fetchConnTables 拉一次 v4/v6 连接表；full=true 取完整字段供按 IP 测速算字节差分，
- full=false 只取 protocol 供连接数统计，省流量。字段缺失时回退到普通 /print。
+RouterOS 7.25.x 下 count-only 经 API 查询返回 0，改用普通 /print 拉行本地统计。
+fetchConnTables 拉一次 v4/v6 连接表；full=true 取完整字段供按 IP 测速算字节差分，
+full=false 只取 protocol 供连接数统计，省流量。字段缺失时回退到普通 /print。
 */
 func fetchConnTables(c *routeros.Client, full bool) ([]map[string]string, []map[string]string) {
 	pl := "protocol"
@@ -698,10 +709,12 @@ func (p *poller) ipRateCycle(rt *devRuntime, targets []ipTarget, rows []map[stri
 	rt.mu.Lock()
 	rt.ipRateTargets = targets
 	rt.mu.Unlock()
-	want := map[string]bool{}
+	byIP := map[string][]string{}
 	for _, t := range targets {
 		for _, ip := range t.IPs {
-			want[ip] = true
+			if !containsStr(byIP[ip], t.ID) {
+				byIP[ip] = append(byIP[ip], t.ID)
+			}
 		}
 	}
 	rt.mu.Lock()
@@ -724,18 +737,33 @@ func (p *poller) ipRateCycle(rt *devRuntime, targets []ipTarget, rows []map[stri
 	rt.ipRateAt = now
 	nowConn := map[string]connPrev{}
 	hitCount := map[string]int{}
+	ownersOf := func(addr string) []connOwner {
+		ids := byIP[addr]
+		out := make([]connOwner, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, connOwner{ID: id, V6: strings.Contains(addr, ":")})
+		}
+		return out
+	}
 	for _, r := range rows {
 		if dp := strings.TrimSpace(r["dst-port"]); dp == "8728" || dp == "8729" {
 			continue
 		}
 		src := ipOnly(r["src-address"])
 		dst := ipOnly(r["dst-address"])
-		owners := []string{}
-		if want[src] {
-			owners = append(owners, src)
+		owners := []connOwner{}
+		seen := map[string]bool{}
+		addOwner := func(addr string) {
+			for _, o := range ownersOf(addr) {
+				if !seen[o.ID] {
+					seen[o.ID] = true
+					owners = append(owners, o)
+				}
+			}
 		}
-		if want[dst] && dst != src && !containsStr(owners, dst) {
-			owners = append(owners, dst)
+		addOwner(src)
+		if dst != src {
+			addOwner(dst)
 		}
 		if len(owners) == 0 {
 			continue
@@ -748,17 +776,23 @@ func (p *poller) ipRateCycle(rt *devRuntime, targets []ipTarget, rows []map[stri
 			orig, repl = plain, 0
 		}
 		up, down := 0.0, 0.0
-		if want[src] {
+		if _, srcIsTarget := byIP[src]; srcIsTarget {
 			up, down = orig, repl
 		} else {
 			up, down = repl, orig
 		}
 		nowConn[key] = connPrev{Up: up, Down: down, Owners: owners}
-		for _, ip := range owners {
-			hitCount[ip]++
+		for _, o := range owners {
+			hitCount[o.ID]++
 		}
 	}
 	delta := map[string][2]float64{}
+	famKey := func(v6 bool) string {
+		if v6 {
+			return "6"
+		}
+		return "4"
+	}
 	for k, cur := range nowConn {
 		prev, ok := rt.connBytes[k]
 		if !ok {
@@ -769,11 +803,12 @@ func (p *poller) ipRateCycle(rt *devRuntime, targets []ipTarget, rows []map[stri
 		if dUp == 0 && dDown == 0 {
 			continue
 		}
-		for _, ip := range cur.Owners {
-			v := delta[ip]
+		for _, o := range cur.Owners {
+			key := o.ID + "|" + famKey(o.V6)
+			v := delta[key]
 			v[0] += dUp
 			v[1] += dDown
-			delta[ip] = v
+			delta[key] = v
 		}
 	}
 	rt.connBytes = nowConn
@@ -784,40 +819,48 @@ func (p *poller) ipRateCycle(rt *devRuntime, targets []ipTarget, rows []map[stri
 	}
 	next := map[string]ipRateRec{}
 	for _, t := range targets {
-		var upBytes, downBytes float64
-		conns := 0
-		for _, ip := range t.IPs {
-			v := delta[ip]
-			upBytes += v[0]
-			downBytes += v[1]
-			conns += hitCount[ip]
-		}
+		d4 := delta[t.ID+"|4"]
+		d6 := delta[t.ID+"|6"]
+		upBytes, downBytes := d4[0]+d6[0], d4[1]+d6[1]
+		conns := hitCount[t.ID]
 		h := rt.ipRateHist[t.ID]
-		h = append(h, ipHistEntry{T: now.UnixMilli(), Up: upBytes, Down: downBytes})
+		h = append(h, ipHistEntry{
+			T: now.UnixMilli(), Up: upBytes, Down: downBytes,
+			Up4: d4[0], Down4: d4[1], Up6: d6[0], Down6: d6[1],
+		})
 		cutoff := now.Add(-1800 * time.Millisecond).UnixMilli()
 		for len(h) > 1 && h[0].T < cutoff {
 			h = h[1:]
 		}
 		rt.ipRateHist[t.ID] = h
-		var sumUp, sumDown, span float64
-		for i := range h {
-			if i == 0 && len(h) > 1 {
-				continue
+		rateOf := func(pick func(ipHistEntry) (float64, float64), fbUp, fbDown float64) (float64, float64) {
+			var sumUp, sumDown, span float64
+			for i := range h {
+				if i == 0 && len(h) > 1 {
+					continue
+				}
+				u, d := pick(h[i])
+				sumUp += u
+				sumDown += d
+				if i > 0 {
+					span += float64(h[i].T-h[i-1].T) / 1000
+				}
 			}
-			sumUp += h[i].Up
-			sumDown += h[i].Down
-			if i > 0 {
-				span += float64(h[i].T-h[i-1].T) / 1000
+			if span < 0.4 {
+				sumUp, sumDown, span = fbUp, fbDown, dt
 			}
+			if span <= 0 {
+				span = dt
+			}
+			return math.Round(sumDown / span * 8), math.Round(sumUp / span * 8)
 		}
-		if span < 0.4 {
-			sumUp, sumDown, span = upBytes, downBytes, dt
-		}
-		if span <= 0 {
-			span = dt
-		}
+		rxBps, txBps := rateOf(func(x ipHistEntry) (float64, float64) { return x.Up, x.Down }, upBytes, downBytes)
+		rx4Bps, tx4Bps := rateOf(func(x ipHistEntry) (float64, float64) { return x.Up4, x.Down4 }, d4[0], d4[1])
+		rx6Bps, tx6Bps := rateOf(func(x ipHistEntry) (float64, float64) { return x.Up6, x.Down6 }, d6[0], d6[1])
 		rec := ipRateRec{
-			RxBps: math.Round(sumDown / span * 8), TxBps: math.Round(sumUp / span * 8),
+			RxBps: rxBps, TxBps: txBps,
+			Rx4Bps: rx4Bps, Tx4Bps: tx4Bps,
+			Rx6Bps: rx6Bps, Tx6Bps: tx6Bps,
 			Ts: now.UnixMilli(), Name: t.Name, ID: t.ID, Connections: float64(conns),
 		}
 		if len(t.IPs) > 0 {
@@ -899,7 +942,6 @@ func (p *poller) ipRateTargets(d device, rt *devRuntime, c *routeros.Client, now
 	}
 	return kept
 }
-
 
 // ---- 演示模式 ----
 
@@ -1019,9 +1061,19 @@ func (p *poller) demoCycle(d device, rt *devRuntime) {
 			continue
 		}
 		r := ipRates[tg.IPs[0]].(map[string]any)
-		rec := ipRateRec{
-			RxBps: numF(r["rxBps"]), TxBps: numF(r["txBps"]),
-			Ts: ts, Name: tg.Name, ID: tg.ID,
+		rx, tx := numF(r["rxBps"]), numF(r["txBps"])
+		rec := ipRateRec{RxBps: rx, TxBps: tx, Ts: ts, Name: tg.Name, ID: tg.ID}
+		v6 := false
+		for _, ip := range tg.IPs {
+			if strings.Contains(ip, ":") {
+				v6 = true
+				break
+			}
+		}
+		if v6 {
+			rec.Rx6Bps, rec.Tx6Bps = rx, tx
+		} else {
+			rec.Rx4Bps, rec.Tx4Bps = rx, tx
 		}
 		for _, ip := range tg.IPs {
 			rt.ipRates[ip] = rec

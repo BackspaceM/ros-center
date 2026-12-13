@@ -1,11 +1,20 @@
-// ros-center-desktop is the graphical desktop entry point.
+// ros-center-desktop runs the same HTTP server as the Docker build in the
+// background and opens the system browser.
 //
-// It runs the exact same HTTP server as the Docker build, then opens the
-// system browser. On Windows it is linked with -H=windowsgui and shows a
-// system-tray icon (right-click -> Open / Quit); there is no console window.
+// Windows:
+//   - double-click: no console window (-H=windowsgui), no tray icon, the
+//     server runs quietly in the background and the browser opens once.
+//   - run install-service.bat as Administrator to register it as a Windows
+//     service (auto-start, no console). The service entry point is "-service".
+//
+// macOS / Linux:
+//   - launch: background server + browser, no terminal UI after launch.
+//
+// Logs always go to desktop.log next to the executable (no console needed).
 package main
 
 import (
+	"context"
 	"io"
 	"log"
 	"net/http"
@@ -34,7 +43,7 @@ func appDir() string {
 }
 
 func initLog(dir string) {
-	// In windowsgui mode there is no console to print to.
+	// There is no console in windowsgui / service mode, so log to a file.
 	if f, err := os.OpenFile(filepath.Join(dir, "desktop.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644); err == nil {
 		log.SetOutput(io.Writer(f))
 	}
@@ -74,7 +83,11 @@ func startServer(onStarted func(string)) {
 
 	db, err := authdb.Open(authdb.Config{DataDir: dataDir})
 	if err != nil {
-		log.Printf("[authdb] %v", err)
+		log.Printf("[authdb] fatal: %v", err)
+		// Notify so interactive launch does not hang silently with no console.
+		if onStarted != nil {
+			onStarted("")
+		}
 		return
 	}
 	pool := routeros.NewPool()
@@ -119,6 +132,31 @@ func startServer(onStarted func(string)) {
 	db.Close()
 }
 
+func shutdownServer() {
+	if httpServer != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = httpServer.Shutdown(ctx)
+	}
+}
+
+// runInteractive is the double-click / command-line path: start the server in
+// the background, open the browser once, then stay alive without any UI.
+func runInteractive() {
+	ready := make(chan string, 1)
+	go startServer(func(u string) { ready <- u })
+	select {
+	case url := <-ready:
+		if url != "" {
+			openBrowser(url)
+		}
+	case <-time.After(20 * time.Second):
+		log.Printf("[desktop] server did not report ready in 20s; see desktop.log")
+	}
+	// Keep the process alive; the server goroutine runs until stopped.
+	select {}
+}
+
 func openBrowser(url string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
@@ -133,4 +171,25 @@ func openBrowser(url string) {
 	if err := cmd.Start(); err != nil {
 		log.Printf("[desktop] open browser: %v", err)
 	}
+}
+
+func printUsage() {
+	log.Printf("ROS Center desktop\n" +
+		"  (no arguments)  start in background and open the browser\n" +
+		"  -service        run as a Windows service (used by install-service.bat)\n" +
+		"  -h, --help      show this help")
+}
+
+func main() {
+	for _, a := range os.Args[1:] {
+		switch a {
+		case "-h", "--help", "/?":
+			printUsage()
+			return
+		case "-service", "--service":
+			runAsService()
+			return
+		}
+	}
+	runInteractive()
 }

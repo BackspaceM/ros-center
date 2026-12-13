@@ -379,12 +379,15 @@ function applyWsRateData(d) {
       let r = byKey.get(key);
       if (!r) {
         r = { id: v.id || '', name: v.name || ip, ip, ips: [], ipv6: '', mac: '',
-          rxBps: 0, txBps: 0, rxBytes: 0, txBytes: 0, connections: 0, ts: 0 };
+          rxBps: 0, txBps: 0, rx4Bps: 0, tx4Bps: 0, rx6Bps: 0, tx6Bps: 0,
+          rxBytes: 0, txBytes: 0, connections: 0, ts: 0 };
         byKey.set(key, r);
       }
       if (r.ips.indexOf(ip) < 0) r.ips.push(ip);
       if (_ipmIsV6(r.ip) && !_ipmIsV6(ip)) r.ip = ip; // 主地址优先 IPv4
       r.rxBps = num(v.rxBps); r.txBps = num(v.txBps);
+      r.rx4Bps = num(v.rx4Bps); r.tx4Bps = num(v.tx4Bps);
+      r.rx6Bps = num(v.rx6Bps); r.tx6Bps = num(v.tx6Bps);
       r.rxBytes = num(v.rxBytes); r.txBytes = num(v.txBytes);
       r.connections = num(v.connections); r.ts = num(v.ts);
       if (!r.name || r.name === ip || _ipmIsV6(r.name)) r.name = v.name || r.name;
@@ -408,6 +411,8 @@ function applyWsRateData(d) {
       const old = byKey.get(_ipmRowKey(nr));
       if (!old) { rows.push(nr); continue; }
       old.rxBps = nr.rxBps; old.txBps = nr.txBps;
+      old.rx4Bps = nr.rx4Bps; old.tx4Bps = nr.tx4Bps;
+      old.rx6Bps = nr.rx6Bps; old.tx6Bps = nr.tx6Bps;
       old.rxBytes = nr.rxBytes; old.txBytes = nr.txBytes;
       old.connections = nr.connections; old.ts = nr.ts;
       old.ips = nr.ips; old.ip = nr.ip; old.ipv6 = nr.ipv6;
