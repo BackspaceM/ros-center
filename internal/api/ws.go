@@ -44,7 +44,7 @@ func (h *wsHub) broadcast(deviceID string, v any) {
 	h.mu.Lock()
 	targets := make([]*wsClient, 0, len(h.clients))
 	for c := range h.clients {
-		if c.device() == deviceID || c.device() == "*" {
+		if c.matches(deviceID) {
 			targets = append(targets, c)
 		}
 	}
@@ -62,8 +62,24 @@ type wsClient struct {
 	done    chan struct{}
 	devMu   sync.RWMutex
 	deviceV string
+	allowed []string // 账号被授权的设备范围；nil 表示不限设备
 	writeMu sync.Mutex
 	closeMu sync.Once
+}
+
+func (c *wsClient) canDevice(id string) bool {
+	if c.allowed == nil {
+		return true
+	}
+	return hasString(c.allowed, id)
+}
+
+func (c *wsClient) matches(deviceID string) bool {
+	if !c.canDevice(deviceID) {
+		return false
+	}
+	dev := c.device()
+	return dev == deviceID || dev == "*"
 }
 
 func (c *wsClient) device() string {
@@ -109,6 +125,29 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		s.err(w, 401, "Unauthorized")
 		return
 	}
+	// Cookie 会话的 WebSocket 握手也校验 Origin，防止跨站页面借用浏览器会话建立长连接
+	if s.isCookieSession(r) && !sameOriginCSRF(r) {
+		s.err(w, 403, "跨站请求已拒绝 / CSRF rejected")
+		return
+	}
+	// 与 HTTP API 对齐：要求查看能力（令牌还需 api:use + view），并按账号设备范围收窄订阅
+	var allowed []string
+	if s.authEnabled() {
+		acc := s.access(r)
+		if !hasString(acc.Caps, "view") && !hasString(acc.Caps, "users:manage") {
+			s.err(w, 403, "权限不足 / insufficient capability: view")
+			return
+		}
+		if len(acc.TokenScopes) > 0 && !acc.TokenAllows("view") {
+			s.err(w, 403, "权限不足 / insufficient capability: view")
+			return
+		}
+		allowed = acc.Devices
+		if dev := strings.TrimSpace(r.URL.Query().Get("device")); dev != "" && dev != "*" && allowed != nil && !hasString(allowed, dev) {
+			s.err(w, 403, "无权访问该设备 / device out of scope")
+			return
+		}
+	}
 	key := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key"))
 	if key == "" {
 		s.err(w, 400, "missing websocket key")
@@ -136,12 +175,13 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	client := &wsClient{
 		conn: conn, br: brw.Reader, hub: s.hub,
 		deviceV: strings.TrimSpace(r.URL.Query().Get("device")),
+		allowed: allowed,
 		send:    make(chan []byte, 16),
 		done:    make(chan struct{}),
 	}
 	s.hub.add(client)
 	go client.writeLoop()
-	if id := client.device(); id != "" && id != "*" {
+	if id := client.device(); id != "" && id != "*" && client.canDevice(id) {
 		if snap := s.snapshotFor(id); snap != nil {
 			if b, err := json.Marshal(snap); err == nil {
 				client.enqueue(b)
@@ -217,7 +257,14 @@ func (c *wsClient) readLoop() {
 					Device string `json:"device"`
 				}
 				if json.Unmarshal(payload, &msg) == nil && msg.Device != "" {
-					c.setDevice(msg.Device)
+					// 后发消息切换订阅设备同样受设备范围限制（"*" 只对不限设备的账号放行）
+					if msg.Device == "*" {
+						if c.allowed == nil {
+							c.setDevice("*")
+						}
+					} else if c.canDevice(msg.Device) {
+						c.setDevice(msg.Device)
+					}
 				}
 			}
 		}

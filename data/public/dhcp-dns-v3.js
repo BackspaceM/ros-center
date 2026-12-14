@@ -755,8 +755,20 @@
       paint(); loadAll(false);
     }
   }
+  /* 整行点击编辑：可写分类直接打开编辑框，只读分类回退到查看菜单（读取行内 more 数据，覆盖全部分类） */
+  function openRowFromTr(tr) {
+    const more = tr && tr.querySelector('.row-more[data-act="dh-more"]');
+    if (!more) return false;
+    const sec = more.dataset.sec || R.section, id = more.dataset.id || '';
+    if (canWrite(sec)) openEdit(sec, id); else rowMenu(sec, id, more);
+    return true;
+  }
   function onClick(e) {
     const el = e.target.closest('[data-act]');
+    if (!el && SECTIONS.indexOf(state.section) >= 0) {
+      const tr = e.target.closest('tr');
+      if (tr && openRowFromTr(tr)) return;
+    }
     if (!el || SECTIONS.indexOf(state.section) < 0) return;
     const a = el.dataset.act;
     if (a === 'dh-tab') { if (el.dataset.tab !== R.section) goSection(el.dataset.tab); return; }

@@ -136,8 +136,8 @@
       "id": "dpiPeople",
       "group": "insight",
       "title": {
-        "zh": "家庭成员",
-        "en": "Family members"
+        "zh": "上网行为",
+        "en": "Internet activity"
       },
       "path": null,
       "virtual": true,
@@ -2648,6 +2648,141 @@
       ]
     },
     {
+      "id": "firewallRaw",
+      "group": "firewall",
+      "path": "/ip/firewall/raw",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "chain",
+          "label": {
+            "zh": "链",
+            "en": "Chain"
+          },
+          "type": "select",
+          "options": [
+            "prerouting",
+            "output"
+          ]
+        },
+        {
+          "key": "action",
+          "label": {
+            "zh": "动作",
+            "en": "Action"
+          },
+          "type": "select",
+          "options": [
+            "accept",
+            "drop",
+            "reject",
+            "log",
+            "passthrough",
+            "notrack",
+            "jump",
+            "return"
+          ]
+        },
+        {
+          "key": "src-address",
+          "label": {
+            "zh": "源地址",
+            "en": "Source"
+          },
+          "type": "text"
+        },
+        {
+          "key": "dst-address",
+          "label": {
+            "zh": "目标地址",
+            "en": "Destination"
+          },
+          "type": "text"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "select",
+          "options": [
+            "",
+            "tcp",
+            "udp",
+            "icmp",
+            "gre"
+          ]
+        },
+        {
+          "key": "dst-port",
+          "label": {
+            "zh": "目标端口",
+            "en": "Dst port"
+          },
+          "type": "text"
+        },
+        {
+          "key": "in-interface",
+          "label": {
+            "zh": "入接口",
+            "en": "In interface"
+          },
+          "type": "interface"
+        },
+        {
+          "key": "out-interface",
+          "label": {
+            "zh": "出接口",
+            "en": "Out interface"
+          },
+          "type": "interface"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "IPv4 Raw 规则",
+        "en": "Raw rules IPv4"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        ".id",
+        "chain",
+        "action",
+        "src-address",
+        "dst-address",
+        "protocol",
+        "dst-port",
+        "in-interface",
+        "out-interface",
+        "comment",
+        "disabled"
+      ]
+    },
+    {
       "id": "addressLists",
       "group": "firewall",
       "path": "/ip/firewall/address-list",
@@ -2737,23 +2872,15 @@
             "zh": "服务",
             "en": "Service"
           },
-          "type": "readonly"
+          "type": "text"
         },
         {
-          "key": "port",
+          "key": "ports",
           "label": {
             "zh": "端口",
             "en": "Port"
           },
-          "type": "number"
-        },
-        {
-          "key": "protocol",
-          "label": {
-            "zh": "协议",
-            "en": "Protocol"
-          },
-          "type": "readonly"
+          "type": "text"
         },
         {
           "key": "comment",
@@ -2781,8 +2908,7 @@
       "columns": [
         ".id",
         "name",
-        "port",
-        "protocol",
+        "ports",
         "comment",
         "disabled"
       ]
@@ -3040,6 +3166,141 @@
         "new-connection-mark",
         "new-packet-mark",
         "passthrough",
+        "comment",
+        "disabled"
+      ]
+    },
+    {
+      "id": "firewall6Raw",
+      "group": "firewall6",
+      "path": "/ipv6/firewall/raw",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "chain",
+          "label": {
+            "zh": "链",
+            "en": "Chain"
+          },
+          "type": "select",
+          "options": [
+            "prerouting",
+            "output"
+          ]
+        },
+        {
+          "key": "action",
+          "label": {
+            "zh": "动作",
+            "en": "Action"
+          },
+          "type": "select",
+          "options": [
+            "accept",
+            "drop",
+            "reject",
+            "log",
+            "passthrough",
+            "notrack",
+            "jump",
+            "return"
+          ]
+        },
+        {
+          "key": "src-address",
+          "label": {
+            "zh": "源地址",
+            "en": "Source"
+          },
+          "type": "text"
+        },
+        {
+          "key": "dst-address",
+          "label": {
+            "zh": "目标地址",
+            "en": "Destination"
+          },
+          "type": "text"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "select",
+          "options": [
+            "",
+            "tcp",
+            "udp",
+            "icmpv6",
+            "gre"
+          ]
+        },
+        {
+          "key": "dst-port",
+          "label": {
+            "zh": "目标端口",
+            "en": "Dst port"
+          },
+          "type": "text"
+        },
+        {
+          "key": "in-interface",
+          "label": {
+            "zh": "入接口",
+            "en": "In interface"
+          },
+          "type": "interface"
+        },
+        {
+          "key": "out-interface",
+          "label": {
+            "zh": "出接口",
+            "en": "Out interface"
+          },
+          "type": "interface"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "IPv6 Raw 规则",
+        "en": "Raw rules IPv6"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        ".id",
+        "chain",
+        "action",
+        "src-address",
+        "dst-address",
+        "protocol",
+        "dst-port",
+        "in-interface",
+        "out-interface",
         "comment",
         "disabled"
       ]
@@ -8049,6 +8310,141 @@
         "disabled"
       ]
     },
+    "firewallRaw": {
+      "id": "firewallRaw",
+      "group": "firewall",
+      "path": "/ip/firewall/raw",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "chain",
+          "label": {
+            "zh": "链",
+            "en": "Chain"
+          },
+          "type": "select",
+          "options": [
+            "prerouting",
+            "output"
+          ]
+        },
+        {
+          "key": "action",
+          "label": {
+            "zh": "动作",
+            "en": "Action"
+          },
+          "type": "select",
+          "options": [
+            "accept",
+            "drop",
+            "reject",
+            "log",
+            "passthrough",
+            "notrack",
+            "jump",
+            "return"
+          ]
+        },
+        {
+          "key": "src-address",
+          "label": {
+            "zh": "源地址",
+            "en": "Source"
+          },
+          "type": "text"
+        },
+        {
+          "key": "dst-address",
+          "label": {
+            "zh": "目标地址",
+            "en": "Destination"
+          },
+          "type": "text"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "select",
+          "options": [
+            "",
+            "tcp",
+            "udp",
+            "icmp",
+            "gre"
+          ]
+        },
+        {
+          "key": "dst-port",
+          "label": {
+            "zh": "目标端口",
+            "en": "Dst port"
+          },
+          "type": "text"
+        },
+        {
+          "key": "in-interface",
+          "label": {
+            "zh": "入接口",
+            "en": "In interface"
+          },
+          "type": "interface"
+        },
+        {
+          "key": "out-interface",
+          "label": {
+            "zh": "出接口",
+            "en": "Out interface"
+          },
+          "type": "interface"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "IPv4 Raw 规则",
+        "en": "Raw rules IPv4"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        ".id",
+        "chain",
+        "action",
+        "src-address",
+        "dst-address",
+        "protocol",
+        "dst-port",
+        "in-interface",
+        "out-interface",
+        "comment",
+        "disabled"
+      ]
+    },
     "addressLists": {
       "id": "addressLists",
       "group": "firewall",
@@ -8442,6 +8838,141 @@
         "new-connection-mark",
         "new-packet-mark",
         "passthrough",
+        "comment",
+        "disabled"
+      ]
+    },
+    "firewall6Raw": {
+      "id": "firewall6Raw",
+      "group": "firewall6",
+      "path": "/ipv6/firewall/raw",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "chain",
+          "label": {
+            "zh": "链",
+            "en": "Chain"
+          },
+          "type": "select",
+          "options": [
+            "prerouting",
+            "output"
+          ]
+        },
+        {
+          "key": "action",
+          "label": {
+            "zh": "动作",
+            "en": "Action"
+          },
+          "type": "select",
+          "options": [
+            "accept",
+            "drop",
+            "reject",
+            "log",
+            "passthrough",
+            "notrack",
+            "jump",
+            "return"
+          ]
+        },
+        {
+          "key": "src-address",
+          "label": {
+            "zh": "源地址",
+            "en": "Source"
+          },
+          "type": "text"
+        },
+        {
+          "key": "dst-address",
+          "label": {
+            "zh": "目标地址",
+            "en": "Destination"
+          },
+          "type": "text"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "select",
+          "options": [
+            "",
+            "tcp",
+            "udp",
+            "icmpv6",
+            "gre"
+          ]
+        },
+        {
+          "key": "dst-port",
+          "label": {
+            "zh": "目标端口",
+            "en": "Dst port"
+          },
+          "type": "text"
+        },
+        {
+          "key": "in-interface",
+          "label": {
+            "zh": "入接口",
+            "en": "In interface"
+          },
+          "type": "interface"
+        },
+        {
+          "key": "out-interface",
+          "label": {
+            "zh": "出接口",
+            "en": "Out interface"
+          },
+          "type": "interface"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "IPv6 Raw 规则",
+        "en": "Raw rules IPv6"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        ".id",
+        "chain",
+        "action",
+        "src-address",
+        "dst-address",
+        "protocol",
+        "dst-port",
+        "in-interface",
+        "out-interface",
         "comment",
         "disabled"
       ]

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -26,6 +28,17 @@ func main() {
 	if port == "" {
 		port = "10086"
 	}
+
+	// Go 内存软上限（GOMEMLIMIT）：默认 1.5GiB，可用 GOMEMLIMIT_MB 覆盖。
+	// 让 GC 在逼近容器内存上限前主动回收，避免 OOMKill；这是软限制，不影响短期峰值。
+	memMB := 1536
+	if v := os.Getenv("GOMEMLIMIT_MB"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 256 {
+			memMB = n
+		}
+	}
+	debug.SetMemoryLimit(int64(memMB) * 1024 * 1024)
+	log.Printf("[mem] GOMEMLIMIT=%dMB", memMB)
 
 	// 全新数据卷首次启动：先建好全部分类子目录，否则 SQLite 直接写 db/ 会因父目录缺失失败。
 	if err := datapath.EnsureDirs(dataDir); err != nil {

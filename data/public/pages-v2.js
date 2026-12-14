@@ -344,13 +344,13 @@
         '<td class="r"><span class="cell-num"><b>' + rx.v + ' ' + rx.u + '</b><small>↓ ' + L('实时', 'Live') + '</small></span></td>' +
         '<td class="r"><span class="cell-num"><b>' + tx.v + ' ' + tx.u + '</b><small>↑ ' + L('实时', 'Live') + '</small></span></td>' +
         '<td class="r"><span class="cell-num"><b>' + tot.v + ' ' + tot.u + '</b><small>' + L('今日累计', 'Today total') + '</small></span></td>' +
-        '<td>' + shareBar(pct) + '</td><td><button class="row-more" title="' + L('更多', 'More') + '">' + ic('more') + '</button></td></tr>';
+        '<td>' + shareBar(pct) + '</td></tr>';
     }).join('');
     return '<section class="card"><div class="card-head"><div><h2 class="card-title">' + L('接口流量', 'Interface traffic') + '</h2><div class="card-sub">' + L('各网卡自身累计 · 不受所选网口影响', 'Per-NIC totals · independent of selected interface') + '</div></div>' +
       '<a class="link" href="#" data-nav="interfacesCenter">' + L('接口详情', 'Interface details') + ic('chevron') + '</a></div>' +
-      '<div class="table-scroll"><table class="dt"><colgroup><col style="width:19%"><col style="width:14%"><col style="width:13%"><col style="width:13%"><col style="width:15%"><col style="width:16%"><col></colgroup>' +
-      '<thead><tr><th>' + L('接口', 'Interface') + '</th><th>' + L('状态', 'Status') + '</th><th class="r">' + L('下行', 'RX') + '</th><th class="r">' + L('上行', 'TX') + '</th><th class="r">' + L('今日总量', 'Today total') + '</th><th>' + L('占比', 'Share') + '</th><th></th></tr></thead>' +
-      '<tbody>' + (rows || '<tr><td colspan="7" style="text-align:center;color:var(--v2-faint)">' + L('等待接口数据…', 'Waiting for interface data…') + '</td></tr>') + '</tbody></table></div>' +
+      '<div class="table-scroll"><table class="dt"><colgroup><col style="width:19%"><col style="width:14%"><col style="width:13%"><col style="width:13%"><col style="width:15%"><col style="width:16%"></colgroup>' +
+      '<thead><tr><th>' + L('接口', 'Interface') + '</th><th>' + L('状态', 'Status') + '</th><th class="r">' + L('下行', 'RX') + '</th><th class="r">' + L('上行', 'TX') + '</th><th class="r">' + L('今日总量', 'Today total') + '</th><th>' + L('占比', 'Share') + '</th></tr></thead>' +
+      '<tbody>' + (rows || '<tr><td colspan="6" style="text-align:center;color:var(--v2-faint)">' + L('等待接口数据…', 'Waiting for interface data…') + '</td></tr>') + '</tbody></table></div>' +
       '<div class="table-foot"><span>' + L('统计方式：各网卡自身累计计数（真实）', 'Method: per-NIC cumulative counters (real)') + '</span><span class="mono">' + L('自身计数', 'NIC counters') + '</span></div></section>';
   }
 

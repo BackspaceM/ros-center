@@ -22,14 +22,21 @@ if %errorlevel% EQU 0 (
   sc.exe delete ROSCenter >nul 2>&1
 )
 
-sc.exe create ROSCenter binPath= "\"%EXE%\" -service" start= auto DisplayName= "ROS Center" Description= "ROS Center - RouterOS Control Center"
+sc.exe create ROSCenter binPath= "\"%EXE%\" -service" start= auto DisplayName= "ROS Center"
 if %errorlevel% NEQ 0 (
   echo [ROS Center] Failed to create service.
   pause
   exit /b 1
 )
 
+sc.exe description ROSCenter "ROS Center - RouterOS Control Center" >nul 2>&1
 net start ROSCenter
+if %errorlevel% NEQ 0 (
+  echo [ROS Center] Service created but failed to start. Check desktop.log.
+  pause
+  exit /b 1
+)
+
 echo.
 echo [ROS Center] Service installed and started.
 echo [ROS Center] Open http://127.0.0.1:10086 in your browser.

@@ -63,6 +63,18 @@
 .ui-v2 .content.dash.pg-logs .chip-level.chip-warning.on { background: var(--v2-amber-soft); border-color: color-mix(in srgb, var(--v2-amber) 32%, transparent); color: var(--v2-amber); }
 .ui-v2 .content.dash.pg-logs .chip-level.chip-recovered:not(.on) { color: var(--v2-green); border-color: color-mix(in srgb, var(--v2-green) 24%, transparent); }
 .ui-v2 .content.dash.pg-logs .chip-level.chip-recovered.on { background: var(--v2-green-soft); border-color: color-mix(in srgb, var(--v2-green) 32%, transparent); color: var(--v2-green); }
+.ui-v2 .content.dash.pg-logs .chip-level.chip-info:not(.on) { color: var(--v2-accent); border-color: color-mix(in srgb, var(--v2-accent) 24%, transparent); }
+.ui-v2 .content.dash.pg-logs .chip-level.chip-info.on { background: var(--v2-accent-soft); border-color: color-mix(in srgb, var(--v2-accent) 32%, transparent); color: var(--v2-accent); }
+/* 日志行可点击：整行提示 + 详情弹窗完整消息 */
+.ui-v2 .content.dash.pg-logs .pg-log-row { cursor: pointer; }
+.ui-v2 .content.dash.pg-logs .pg-log-row:hover { background: var(--v2-surface-2); }
+.ui-modal .pg-log-detail .kv { padding: 6px 0; }
+.ui-modal .pg-log-detail-msg {
+  margin-top: 8px; padding: 12px; border: 1px solid var(--v2-line); border-radius: 8px;
+  background: var(--v2-surface-2); font-family: var(--v2-mono, monospace); font-size: 11.5px;
+  line-height: 1.7; color: var(--v2-ink); white-space: pre-wrap; word-break: break-word;
+  max-height: 46vh; overflow: auto;
+}
 /* 日志事件流：设计稿之外的 RouterOS topic 也有对应配色 */
 .ui-v2 .content.dash.pg-logs .t-ip { background: var(--v2-accent-soft); color: var(--v2-accent); }
 .ui-v2 .content.dash.pg-logs .t-user { background: var(--v2-green-soft); color: var(--v2-green); }
@@ -770,7 +782,7 @@
 .ui-v2 .content.dash.pg-quickset .qs-combo > input[type=text]:focus {
   border-color: var(--v2-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--v2-accent) 12%, transparent);
 }
-.ui-v2 .content.dash.pg-quickset .qs-combo > input[type=text] { padding-right: 40px; }
+.ui-v2 .content.dash.pg-quickset .qs-combo > input[type=text] { padding-right: 40px; cursor: pointer; }
 .ui-v2 .content.dash.pg-quickset .qs-combo-btn {
   top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 6px;
   background: var(--v2-surface-3); color: var(--v2-muted);
@@ -787,8 +799,10 @@
 .ui-v2 .content.dash.pg-quickset .qs-combo-opt.selected { background: var(--v2-accent-soft); color: var(--v2-accent-ink); }
 .ui-v2 .content.dash.pg-quickset .qs-combo-empty { color: var(--v2-faint); }
 
+.ui-v2 .content.dash.pg-quickset .qs-mode-cards { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.ui-v2 .content.dash.pg-quickset .qs-mode-cards.qs-lan-mode { grid-template-columns: repeat(2, 1fr); }
 .ui-v2 .content.dash.pg-quickset .qs-mode-card {
-  padding: 11px 12px; border: 1px solid var(--v2-line); border-radius: 10px;
+  gap: 8px; padding: 10px 9px; border: 1px solid var(--v2-line); border-radius: 10px;
   background: var(--v2-surface); transition: border-color .15s, background .15s;
 }
 .ui-v2 .content.dash.pg-quickset .qs-mode-card:hover { border-color: color-mix(in srgb, var(--v2-accent) 45%, var(--v2-line)); }
@@ -798,7 +812,7 @@
 }
 .ui-v2 .content.dash.pg-quickset .qs-mode-card input { accent-color: var(--v2-accent); }
 .ui-v2 .content.dash.pg-quickset .qs-mode-ic {
-  width: 32px; height: 32px; border-radius: 8px;
+  flex: none; width: 28px; height: 28px; border-radius: 7px;
   background: var(--v2-surface-3); color: var(--v2-ink-2);
   font: 650 9px/1 var(--v2-mono); letter-spacing: .02em;
 }
@@ -907,6 +921,7 @@
   .ui-v2 .content.dash.pg-quickset .qs-step-pane { padding: 16px 14px; }
   .ui-v2 .content.dash.pg-quickset .qs-inline2,
   .ui-v2 .content.dash.pg-quickset .qs-mode-cards,
+  .ui-v2 .content.dash.pg-quickset .qs-mode-cards.qs-lan-mode,
   .ui-v2 .content.dash.pg-quickset .qs-review-cards,
   .ui-v2 .content.dash.pg-quickset .qs-adv-inline-2 { grid-template-columns: 1fr; }
   .ui-v2 .content.dash.pg-quickset .qs-wizard-nav { padding: 12px 14px; }
@@ -915,5 +930,101 @@
   .ui-v2 .content.dash.pg-quickset .qs-adv-body { padding: 10px 12px 12px; }
   .ui-v2 .content.dash.pg-quickset .qs-chain-idx { align-self: start; margin-top: 16px; }
 }
+/* ===== 通知卡片（webUI 设置页）：设计对齐「本 WebUI 用户与权限」卡片 ===== */
+/* 间距由父容器 .pg-webui-main 的 gap:16px 统一控制，与其他卡片一致，不单独设 margin */
+.ui-v2 .content.dash .pg-notify-card { align-self: stretch; display: flex; flex-direction: column; }
+.ui-v2 .content.dash .pg-notify-card > .table-foot { margin-top: auto; }
+.ui-v2 .content.pg-webui .pg-notify-card .card-title { display: flex; align-items: center; gap: 7px; }
+.ui-v2 .content.pg-webui .pg-notify-card .card-title .i { width: 15px; height: 15px; color: var(--v2-accent); }
+/* 渠道 / 规则 使用与其他卡片一致的 panel-tabs（下划线 + 数量徽章），pane 用 tab-panel 显隐 */
+.ui-v2 .content.pg-webui .pg-notify-card .tab-panel[hidden] { display: none; }
+.ui-v2 .content.pg-webui .pg-notify-card .toolbar .toolbar-note { font-size: 10.5px; color: var(--v2-faint); }
+/* 外部推送 / 通知中心：工具栏固定高度，避免切换子页时上下跳动；提示文字靠右对齐 */
+.ui-v2 .content.pg-webui .pg-notify-card [data-panel="push"] > .toolbar,
+.ui-v2 .content.pg-webui .pg-notify-card [data-panel="bell"] > .toolbar { min-height: 56px; }
+/* 规则表单：开关文字在左、拨杆在右，避免两端拉伸 */
+.ui-v2 .content.pg-webui .pg-notify-card .notify-rule-form { display: flex; flex-direction: column; gap: 14px; padding: 14px; }
+/* 最低级别：独立容器，不套用通用 .field 的 30px 边框行 */
+.ui-v2 .content.pg-webui .pg-notify-card .notify-level-field { display: flex; flex-direction: column; align-items: stretch; gap: 6px; max-width: 320px; }
+.ui-v2 .content.pg-webui .pg-notify-card .notify-level-field .field-label { font-size: 11px; font-weight: 600; color: var(--v2-ink-2); }
+.ui-v2 .content.pg-webui .pg-notify-card .notify-level-field select { width: 100%; height: 32px; border: 1px solid var(--v2-line); border-radius: 7px; background: var(--v2-surface); color: var(--v2-ink); font-size: 12px; padding: 0 10px; outline: none; }
+.ui-v2 .content.pg-webui .pg-notify-card .notify-level-field select:focus { border-color: var(--v2-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--v2-accent) 12%, transparent); }
+.ui-v2 .content.pg-webui .pg-notify-card .notify-level-field .field-hint { font-size: 10px; color: var(--v2-faint); }
+/* 规则/通知中心内联表格：类别开关 + 通知等级 */
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table { width: 100%; margin: 0; border: 0; border-radius: 0; overflow: hidden; }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table thead th { font-size: 10.5px; }
+/* 外部推送：渠道/规则切换 chips 已并入 .toolbar，与其他卡片工具栏同款 */
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table td { vertical-align: middle; }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-name { font-size: 11.5px; color: var(--v2-ink); font-weight: 500; }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-sub { margin-left: 7px; font-size: 9.5px; color: var(--v2-faint); }
+/* 通知中心类别行：可点击，右侧开关 */
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-row { cursor: pointer; transition: background .14s; }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-row:hover { background: var(--v2-surface-2); }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-row > td:last-child { text-align: right; }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-lv { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 10px; font-weight: 600; }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-lv.lv-info { background: var(--v2-accent-soft, color-mix(in srgb, var(--v2-accent) 12%, transparent)); color: var(--v2-accent); }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-lv.lv-recovered { background: var(--v2-green-soft); color: var(--v2-green); }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-lv.lv-warn { background: var(--v2-amber-soft); color: var(--v2-amber); }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-lv.lv-critical { background: var(--v2-red-soft); color: var(--v2-red); }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-sw { position: relative; display: inline-block; width: 30px; height: 17px; border-radius: 9px; background: var(--v2-surface-3); border: 1px solid var(--v2-line); transition: background .16s, border-color .16s; vertical-align: middle; }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--v2-ink-3); transition: transform .16s, background .16s; }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-row.on .nkb-sw { background: var(--v2-accent-soft, color-mix(in srgb, var(--v2-accent) 16%, transparent)); border-color: var(--v2-accent); }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkb-row.on .nkb-sw::after { transform: translateX(13px); background: var(--v2-accent); }
+/* 通知中心：大类表格行（点击进入设置弹窗） */
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-group-table .nkb-group-link { cursor: pointer; transition: background .14s; }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-group-table .nkb-group-link:hover { background: var(--v2-surface-2); }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-group-table .nkb-group-link .nkb-name { font-size: 12px; font-weight: 600; }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-group-table .nkb-group-link .nkb-sub { display: block; margin: 2px 0 0; font-size: 9.5px; color: var(--v2-faint); }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-group-table .nkb-g-total { font-size: 10.5px; color: var(--v2-muted); }
+.ui-v2 .content.pg-webui .pg-notify-card .nkb-group-table .nkb-g-on { font-size: 10.5px; font-weight: 600; color: var(--v2-accent); }
+/* ===== 通知类别配置弹窗（系统 / 家庭 / 员工）：等级按钮 + 进入中心开关 ===== */
+.ui-v2 .ui-modal .nkl-table .nkb-name { font-size: 11.5px; color: var(--v2-ink); font-weight: 500; }
+.ui-v2 .ui-modal .nkl-table td { padding-top: 7px; padding-bottom: 7px; }
+.ui-v2 .ui-modal .nkl-table .nkl-levels { display: flex; align-items: center; justify-content: flex-start; gap: 6px; }
+.ui-v2 .ui-modal .nkl-table .nk-lv { flex: none; min-width: 46px; height: 26px; padding: 0 9px; border: 1px solid transparent; border-radius: 6px; background: var(--v2-surface-2); font-size: 10.5px; font-weight: 600; line-height: 1; cursor: pointer; transition: background .14s, color .14s, border-color .14s; }
+.ui-v2 .ui-modal .nkl-table .nk-lv:hover { border-color: var(--v2-line-strong, var(--v2-line)); }
+/* 四档等级各自带色；选中态浅底 + 同色描边强调 */
+.ui-v2 .ui-modal .nkl-table .nk-lv.lv-info { color: var(--v2-accent); }
+.ui-v2 .ui-modal .nkl-table .nk-lv.lv-info.on { background: var(--v2-accent-soft, color-mix(in srgb, var(--v2-accent) 12%, transparent)); border-color: var(--v2-accent); }
+.ui-v2 .ui-modal .nkl-table .nk-lv.lv-recovered { color: var(--v2-green); }
+.ui-v2 .ui-modal .nkl-table .nk-lv.lv-recovered.on { background: var(--v2-green-soft); border-color: var(--v2-green); }
+.ui-v2 .ui-modal .nkl-table .nk-lv.lv-warn { color: var(--v2-amber); }
+.ui-v2 .ui-modal .nkl-table .nk-lv.lv-warn.on { background: var(--v2-amber-soft); border-color: var(--v2-amber); }
+.ui-v2 .ui-modal .nkl-table .nk-lv.lv-critical { color: var(--v2-red); }
+.ui-v2 .ui-modal .nkl-table .nk-lv.lv-critical.on { background: var(--v2-red-soft); border-color: var(--v2-red); }
+/* 进入中心：与渠道表格同款开关，替换原生勾选框 */
+.ui-v2 .ui-modal .nkl-table .nkb-cfg-sw.nt-toggle { display: inline-flex; align-items: center; cursor: pointer; line-height: 0; vertical-align: middle; }
+.ui-v2 .ui-modal .nkl-table .nkb-cfg-sw.nt-toggle input { position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0; }
+.ui-v2 .ui-modal .nkl-table .nkb-cfg-sw.nt-toggle .sw-rail { display: inline-block; width: 34px; height: 19px; border-radius: 999px; background: var(--v2-line); position: relative; transition: background-color .15s; }
+.ui-v2 .ui-modal .nkl-table .nkb-cfg-sw.nt-toggle .sw-rail::after { content: ""; position: absolute; top: 2.5px; left: 2.5px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.22); transition: transform .15s; }
+.ui-v2 .ui-modal .nkl-table .nkb-cfg-sw.nt-toggle input:checked + .sw-rail { background: var(--v2-accent); }
+.ui-v2 .ui-modal .nkl-table .nkb-cfg-sw.nt-toggle input:checked + .sw-rail::after { transform: translateX(15px); }
+/* 规则页等级表格：4 个彩色按钮横排，复用 .nk-lv，仅需对齐到表格列 */
+.ui-v2 .content.pg-webui .pg-notify-card .nkl-table .nkl-levels { justify-content: flex-start; gap: 5px; }
+.ui-v2 .content.pg-webui .pg-notify-card .nkl-table .nkl-levels .nk-lv { height: 25px; }
+@media (max-width: 620px) {
+  .ui-v2 .content.pg-webui .pg-notify-card .nkb-table { width: auto; margin: 0 10px 12px; }
+  .ui-v2 .content.pg-webui .pg-notify-card .nkb-table .nkl-levels .nk-lv { font-size: 9.5px; }
+}
+/* 可点击编辑的行（设备/用户/用户组/渠道等，日志/审计/备份除外） */
+.ui-v2 .content.dash tr[data-act="row-open"] { cursor: pointer; }
+.ui-v2 .content.dash tr[data-act="row-open"]:hover { background: var(--v2-surface-2); }
+/* 通知渠道品牌图标：圆角矩形 + 透明背景 */
+.ui-v2 .content.pg-webui .pg-notify-card .nt-badge { width: 24px; height: 24px; flex: none; display: grid; place-items: center; background: transparent; }
+.ui-v2 .content.pg-webui .pg-notify-card .nt-badge svg,
+.ui-v2 .content.pg-webui .pg-notify-card .nt-badge img { width: 24px; height: 24px; display: block; object-fit: contain; }
+/* 规则 tab 旁的最低级别标签：随级别显示对应颜色 */
+.ui-v2 .content.pg-webui .pg-notify-card .pt-count.lv-tag { display: inline-flex; align-items: center; }
+.ui-v2 .content.pg-webui .pg-notify-card .pt-count.lv-tag.lv-info { background: var(--v2-accent-soft, color-mix(in srgb, var(--v2-accent) 12%, transparent)); color: var(--v2-accent); }
+.ui-v2 .content.pg-webui .pg-notify-card .pt-count.lv-tag.lv-recovered { background: var(--v2-green-soft); color: var(--v2-green); }
+.ui-v2 .content.pg-webui .pg-notify-card .pt-count.lv-tag.lv-warn { background: var(--v2-amber-soft); color: var(--v2-amber); }
+.ui-v2 .content.pg-webui .pg-notify-card .pt-count.lv-tag.lv-critical { background: var(--v2-red-soft); color: var(--v2-red); }
+/* 渠道表格「是否启用」开关：紧凑版，点击不触发行编辑 */
+.ui-v2 .content.pg-webui .pg-notify-card .nt-toggle { display: inline-flex; align-items: center; cursor: pointer; line-height: 0; }
+.ui-v2 .content.pg-webui .pg-notify-card .nt-toggle input { position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0; }
+.ui-v2 .content.pg-webui .pg-notify-card .nt-toggle .sw-rail { width: 30px; height: 17px; border-radius: 999px; background: var(--v2-line); position: relative; transition: background-color .15s; }
+.ui-v2 .content.pg-webui .pg-notify-card .nt-toggle .sw-rail::after { content: ""; position: absolute; top: 2.5px; left: 2.5px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .22); transition: transform .15s; }
+.ui-v2 .content.pg-webui .pg-notify-card .nt-toggle input:checked + .sw-rail { background: var(--v2-accent); }
+.ui-v2 .content.pg-webui .pg-notify-card .nt-toggle input:checked + .sw-rail::after { transform: translateX(13px); }
 @media (max-width: 480px) {
 }

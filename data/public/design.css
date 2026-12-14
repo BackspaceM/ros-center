@@ -410,6 +410,9 @@ html[data-scheme="dark"] .ui-v2 .if-badge.br{color:var(--v2-teal)}
 .ui-v2 .content.dash .util-cell span{font-size:10.5px;color:var(--v2-muted);font-variant-numeric:tabular-nums}
 .ui-v2 .content.dash .row-more{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--v2-faint);margin-left:auto}
 .ui-v2 .content.dash .row-more:hover{background:var(--v2-surface-3);color:var(--v2-ink)}
+/* 带编辑圆点的表格行支持整行点击：统一给出可点击光标与悬停反馈（各模块 onClick 内实际分发） */
+.ui-v2 .content.dash tr:has(.row-more){cursor:pointer}
+.ui-v2 .content.dash tr:has(.row-more):hover{background:var(--v2-surface-2)}
 .ui-v2 .content.dash .if-mobile{display:none}
 .ui-v2 .content.dash .stack{display:grid;gap:16px;align-content:stretch;grid-template-rows:minmax(0,1fr) auto}
 .ui-v2 .content.dash .conn-card{display:flex;flex-direction:column}

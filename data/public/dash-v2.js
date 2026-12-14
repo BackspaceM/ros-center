@@ -737,7 +737,7 @@ function renderDashboard() {
             const util = linkBps > 0 ? Math.min(100, ((v2Num(i.rxBps) + v2Num(i.txBps)) / linkBps) * 100) : 0;
             const typ = String(i.type || 'ethernet').toLowerCase();
             const badge = typ.indexOf('bridge') >= 0 ? ['br', 'br'] : typ.indexOf('pppoe') >= 0 ? ['ppp', 'ppp'] : typ.indexOf('wireguard') >= 0 ? ['wg', 'wg'] : typ.indexOf('lo') >= 0 ? ['lo', 'lo'] : ['eth', 'eth'];
-            return `<tr>
+            return `<tr data-ifrow="${esc(i.name)}">
               <td><div class="if-name"><span class="if-badge ${badge[0]}">${badge[1]}</span><span><b>${esc(i.name)}</b><small>${esc(i.type || 'Ethernet')}</small></span></div></td>
               <td><span class="status" title="RouterOS: disabled=${esc(String(i.disabled || 'false'))} · running=${esc(String(i.running || 'false'))}"><span class="dot ${ist.dot}"></span>${ist.text}</span></td>
               <td class="r"><span class="num">${rxr.v}<span class="u">${rxr.u}</span></span></td>
@@ -916,6 +916,15 @@ function renderDashboard() {
         { sep: true },
         { label: '删除', checkSlot: true, danger: true, action: () => v2OpenIfaceDelete(name, afterWrite) },
       ], { head: `<div class="ui-menu-head"><b>${esc(name)}</b><small>行操作 · mac ${esc(mac)}</small></div>` });
+    };
+  });
+  /* 接口流量排行：整行点击直接打开接口编辑框（点三点按钮时已 stopPropagation，不会重复触发） */
+  content.querySelectorAll('tr[data-ifrow]').forEach(tr => {
+    tr.onclick = (e) => {
+      if (e.target.closest('.row-more')) return;
+      const name = tr.dataset.ifrow;
+      const refresh = () => { if (typeof refreshDashExtras === 'function') refreshDashExtras(); renderDashboard(); };
+      if (typeof v2OpenIfaceEdit === 'function') v2OpenIfaceEdit(name, refresh);
     };
   });
   content.querySelectorAll('[data-nav]').forEach(a => a.onclick = (e) => {

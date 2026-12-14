@@ -906,6 +906,8 @@ body.topology-page .topo-legend { padding: 0; gap: 12px; font-size: 10.5px; marg
 .topo-node .node-card { fill: var(--card); stroke: var(--line); stroke-width: 1.4; }
 .topo-node:hover .node-card { stroke: color-mix(in srgb, var(--blue) 55%, var(--line)); stroke-width: 2; }
 .topo-node.selected .node-card { stroke: var(--blue); stroke-width: 2.2; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--blue) 38%, transparent)); }
+.topo-node:focus { outline: none; }
+.topo-node:focus-visible .node-card { stroke: var(--blue); stroke-width: 2.4; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--blue) 50%, transparent)); }
 /* 类型色灯光：从卡片顶部射向 icon，颜色与图例圆点一致，强弱随实时流量 */
 .topo-light { filter: blur(1.4px); pointer-events: none; transition: opacity .35s ease; }
 .light-stop-router { stop-color: var(--blue); }
@@ -1278,8 +1280,9 @@ tr.row-fail td { color: var(--red); }
   background:var(--input); color:var(--ink); font-size:12.5px; outline:0; }
 .qs-field input:focus, .qs-field select:focus { border-color:var(--blue); box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 12%,transparent); }
 .qs-inline2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-.qs-mode-cards { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
-.qs-mode-card { display:flex; align-items:center; gap:10px; padding:12px; border:1px solid var(--line); border-radius:10px;
+.qs-mode-cards { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+.qs-mode-cards.qs-lan-mode { grid-template-columns:repeat(2,1fr); }
+.qs-mode-card { display:flex; align-items:center; gap:8px; padding:10px; border:1px solid var(--line); border-radius:10px;
   background:var(--card); cursor:pointer; transition:border-color .15s, background .15s; min-width:0; }
 .qs-mode-card:hover { border-color:color-mix(in srgb,var(--blue) 50%,var(--line)); }
 .qs-mode-card:has(input:checked) { border-color:var(--blue); background:var(--blue-soft); }
@@ -1329,7 +1332,7 @@ tr.row-fail td { color: var(--red); }
   .qs-stepper { padding:14px 10px 12px; }
   .qs-step-txt small { display:none; }
   .qs-step-pane { padding:18px 14px; }
-  .qs-inline2, .qs-mode-cards, .qs-review-cards { grid-template-columns:1fr; }
+  .qs-inline2, .qs-mode-cards, .qs-mode-cards.qs-lan-mode, .qs-review-cards { grid-template-columns:1fr; }
   .qs-wizard-nav { padding:12px 14px; }
   .qs-hero .qs-tag { display:none; }
 }

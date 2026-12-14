@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/netip"
 	"os"
 	"sort"
@@ -71,6 +72,8 @@ CREATE INDEX IF NOT EXISTS ix_alog_ts ON access_log(ts_start);
 CREATE INDEX IF NOT EXISTS ix_alog_ts_dest_remote ON access_log(ts_start, dest, remote, up, down);
 CREATE INDEX IF NOT EXISTS ix_alog_app_ts ON access_log(app, ts_start);
 CREATE INDEX IF NOT EXISTS ix_alog_dest ON access_log(dest);
+/* 成员三表在 dpiSchema 里只保留旧结构（无 scene），由 migratePeopleScene 统一升级：
+   旧库执行本 schema 时若含 scene 索引会因旧表无该列而报错，故索引只在迁移里建。 */
 CREATE TABLE IF NOT EXISTS departments (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
   dept_id INTEGER, note TEXT, created INTEGER);
@@ -116,7 +119,85 @@ func OpenStore(dataDir string) (*Store, error) {
 	/* 分钟明细已停写：早期版本每秒级窗口会为「终端×应用」落一行，但从未有页面
 	   或接口按分钟读取。旧库启动时直接删表，释放占用；失败不影响启动（下次再试）。 */
 	_, _ = db.Exec(`DROP TABLE IF EXISTS traffic_minute`)
+	// 旧库补齐成员数据的 scene 维度（历史数据全部归 home，保证升级后家庭场景不丢人）。
+	if err := migratePeopleScene(db); err != nil {
+		log.Printf("[dpi] 成员场景迁移失败: %v", err)
+		db.Close()
+		return nil, err
+	}
 	return &Store{db: db, DataDir: dataDir}, nil
+}
+
+// hasColumnTx 判断表是否已有指定列（用于幂等迁移）。必须在事务内检测：
+// 事务中 RENAME/CREATE 未提交前，其他连接看不到，用 tx 查询才不会误判。
+type colQuerier interface {
+	Query(query string, args ...interface{}) (*sql.Rows, error)
+}
+
+func hasColumnTx(q colQuerier, table, col string) bool {
+	rows, err := q.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull, pk int
+		var dflt interface{}
+		if rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk) == nil && name == col {
+			return true
+		}
+	}
+	return false
+}
+
+// migratePeopleScene 为旧库的三张成员表补上 scene 列。新库由 dpiSchema 直接建好，这里跳过。
+// 采用「备份表 → 重建 → 回填 → 删备份」，不依赖 ALTER TABLE RENAME（modernc 驱动在 WAL 下行为不一致）。
+// 全部历史数据 scene='home'，企业场景从空开始。
+func migratePeopleScene(db *sql.DB) error {
+	// 用 db.Query 预先检测（表结构与事务无关），避免事务内 PRAGMA 在某些驱动下的行为差异。
+	needDept := !hasColumnDB(db, "departments", "scene")
+	needPeople := !hasColumnDB(db, "people", "scene")
+	needDev := !hasColumnDB(db, "person_devices", "scene")
+	if !needDept && !needPeople && !needDev {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if needDept {
+		if _, err = tx.Exec(`CREATE TABLE departments_bak AS SELECT id, name FROM departments`); err != nil { return fmt.Errorf("dept backup: %w", err) }
+		if _, err = tx.Exec(`DROP TABLE departments`); err != nil { return fmt.Errorf("dept drop: %w", err) }
+		if _, err = tx.Exec(`CREATE TABLE departments (id INTEGER PRIMARY KEY AUTOINCREMENT, scene TEXT NOT NULL DEFAULT 'home', name TEXT NOT NULL, UNIQUE(scene, name))`); err != nil { return fmt.Errorf("dept create: %w", err) }
+		if _, err = tx.Exec(`INSERT INTO departments(id, scene, name) SELECT id, 'home', name FROM departments_bak`); err != nil { return fmt.Errorf("dept fill: %w", err) }
+		if _, err = tx.Exec(`DROP TABLE departments_bak`); err != nil { return fmt.Errorf("dept dropbak: %w", err) }
+	}
+	if needPeople {
+		if _, err = tx.Exec(`CREATE TABLE people_bak AS SELECT id, name, dept_id, note, created FROM people`); err != nil { return fmt.Errorf("people backup: %w", err) }
+		if _, err = tx.Exec(`DROP TABLE people`); err != nil { return fmt.Errorf("people drop: %w", err) }
+		if _, err = tx.Exec(`CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, scene TEXT NOT NULL DEFAULT 'home', name TEXT NOT NULL, dept_id INTEGER, note TEXT, created INTEGER)`); err != nil { return fmt.Errorf("people create: %w", err) }
+		if _, err = tx.Exec(`INSERT INTO people(id, scene, name, dept_id, note, created) SELECT id, 'home', name, dept_id, note, created FROM people_bak`); err != nil { return fmt.Errorf("people fill: %w", err) }
+		if _, err = tx.Exec(`DROP TABLE people_bak`); err != nil { return fmt.Errorf("people dropbak: %w", err) }
+		if _, err = tx.Exec(`CREATE INDEX IF NOT EXISTS ix_people_scene ON people(scene)`); err != nil { return fmt.Errorf("people idx1: %w", err) }
+		if _, err = tx.Exec(`CREATE INDEX IF NOT EXISTS ix_people_dept ON people(dept_id)`); err != nil { return fmt.Errorf("people idx2: %w", err) }
+	}
+	if needDev {
+		if _, err = tx.Exec(`CREATE TABLE person_devices_bak AS SELECT host, person_id FROM person_devices`); err != nil { return fmt.Errorf("dev backup: %w", err) }
+		if _, err = tx.Exec(`DROP TABLE person_devices`); err != nil { return fmt.Errorf("dev drop: %w", err) }
+		if _, err = tx.Exec(`CREATE TABLE person_devices (scene TEXT NOT NULL DEFAULT 'home', host TEXT NOT NULL, person_id INTEGER NOT NULL, PRIMARY KEY (scene, host)) WITHOUT ROWID`); err != nil { return fmt.Errorf("dev create: %w", err) }
+		if _, err = tx.Exec(`INSERT INTO person_devices(scene, host, person_id) SELECT 'home', host, person_id FROM person_devices_bak`); err != nil { return fmt.Errorf("dev fill: %w", err) }
+		if _, err = tx.Exec(`DROP TABLE person_devices_bak`); err != nil { return fmt.Errorf("dev dropbak: %w", err) }
+		if _, err = tx.Exec(`CREATE INDEX IF NOT EXISTS ix_pdev_person ON person_devices(person_id)`); err != nil { return fmt.Errorf("dev idx: %w", err) }
+	}
+	return tx.Commit()
+}
+
+// hasColumnDB 在普通连接上判断表是否有某列（PRAGMA 对不存在的表返回空，不报错）。
+func hasColumnDB(db *sql.DB, table, col string) bool {
+	return hasColumnTx(db, table, col)
 }
 
 // AutoVacuumMode 返回当前 auto_vacuum 模式：0=none，1=full，2=incremental。
@@ -379,6 +460,7 @@ func (s *Store) PutName(kind, value, name string) error {
 
 type Person struct {
 	ID      int64
+	Scene   string
 	Name    string
 	DeptID  int64
 	Note    string
@@ -460,9 +542,13 @@ type PeopleSnapshot struct {
 	Dev    map[string]int64
 }
 
-func (s *Store) LoadPeople() (PeopleSnapshot, error) {
+// LoadPeople 读取指定场景的成员快照。scene 为空时按 home 处理（兼容旧调用）。
+func (s *Store) LoadPeople(scene string) (PeopleSnapshot, error) {
+	if scene == "" {
+		scene = "home"
+	}
 	out := PeopleSnapshot{Depts: map[int64]string{}, People: map[int64]Person{}, Dev: map[string]int64{}}
-	rows, err := s.db.Query(`SELECT id, name FROM departments ORDER BY id`)
+	rows, err := s.db.Query(`SELECT id, name FROM departments WHERE scene = ? ORDER BY id`, scene)
 	if err != nil {
 		return out, err
 	}
@@ -476,20 +562,20 @@ func (s *Store) LoadPeople() (PeopleSnapshot, error) {
 		out.Depts[id] = name
 	}
 	rows.Close()
-	rows, err = s.db.Query(`SELECT id, name, COALESCE(dept_id,0), COALESCE(note,''), COALESCE(created,0) FROM people ORDER BY id`)
+	rows, err = s.db.Query(`SELECT id, scene, name, COALESCE(dept_id,0), COALESCE(note,''), COALESCE(created,0) FROM people WHERE scene = ? ORDER BY id`, scene)
 	if err != nil {
 		return out, err
 	}
 	for rows.Next() {
 		var p Person
-		if err := rows.Scan(&p.ID, &p.Name, &p.DeptID, &p.Note, &p.Created); err != nil {
+		if err := rows.Scan(&p.ID, &p.Scene, &p.Name, &p.DeptID, &p.Note, &p.Created); err != nil {
 			rows.Close()
 			return out, err
 		}
 		out.People[p.ID] = p
 	}
 	rows.Close()
-	rows, err = s.db.Query(`SELECT host, person_id FROM person_devices`)
+	rows, err = s.db.Query(`SELECT host, person_id FROM person_devices WHERE scene = ?`, scene)
 	if err != nil {
 		return out, err
 	}

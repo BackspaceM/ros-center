@@ -74,24 +74,61 @@ var tagRules = map[string][]tagRule{
 	},
 }
 
-// InsightConfig 分析设置（场景、工作 / 学习时间、上限）
+// InsightConfig 分析设置（场景、工作 / 学习时间、上限、行为标签阈值）
 type InsightConfig struct {
-	Scenario string         `json:"scenario"`
-	WorkDays string         `json:"work_days"`
-	Work     [][2]string    `json:"work"`
-	Leisure  []string       `json:"leisure"`
-	Night    [2]string      `json:"night"`
-	Limits   map[string]int `json:"limits"`
+	Scenario   string                 `json:"scenario"`
+	WorkDays   string                 `json:"work_days"`   // 兼容旧版：启用的星期（1=周一…7=周日），新界面用 WorkByDay
+	Work       [][2]string            `json:"work"`        // 兼容旧版：所有启用日共用的时段
+	WorkByDay  map[string][][2]string `json:"work_by_day"` // 每天独立的多段时间；key 为 1-7，空数组表示该天不启用
+	Leisure    []string               `json:"leisure"`
+	Night      [2]string              `json:"night"`
+	Limits     map[string]int         `json:"limits"`
+	Thresholds map[string][2]int64    `json:"thresholds"` // 行为标签的中危/高危阈值：[mid, high]；天数类单位为天，秒数类单位为秒
+}
+
+// defaultWorkByDay 生成按天时段的默认值：工作日使用场景默认时段，周末留空。
+func defaultWorkByDay(scn string) map[string][][2]string {
+	s := scenarios[scn]
+	out := map[string][][2]string{}
+	for wd := 1; wd <= 7; wd++ {
+		if strings.ContainsRune(s.WorkDays, rune('0'+wd)) {
+			out[strconv.Itoa(wd)] = append([][2]string{}, s.Work...)
+		} else {
+			out[strconv.Itoa(wd)] = [][2]string{}
+		}
+	}
+	return out
+}
+
+// defaultThresholds 取当前场景 tagRules 的中危/高危阈值，作为可编辑配置的默认值。
+func defaultThresholds(scn string) map[string][2]int64 {
+	out := map[string][2]int64{}
+	rules := tagRules[scn]
+	if rules == nil {
+		rules = tagRules["home"]
+	}
+	for _, r := range rules {
+		out[r.id] = [2]int64{r.mid, r.high}
+	}
+	return out
 }
 
 func defaultInsightConfig() InsightConfig {
 	s := scenarios["home"]
-	return InsightConfig{Scenario: "home", WorkDays: s.WorkDays, Work: s.Work, Leisure: s.Leisure,
-		Night: s.Night, Limits: copyLimits(s.Limits)}
+	return InsightConfig{Scenario: "home", WorkDays: s.WorkDays, Work: s.Work, WorkByDay: defaultWorkByDay("home"),
+		Leisure: s.Leisure, Night: s.Night, Limits: copyLimits(s.Limits), Thresholds: defaultThresholds("home")}
 }
 
 func copyLimits(m map[string]int) map[string]int {
 	out := map[string]int{}
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func copyThresholds(m map[string][2]int64) map[string][2]int64 {
+	out := map[string][2]int64{}
 	for k, v := range m {
 		out[k] = v
 	}
@@ -114,13 +151,16 @@ func (s *Service) GetInsightConfig() InsightConfig {
 		scn = "home"
 	}
 	base := scenarios[scn]
-	cfg = InsightConfig{Scenario: scn, WorkDays: base.WorkDays, Work: base.Work, Leisure: base.Leisure,
-		Night: base.Night, Limits: copyLimits(base.Limits)}
+	cfg = InsightConfig{Scenario: scn, WorkDays: base.WorkDays, Work: base.Work, WorkByDay: defaultWorkByDay(scn),
+		Leisure: base.Leisure, Night: base.Night, Limits: copyLimits(base.Limits), Thresholds: defaultThresholds(scn)}
 	if saved.WorkDays != "" {
 		cfg.WorkDays = saved.WorkDays
 	}
 	if saved.Work != nil {
 		cfg.Work = saved.Work
+	}
+	if saved.WorkByDay != nil {
+		cfg.WorkByDay = saved.WorkByDay
 	}
 	if saved.Leisure != nil {
 		cfg.Leisure = saved.Leisure
@@ -129,9 +169,30 @@ func (s *Service) GetInsightConfig() InsightConfig {
 		cfg.Night = saved.Night
 	}
 	for k, v := range saved.Limits {
-		cfg.Limits[k] = v
+		if _, ok := cfg.Limits[k]; ok {
+			cfg.Limits[k] = v
+		}
+	}
+	for k, v := range saved.Thresholds {
+		if _, ok := cfg.Thresholds[k]; ok {
+			cfg.Thresholds[k] = v
+		}
 	}
 	return cfg
+}
+
+// SetScenario 切换家庭/企业场景。只写 Scenario，清空其余自定义字段，
+// 使 GetInsightConfig 回落到新场景的默认时段、休闲应用、时长上限与行为标签规则。
+func (s *Service) SetScenario(scn string) error {
+	if _, ok := scenarios[scn]; !ok {
+		return fmt.Errorf("未知场景 %q", scn)
+	}
+	cfg := InsightConfig{Scenario: scn}
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	return s.DB.PutSetting("analysis", string(b))
 }
 
 func hm(s string) (int, error) {
@@ -154,7 +215,17 @@ func (s *Service) CheckInsightConfig(cfg InsightConfig) (InsightConfig, error) {
 		scn = "home"
 	}
 	base := scenarios[scn]
-	out := InsightConfig{Scenario: scn, Limits: copyLimits(base.Limits)}
+	out := InsightConfig{Scenario: scn, Limits: copyLimits(base.Limits), Thresholds: defaultThresholds(scn), WorkByDay: defaultWorkByDay(scn)}
+	// 行为标签中危/高危阈值：只接受当前场景已有的标签，mid <= high，上限防误填。
+	for id, pair := range cfg.Thresholds {
+		if _, ok := out.Thresholds[id]; !ok {
+			continue
+		}
+		if pair[0] < 0 || pair[1] < pair[0] || pair[1] > 1000000 {
+			return out, fmt.Errorf("标签 %s 的阈值无效：中危需不大于高危，且不超过 1000000", id)
+		}
+		out.Thresholds[id] = pair
+	}
 	lim := base.Limits
 	for k, v := range cfg.Limits {
 		if v < 0 {
@@ -194,6 +265,37 @@ func (s *Service) CheckInsightConfig(cfg InsightConfig) (InsightConfig, error) {
 			return out, fmt.Errorf("工作时间段 %s–%s 无效", rng[0], rng[1])
 		}
 		out.Work = append(out.Work, rng)
+	}
+	// 按天多时段：校验 1-7 每天的多段时间；有值时反推兼容字段 work_days / work。
+	if cfg.WorkByDay != nil {
+		out.WorkByDay = map[string][][2]string{}
+		var enabled []rune
+		for wd := 1; wd <= 7; wd++ {
+			key := strconv.Itoa(wd)
+			ranges := cfg.WorkByDay[key]
+			var clean [][2]string
+			for _, rng := range ranges {
+				a, err1 := hm(rng[0])
+				b, err2 := hm(rng[1])
+				if err1 != nil || err2 != nil || (a >= b && rng[1] != "24:00") {
+					return out, fmt.Errorf("星期%d 时段 %s–%s 无效", wd, rng[0], rng[1])
+				}
+				clean = append(clean, rng)
+			}
+			out.WorkByDay[key] = clean
+			if len(clean) > 0 {
+				enabled = append(enabled, rune('0'+wd))
+			}
+		}
+		sortRunes(enabled)
+		out.WorkDays = string(enabled)
+		// 兼容字段 work 取第一个启用日的时段，供旧逻辑使用。
+		for _, r := range enabled {
+			if len(out.WorkByDay[string(r)]) > 0 {
+				out.Work = out.WorkByDay[string(r)]
+				break
+			}
+		}
 	}
 	cl := s.Classifier()
 	leisure := cfg.Leisure
@@ -326,7 +428,14 @@ func (e *Engine) insightWindows(start, end int64, cfg InsightConfig) ([][2]int64
 	for _, d := range e.dayList(start, end) {
 		d0, d1, wd := d[0], d[1], d[2]
 		days = append(days, [2]int64{max64(d0, start), min64(d1, end)})
-		if strings.ContainsRune(cfg.WorkDays, rune('0'+wd)) {
+		if len(cfg.WorkByDay) > 0 {
+			// 每天独立的多段时间；key 为 1-7（周一…周日）。
+			for _, rng := range cfg.WorkByDay[strconv.Itoa(int(wd))] {
+				a, _ := hm(rng[0])
+				b, _ := hm(rng[1])
+				work = append(work, interval{d0 + int64(a), d0 + int64(b)})
+			}
+		} else if strings.ContainsRune(cfg.WorkDays, rune('0'+wd)) {
 			for _, rng := range cfg.Work {
 				a, _ := hm(rng[0])
 				b, _ := hm(rng[1])
@@ -599,6 +708,10 @@ func (e *Engine) Analyze(rows []InsightRow, start, end int64, cfg InsightConfig)
 		rules = tagRules["home"]
 	}
 	for _, rule := range rules {
+		// 自定义阈值覆盖代码默认值（rule 为值拷贝，不影响全局 tagRules）。
+		if pair, ok := cfg.Thresholds[rule.id]; ok {
+			rule.mid, rule.high = pair[0], pair[1]
+		}
 		var v int64
 		var unit string
 		var ev []*appRow

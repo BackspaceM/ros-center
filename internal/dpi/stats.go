@@ -195,7 +195,7 @@ func (e *Engine) HostMeta(keys []string) map[string]map[string]interface{} {
 		return out
 	}
 	names := e.LoadNamesMap()
-	people, _ := e.svc.DB.LoadPeople()
+	people, _ := e.svc.DB.LoadPeople(normScene(e.svc.GetInsightConfig().Scenario))
 	now := time.Now().Unix()
 	hostRate, hostConns, _, _ := e.Rates()
 

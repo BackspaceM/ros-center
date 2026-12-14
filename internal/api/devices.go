@@ -678,7 +678,8 @@ func sectionPath(section string) string {
 		"dhcpServer": "/ip/dhcp-server", "dhcpClient": "/ip/dhcp-client", "dns": "/ip/dns",
 		"firewall": "/ip/firewall/filter", "firewallNat": "/ip/firewall/nat",
 		"firewallMangle": "/ip/firewall/mangle", "firewallRaw": "/ip/firewall/raw",
-		"users": "/user", "userGroups": "/user/group", "userActive": "/user/active",
+		"firewall6Raw": "/ipv6/firewall/raw",
+		"users":        "/user", "userGroups": "/user/group", "userActive": "/user/active",
 		"wireless": "/interface/wireless", "wireguard": "/interface/wireguard",
 		"openvpn": "/interface/openvpn", "pptp": "/interface/pptp-server",
 		"l2tp": "/interface/l2tp-server", "ipsec": "/ip/ipsec",
@@ -691,7 +692,7 @@ func sectionPath(section string) string {
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	files := map[string]string{}
 	// 配置型 JSON / 会话密钥（恢复后登录态不失效）
-	for _, name := range []string{"devices.json", "topology.json", "update.json", "settings.json", "data-policy.json", "backup-config.json", "session.secret", "secret.key", "auth.json"} {
+	for _, name := range []string{"devices.json", "topology.json", "update.json", "settings.json", "data-policy.json", "backup-config.json", "session.secret", "secret.key", "auth.json", "notify.json"} {
 		if b, err := datapath.Read(s.cfg.DataDir, name); err == nil {
 			files[name] = base64.StdEncoding.EncodeToString(b)
 		}
@@ -707,9 +708,11 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	s.json(w, 200, map[string]any{
 		"format": "ros-center-backup", "version": s.cfg.Version,
 		"createdAt": time.Now().Format(time.RFC3339), "files": files,
-		"icons":  s.readDirBase64("topology-icons", `^(index\.json|[a-zA-Z0-9_\-\p{Han} .]+\.(png|jpe?g|webp|gif|svg))$`),
-		"avatar": s.readDirBase64(filepath.Join("user", "avatar"), `^[a-zA-Z0-9_-]+\.(png|jpe?g|gif|webp)$`),
-		"go":     true,
+		"icons":            s.readDirBase64("topology-icons", `^(index\.json|[a-zA-Z0-9_\-\p{Han} .]+\.(png|jpe?g|webp|gif|svg))$`),
+		"avatar":           s.readDirBase64(filepath.Join("user", "avatar"), `^[a-zA-Z0-9_-]+\.(png|jpe?g|gif|webp)$`),
+		"familyAvatar":     s.readDirBase64(filepath.Join("family", "avatar"), `^[^.\/][^\/]*\.(png|jpe?g|gif|webp)$`),
+		"enterpriseAvatar": s.readDirBase64(filepath.Join("enterprise", "avatar"), `^[^.\/][^\/]*\.(png|jpe?g|gif|webp)$`),
+		"go":               true,
 	})
 }
 

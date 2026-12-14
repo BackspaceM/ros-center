@@ -2,9 +2,9 @@
 /* ============================================================
    Routing & Firewall v3 · 路由 / 防火墙（设计稿 routing.html + firewall.html）
    - 仅处理 section：routes / ipv6Routes 与
-     firewallFilter / firewallNat / firewallMangle / servicePorts /
-     firewall6Filter / firewall6Mangle / servicePorts6
-     （addressLists / addressLists6 仅保留数据读取，不再出现在 tab）
+     firewallFilter / firewallNat / firewallMangle / firewallRaw / addressLists / servicePorts /
+     firewall6Filter / firewall6Mangle / firewall6Raw / addressLists6 / servicePorts6
+     （addressLists / addressLists6 作为防火墙地址列表，显示在策略规则内，与 WinBox 位置一致）
    - 数据全部来自 /api/config?section=<id>，写入 /api/config（POST）
    - 表单字段由 state.schema.sections[*].fields 动态生成
    - 路由表每页 12 行、按设计稿展示 类型(WAN/LAN/WG/LO) 与 路由类型(直连/静态/动态)；
@@ -21,11 +21,11 @@
 
   const ROUTE_SECS = ['routes', 'ipv6Routes'];
   const FIREWALL_SECS = [
-    'firewallFilter', 'firewallNat', 'firewallMangle', 'servicePorts',
-    'firewall6Filter', 'firewall6Mangle', 'servicePorts6',
+    'firewallFilter', 'firewallNat', 'firewallMangle', 'firewallRaw', 'addressLists', 'servicePorts',
+    'firewall6Filter', 'firewall6Mangle', 'firewall6Raw', 'addressLists6', 'servicePorts6',
   ];
-  const FW4 = ['firewallFilter', 'firewallNat', 'firewallMangle'];
-  const FW6 = ['firewall6Filter', 'firewall6Mangle'];
+  const FW4 = ['firewallFilter', 'firewallNat', 'firewallMangle', 'firewallRaw', 'addressLists', 'servicePorts'];
+  const FW6 = ['firewall6Filter', 'firewall6Mangle', 'firewall6Raw', 'addressLists6'];
   const POLICY_SEC = '__policy';     /* 虚拟 tab：由真实路由派生，不写库 */
   const PORTS_SEC = '__ports';       /* 虚拟 tab：IPv4 + IPv6 服务端口 */
   const ALL_SECS = ROUTE_SECS.concat(FIREWALL_SECS);
@@ -41,9 +41,11 @@
   const FALLBACK = {
     routes: ['路由表', 'Routes'], ipv6Routes: ['IPv6 路由', 'IPv6 routes'],
     firewallFilter: ['过滤规则', 'Filter rules'], firewallNat: ['NAT 规则', 'NAT rules'],
-    firewallMangle: ['Mangle 规则', 'Mangle rules'],
+    firewallMangle: ['Mangle 规则', 'Mangle rules'], firewallRaw: ['Raw 规则', 'Raw rules'],
+    addressLists: ['地址列表', 'Address list'],
     servicePorts: ['服务端口', 'Service ports'], firewall6Filter: ['IPv6 过滤规则', 'IPv6 filter rules'],
-    firewall6Mangle: ['IPv6 Mangle 规则', 'IPv6 mangle rules'],
+    firewall6Mangle: ['IPv6 Mangle 规则', 'IPv6 mangle rules'], firewall6Raw: ['IPv6 Raw 规则', 'IPv6 raw rules'],
+    addressLists6: ['IPv6 地址列表', 'IPv6 address list'],
     servicePorts6: ['IPv6 服务端口', 'IPv6 service ports'],
   };
   const R = {
@@ -73,7 +75,7 @@
     if (d && d.title) {
       let zh = String(d.title.zh || ''), en = String(d.title.en || '');
       /* schema 标题带「IPv4」，本页 tab 按需求去掉 IPv4 前缀 */
-      if (sec === 'firewallFilter' || sec === 'firewallNat' || sec === 'firewallMangle' || sec === 'servicePorts') {
+      if (sec === 'firewallFilter' || sec === 'firewallNat' || sec === 'firewallMangle' || sec === 'firewallRaw' || sec === 'addressLists' || sec === 'servicePorts') {
         zh = zh.replace(/^IPv4\s*/i, '');
         en = en.replace(/^IPv4\s*/i, '');
       }
@@ -243,10 +245,12 @@
   function isBuiltinRow(sec, r) {
     if (!r) return false;
     const s = realSec(sec, r);
-    if (boolOn(r.builtin) || boolOn(r.dynamic) || boolOn(r.invalid)) return true;
+    if (boolOn(r.builtin) || boolOn(r.dynamic)) return true;
     /* RouterOS 常用 flags 表达内置/动态：B=builtin、D=dynamic，set 会报 cannot change builtin */
     if (/[BD]/.test(String(r.flags || '').toUpperCase())) return true;
-    if (/^servicePorts/.test(s)) return true;
+    /* 服务端口（/ip/firewall/service-port）是内置服务清单，但 name/ports/comment 允许 set；
+       invalid 仅表示该服务当前端口冲突/不可用，不等于只读，故这里不做 servicePorts/invalid 拦截。 */
+    if (/^servicePorts/.test(s)) return false;
     return /内置|builtin/i.test(String(r.comment || ''));
   }
   function rowLabel(sec, r) {
@@ -627,8 +631,7 @@
     if (sec === PORTS_SEC || /^servicePorts/.test(sec)) {
       return [
         { k: 'name', l: colLabel(sec, 'name', '服务', 'Service'), cls: 'pill-cell' },
-        { k: 'port', l: colLabel(sec, 'port', '端口', 'Port'), cls: 'mono' },
-        { k: 'protocol', l: colLabel(sec, 'protocol', '协议', 'Protocol'), cls: 'mono' },
+        { k: 'ports', l: colLabel(sec, 'ports', '端口', 'Port'), cls: 'mono' },
         { k: 'comment', l: colLabel(sec, 'comment', '备注', 'Comment'), cls: 'note' },
       ];
     }
@@ -703,7 +706,8 @@
     if (c.k === 'chain' || c.k === 'list' || c.k === 'name' || (isRoute && c.k === 'routing-table'))
       return `<span class="chain">${ex(v == null || v === '' ? '—' : v)}</span>`;
     if (c.k === 'dst-address' || c.k === 'address') return `<span class="addr">${ex(v || '—')}</span>`;
-    if (c.k === 'distance' || c.k === 'port') return `<span class="num">${ex(v == null || v === '' ? '—' : v)}</span>`;
+    if (c.k === 'distance') return `<span class="num">${ex(v == null || v === '' ? '—' : v)}</span>`;
+    if (c.k === 'ports') return `<span class="mono">${ex(v == null || v === '' ? '—' : v)}</span>`;
     return `<span>${ex(v == null || v === '' ? '—' : v)}</span>`;
   }
   function chipsFor(sec) {
@@ -743,11 +747,14 @@
     if (/Filter$/.test(sec)) return L('按链顺序执行', 'Evaluated by chain');
     if (/Nat$/.test(sec)) return L('源地址 / 目标地址转换', 'Source / destination NAT');
     if (/Mangle$/.test(sec)) return L('标记与路由调整', 'Marking and route adjustment');
+    if (/Raw$/.test(sec)) return L('连接跟踪前处理 · notrack', 'Before connection tracking · notrack');
+    if (/^addressLists/.test(sec)) return L('供防火墙规则引用的地址集合', 'Address sets referenced by firewall rules');
+    if (/^servicePorts/.test(sec)) return L('协议 / 端口', 'Protocol / port');
     return L('共', 'Total') + ' ' + rowsFor(sec).length + ' ' + L('条', 'entries');
   }
   function toolbarHtml(sec) {
     /* 路由页 chip = 全部 / 直连 / 静态 / 动态；
-       防火墙规则 chip = 过滤 / NAT / Mangle（当前 IPv4 或 IPv6），服务端口为 全部 / 已启用 / 已禁用 */
+       防火墙规则 chip = 过滤 / NAT / Mangle / Raw（当前 IPv4 或 IPv6），服务端口为 全部 / 已启用 / 已禁用 */
     const chips = R.group === 'firewall' && sec !== PORTS_SEC
       ? fwKindChipsHtml()
       : `<div class="chips">${chipsFor(sec).map(([v, label, count]) => `<button class="chip ${v === R.chip ? 'on' : ''}" type="button" data-act="rf-chip" data-chip="${ex(v)}">${esc(label)} <b>${count}</b></button>`).join('')}</div>`;
@@ -768,7 +775,7 @@
     if (R.page < 1) R.page = 1;
     const rs = all.slice((R.page - 1) * size, R.page * size);
     const statusLabel = L('状态', 'Status');
-    const showStatus = !isFw || sec === PORTS_SEC;
+    const showStatus = !isFw || sec === PORTS_SEC || /^servicePorts/.test(sec);
     const head = `${isFw ? '<th>#</th>' : ''}${cols.map((c) => `<th class="${c.cls === 'r num' ? 'r' : ''}">${esc(c.l)}</th>`).join('')}${showStatus ? `<th>${esc(statusLabel)}</th>` : ''}<th></th>`;
     const body = rs.map((r, i) => {
       const builtin = isBuiltinRow(sec, r);
@@ -1115,6 +1122,9 @@
   function fwKindLabel(sec) {
     if (/Nat$/.test(sec)) return L('NAT', 'NAT');
     if (/Mangle$/.test(sec)) return L('Mangle', 'Mangle');
+    if (/Raw$/.test(sec)) return L('Raw', 'Raw');
+    if (/^addressLists/.test(sec)) return L('地址列表', 'Address list');
+    if (/^servicePorts/.test(sec)) return L('服务端口', 'Service ports');
     return L('过滤', 'Filter');
   }
   function fwTabsHtml() {
@@ -1145,10 +1155,14 @@
       </div>`;
   }
   function firewallHtml() {
-    const all = FIREWALL_SECS.reduce((n, s) => n + rows(s).length, 0);
+    /* 计数口径统一到「当前页可见的分类」：IPv4/IPv6 各按自己的分类求和，
+       IPv4 含服务端口（FW4）；启用数按当前 tab 统计，保证 chip、tab、徽章三处数字一致。 */
     const v4 = FW4.reduce((n, s) => n + rows(s).length, 0);
     const v6 = FW6.reduce((n, s) => n + rows(s).length, 0);
-    const on = FIREWALL_SECS.reduce((n, s) => n + rows(s).filter(isOn).length, 0);
+    const all = v4 + v6;
+    const curSecs = R.fwTab === 'v6' ? FW6 : FW4;
+    const curTotal = curSecs.reduce((n, s) => n + rows(s).length, 0);
+    const curOn = curSecs.reduce((n, s) => n + rows(s).filter(isOn).length, 0);
     return `<div class="page-head"><div><h1>${esc(L('防火墙', 'Firewall'))}</h1>
       <div class="meta">${esc(L('主路由', 'Main router'))}<span class="sep"></span>${all} ${esc(L('条规则 / 条目', 'rules / entries'))}<span class="sep"></span>IPv4 ${v4}<span class="sep"></span>IPv6 ${v6}</div></div>
       <div class="actions"><span class="live"><span class="dot"></span>${esc(relTime(R.loadedAt))}</span></div></div>
@@ -1156,7 +1170,7 @@
         <div class="kpis">${firewallKpis()}</div>
         <section class="card span8"><div class="card-head"><div><h2 class="card-title">${esc(L('策略规则', 'Policy rules'))}</h2>
           <div class="card-sub">${esc(L('按链顺序执行 · IPv4 / IPv6 分类', 'Evaluated by chain · IPv4 / IPv6 sections'))}</div></div>
-          <div style="display:flex;align-items:center;gap:10px"><span class="status"><span class="dot ${on ? 'is-green' : 'is-muted'}"></span>${esc(on + ' ' + L('已启用', 'enabled'))}</span><button class="btn icon-only" type="button" data-act="rf-menu" title="${esc(L('表格选项', 'Table options'))}" aria-label="${esc(L('表格选项', 'Table options'))}">${ic('more')}</button></div></div>
+          <div style="display:flex;align-items:center;gap:10px"><span class="status"><span class="dot ${curOn ? 'is-green' : 'is-muted'}"></span>${esc(curOn + ' / ' + curTotal + ' ' + L('已启用', 'enabled'))}</span><button class="btn icon-only" type="button" data-act="rf-menu" title="${esc(L('表格选项', 'Table options'))}" aria-label="${esc(L('表格选项', 'Table options'))}">${ic('more')}</button></div></div>
           ${fwTabsHtml()}
           <div class="tab-panel on" data-panel="${ex(R.section)}">${panelBody(R.section)}</div>
         </section>
@@ -1220,8 +1234,23 @@
   }
 
   /* ---------- 事件委托 ---------- */
+  /* 整行点击编辑：可写且非内置规则直接打开编辑框，否则回退到查看菜单（读取行内 more 数据，覆盖全部子分类） */
+  function openRowFromTr(tr) {
+    const more = tr && tr.querySelector('.row-more[data-act="rf-more"]');
+    if (!more) return false;
+    const sec = more.dataset.sec || R.section, id = more.dataset.id || '';
+    const r = findRow(sec, id);
+    const rs = r ? realSec(sec, r) : sec;
+    if (r && canWrite(rs) && !isBuiltinRow(sec, r)) openEdit(sec, id);
+    else rowMenu(sec, id, more);
+    return true;
+  }
   function onClick(e) {
     const el = e.target.closest('[data-act]');
+    if (!el && groupOf(state.section)) {
+      const tr = e.target.closest('tr');
+      if (tr && openRowFromTr(tr)) return;
+    }
     if (!el || !groupOf(state.section)) return;
     const a = el.dataset.act;
     if (a === 'rf-tab') {
@@ -1254,9 +1283,8 @@
   }
 
   function syncFwTab(sec) {
-    /* 服务端口分页已移除（系统管理中已有服务配置），旧入口统一落到 IPv4 规则 */
-    if (/^servicePorts/.test(sec)) { R.fwTab = 'v4'; R.section = FW4[0]; }
-    else if (/^firewall6/.test(sec)) { R.fwTab = 'v6'; R.section = sec; }
+    /* 服务端口已归入 IPv4 策略规则下，作为一个分类 chip；IPv6 服务端口仍归 IPv6 */
+    if (/^firewall6|^servicePorts6/.test(sec)) { R.fwTab = 'v6'; R.section = FW6.indexOf(sec) >= 0 ? sec : FW6[0]; }
     else { R.fwTab = 'v4'; R.section = FW4.indexOf(sec) >= 0 ? sec : FW4[0]; }
   }
   function install() {

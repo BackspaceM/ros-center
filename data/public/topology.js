@@ -4,7 +4,7 @@
    - 旁路设备由用户在「层级关系」里选：显示在目标设备左右下方、纵向略低，用琥珀点线相连，不占独立层级
    - 上下 / 左右两种布局；上下时上级在上、下级在下；左右时上级在左、下级在右
    - 滚轮缩放、拖拽平移、透明画布；节点位置全自动、不可拖动，改层级请编辑「层级关系」
-   - 设备以 DHCP 租约为准：没有租约的设备不显示（根路由器除外）；连线用贝塞尔曲线直连父子，不共用公共横线
+   - 设备以 DHCP 租约为准：没有租约的设备不显示（根路由器除外）；连线用贝塞尔曲线直连父子两端
    - 双击设备 = 编辑该设备本身（同 id 覆盖，绝不会新增副本）
    - 点击设备只选中并显示实时上下行速率；流量走向由链路动画线条呈现 */
 (function () {
@@ -625,7 +625,9 @@
     }
     if (!items.length) {
       const counts = (data && data.discovery && data.discovery.counts) || {};
-      items.push(`<div class="tl-item"><span class="tl-dot"></span><div><b>${esc(L('自动发现运行中', 'Auto discovery is running'))}</b><small>${esc(L(`已发现 ${Number(counts.neighbors) || 0} 个邻居 · 等待 DHCP 租约`, `${Number(counts.neighbors) || 0} neighbors discovered · waiting for leases`))}</small></div></div>`);
+      /* 这里说的是原始发现到的邻居（含还没拿到租约、暂未显示的），与 meta 里的可见邻居数不同 */
+      const discovered = Number(counts.neighborsDiscovered != null ? counts.neighborsDiscovered : counts.neighbors) || 0;
+      items.push(`<div class="tl-item"><span class="tl-dot"></span><div><b>${esc(L('自动发现运行中', 'Auto discovery is running'))}</b><small>${esc(L(`已发现 ${discovered} 个邻居 · 等待 DHCP 租约`, `${discovered} neighbors discovered · waiting for leases`))}</small></div></div>`);
     }
     if (notes.length) items.push(`<div class="tl-item"><span class="tl-dot" style="background:var(--v2-amber);box-shadow:0 0 0 3px var(--v2-amber-soft)"></span><div><b>${esc(L('部分发现接口不可用', 'Some discovery APIs unavailable'))}</b><small>${esc(notes.join('; '))}</small></div></div>`);
     box.innerHTML = `<div class="timeline">${items.join('')}</div>`;
@@ -727,12 +729,15 @@
       }
       customByIdentity.set(key, merged);
     }
-    /* custom 优先：移除 MAC / IP 相同的自动节点，再把合并后的 custom 写回 */
+    /* custom 优先：移除同一设备的自动节点，再把合并后的 custom 写回。
+       两侧都有 MAC 时只认 MAC，避免租约改派 IP 的瞬间误删另一台设备；任一侧缺 MAC 才退回 IP。 */
     for (const [key, n] of customByIdentity) {
       const mk = leaseMacKey(n.mac), ik = leaseIpKey(n.ip);
       for (const [id, cur] of map) {
         if (!cur.auto) continue;
-        if ((mk && leaseMacKey(cur.mac) === mk) || (ik && leaseIpKey(cur.ip) === ik)) map.delete(id);
+        const cmk = leaseMacKey(cur.mac);
+        if (mk && cmk) { if (cmk === mk) { map.delete(id); alias.set(id, n.id); } }
+        else if (ik && leaseIpKey(cur.ip) === ik) { map.delete(id); alias.set(id, n.id); }
       }
       map.set(n.id, n);
     }
@@ -1089,7 +1094,7 @@
          不再 slice(0,12) 砍掉末三位；仅超长地址（IPv6）截断加省略号，避免压到右侧速率区 */
       const ipRaw = String(n.ip || typeLabel(n.type));
       const ipShown = ipRaw.length <= 15 ? ipRaw : ipRaw.slice(0, 14) + '…';
-      nodeHtml.push(`<g class="topo-node type-${esc(n.type)} ${n.auto ? 'auto' : 'custom'}${selectedId === n.id ? ' selected' : ''}" data-id="${esc(n.id)}" transform="translate(${p.x},${p.y})">
+      nodeHtml.push(`<g class="topo-node type-${esc(n.type)} ${n.auto ? 'auto' : 'custom'}${selectedId === n.id ? ' selected' : ''}" data-id="${esc(n.id)}" transform="translate(${p.x},${p.y})" tabindex="0" role="button" aria-label="${esc(`${n.name || n.id} · ${ipRaw} · ${typeLabel(n.type)}`)}">
         <rect class="node-card type-${esc(n.type)}" x="${-NODE_W / 2}" y="${-NODE_H / 2}" width="${NODE_W}" height="${NODE_H}" rx="10"/>
         ${light}
         ${icon}
@@ -1184,6 +1189,8 @@
 
   function leaseMacKey(v) { return String(v == null ? '' : v).toLowerCase().replace(/[^0-9a-f]/g, ''); }
   function leaseIpKey(v) { return String(v == null ? '' : v).trim().split('/')[0]; }
+  /* 与后端 leaseStatusActive 同口径：bound / waiting / 未上报状态(unknown) 算有效租约，busy / expired 等不算设备 */
+  const leaseStatusActive = (s) => { s = String(s || '').toLowerCase(); return s === '' || s === 'bound' || s === 'waiting' || s === 'unknown'; };
 
   function setLeaseRows(rows) {
     leaseRows = (Array.isArray(rows) ? rows : []).filter((l) => l && (l.address || l.mac || l['mac-address'])).map((l) => ({
@@ -1197,6 +1204,7 @@
     }));
     leaseByMac = new Map(); leaseByIp = new Map(); leaseNodeIds = new Set();
     for (const l of leaseRows) {
+      if (!leaseStatusActive(l.status)) continue;
       const mk = leaseMacKey(l.mac); if (mk) leaseByMac.set(mk, l);
       const ip = leaseIpKey(l.address); if (ip) leaseByIp.set(ip, l);
       if (l.nodeId) leaseNodeIds.add(String(l.nodeId));
@@ -1231,10 +1239,11 @@
   }
 
   function leaseStats() {
-    const total = leaseRows.length;
-    const bound = leaseRows.filter((l) => l.status === 'bound').length;
-    const waiting = leaseRows.filter((l) => l.status === 'waiting').length;
-    const matched = leaseRows.filter((l) => !!leaseNode(l)).length;
+    const rows = leaseRows.filter((l) => leaseStatusActive(l.status));
+    const total = rows.length;
+    const bound = rows.filter((l) => l.status === 'bound').length;
+    const waiting = rows.filter((l) => l.status === 'waiting').length;
+    const matched = rows.filter((l) => !!leaseNode(l)).length;
     return { total, bound, waiting, matched };
   }
 
@@ -1377,6 +1386,17 @@
         draw();
       });
       g.addEventListener('dblclick', (ev) => { ev.stopPropagation(); openEditor(n); });
+      /* 键盘等价操作：回车/空格 = 单击选中；已选中再按回车 = 双击编辑。重绘会把 SVG 换掉，重绘后把焦点还给同一张卡片 */
+      g.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'Enter' && ev.key !== ' ') return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (ev.key === 'Enter' && selectedId === n.id) { openEditor(n); return; }
+        selectedId = n.id;
+        draw();
+        const again = [...document.querySelectorAll('#topoStage .topo-node')].find((x) => x.dataset.id === n.id);
+        if (again) again.focus();
+      });
     });
   }
   function onPanMove(e) {

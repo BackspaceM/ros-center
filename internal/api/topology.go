@@ -53,6 +53,17 @@ func (s *Server) demoIPTargets(devID string) []ipTarget {
 	return out
 }
 
+// leaseStatusActive 是拓扑统一采用的“有效租约”口径：bound / waiting 为正常状态，
+// 状态为空（RouterOS 未上报，归一化后为 unknown）同样算有效；busy / expired / offered 等其余状态不算设备。
+// 自动节点生成、自定义节点校正、租约与节点关联都走这一个判断。
+func leaseStatusActive(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "", "unknown", "bound", "waiting":
+		return true
+	}
+	return false
+}
+
 // refreshCustomFromLeases 以 DHCP 租约为权威校正自定义节点的地址与主机名。
 // 拓扑节点以 MAC 为唯一锚点：租约里同 MAC 的记录其 address / host-name 覆盖节点里
 // 保存的旧值，确保「拓扑 IP 随 DHCP 租约变化」。没有租约的节点保留原值。
@@ -60,6 +71,9 @@ func (s *Server) demoIPTargets(devID string) []ipTarget {
 func refreshCustomFromLeases(custom []any, leases []map[string]any) {
 	byMac := map[string]map[string]any{}
 	for _, l := range leases {
+		if !leaseStatusActive(fmt.Sprint(l["status"])) {
+			continue
+		}
 		if mk := macKey(fmt.Sprint(l["mac"])); mk != "" {
 			byMac[mk] = l
 		}
@@ -110,6 +124,9 @@ func (s *Server) annotateLeaseNodes(devID string, leases []map[string]any) {
 		}
 	}
 	for _, l := range leases {
+		if !leaseStatusActive(fmt.Sprint(l["status"])) {
+			continue
+		}
 		mk := macKey(fmt.Sprint(l["mac"]))
 		ip := ipOnly(fmt.Sprint(l["address"]))
 		id := ""
@@ -126,8 +143,11 @@ func (s *Server) annotateLeaseNodes(devID string, leases []map[string]any) {
 var (
 	reDNS   = regexp.MustCompile(`(?i)dns|unbound|bind|adguard|pihole`)
 	reProxy = regexp.MustCompile(`(?i)proxy|squid|clash|mitm`)
-	reAP    = regexp.MustCompile(`(?i)ap|wifi|wlan|cap|groove`)
-	reNAS   = regexp.MustCompile(`(?i)nas|linux|server|storage`)
+	/* 按“字母边界”匹配，避免 laptop 命中 ap、capacity 命中 cap、apex 命中 ap；
+	   不用 \b 是因为它把数字/下划线当单词字符，AP1、ap_2 这类常见命名会匹配不到。
+	   GrooveA-52 这类型号允许 groove 后跟一个字母；wifi/wlan 较长，保持子串匹配。 */
+	reAP  = regexp.MustCompile(`(?i)(^|[^a-z])(ap|cap|groove[a-z]?)([^a-z]|$)|wifi|wlan`)
+	reNAS = regexp.MustCompile(`(?i)nas|linux|server|storage`)
 )
 
 func topoTypeFromHint(hint string) string {
@@ -274,7 +294,7 @@ func (s *Server) autoTopology(d *device, demo bool) ([]map[string]any, []map[str
 	}
 	for _, row := range leaseRows {
 		status := strings.ToLower(strV(row, "status"))
-		if status != "" && status != "bound" && status != "waiting" {
+		if !leaseStatusActive(status) {
 			continue
 		}
 		mac := macKey(strV(row, "mac-address"))
@@ -368,17 +388,19 @@ func (s *Server) autoTopology(d *device, demo bool) ([]map[string]any, []map[str
 		mk := macKey(fmt.Sprint(l["mac"]))
 		ip := fmt.Sprint(l["address"])
 		id := ""
-		if mk != "" {
-			id = customByMac[mk]
-		}
-		if id == "" && ip != "" {
-			id = customByIP[ip]
-		}
-		if id == "" && mk != "" {
-			id = byMac[mk]
-		}
-		if id == "" && ip != "" {
-			id = byIP[ip]
+		if leaseStatusActive(fmt.Sprint(l["status"])) {
+			if mk != "" {
+				id = customByMac[mk]
+			}
+			if id == "" && ip != "" {
+				id = customByIP[ip]
+			}
+			if id == "" && mk != "" {
+				id = byMac[mk]
+			}
+			if id == "" && ip != "" {
+				id = byIP[ip]
+			}
 		}
 		l["nodeId"] = id
 		leases = append(leases, l)
@@ -400,9 +422,36 @@ func (s *Server) autoTopology(d *device, demo bool) ([]map[string]any, []map[str
 	s.topoNodes[d.ID] = nodes
 	s.topoMu.Unlock()
 	return nodes, leases, notes, map[string]any{
-		"neighbors": len(neighborRows), "leases": len(leases),
-		"bound": bound, "waiting": waiting, "matched": matched,
+		"neighbors": countVisibleNeighbors(neighborRows, leaseRows), "neighborsDiscovered": len(neighborRows),
+		"leases": len(leases), "bound": bound, "waiting": waiting, "matched": matched,
 	}, ok
+}
+
+// countVisibleNeighbors 统计邻居表里能匹配上有效租约（按 MAC，其次按 IP）的条数：
+// 没有有效租约的邻居会被前端门禁隐藏，不应计入“自动发现 N 邻居”的展示数字。
+func countVisibleNeighbors(neighborRows, leaseRows []map[string]string) int {
+	leaseMacs := map[string]bool{}
+	leaseIPs := map[string]bool{}
+	for _, row := range leaseRows {
+		if !leaseStatusActive(strV(row, "status")) {
+			continue
+		}
+		if mk := macKey(strV(row, "mac-address")); mk != "" {
+			leaseMacs[mk] = true
+		}
+		if ip := ipOnly(strV(row, "address")); ip != "" {
+			leaseIPs[ip] = true
+		}
+	}
+	visible := 0
+	for _, r := range neighborRows {
+		mk := macKey(strV(r, "mac-address"))
+		ip := ipOnly(strV(r, "address"))
+		if (mk != "" && leaseMacs[mk]) || (ip != "" && leaseIPs[ip]) {
+			visible++
+		}
+	}
+	return visible
 }
 
 func firstNonEmpty(vals ...string) string {

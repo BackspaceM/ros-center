@@ -736,8 +736,12 @@ function openModal(title, bodyHtml, footHtml, onMount) {
   if (onMount) onMount($('modal'));
 }
 function closeModal() { $('modalMask').hidden = true; $('modal').innerHTML = ''; }
-/* 点遮罩不关闭：编辑弹窗误点框外容易丢输入，只允许 ✕/取消/ESC 关闭 */
+/* 点弹窗外（遮罩空白处）关闭；点弹窗内容不关闭；ESC 亦可关闭 */
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('modalMask').hidden) closeModal(); });
+document.addEventListener('click', (e) => {
+  const mask = $('modalMask');
+  if (mask && !mask.hidden && e.target === mask) closeModal();
+});
 
 function confirmModal(title, msg, danger, onConfirm) {
   const icon = danger
@@ -859,8 +863,8 @@ const SECTION_ICONS = {
   interfaces: 'ethernet', ipAddresses: 'ip', dhcpClients: 'monitor', dhcpServers: 'server',
   dhcpNetworks: 'subnet', dhcpLeases: 'clipboard', dhcpOptions: 'tag', dhcpOptionSets: 'clipboard', dns: 'globe', dnsStatic: 'pin',
   routes: 'route', pools: 'database', neighbors: 'radar',
-  firewallFilter: 'filter', firewallNat: 'nat', firewallMangle: 'tag', addressLists: 'addressBook', servicePorts: 'ports',
-  firewall6Filter: 'filter', firewall6Mangle: 'tag', addressLists6: 'addressBook', servicePorts6: 'ports',
+  firewallFilter: 'filter', firewallNat: 'nat', firewallMangle: 'tag', firewallRaw: 'shield', addressLists: 'addressBook', servicePorts: 'ports',
+  firewall6Filter: 'filter', firewall6Mangle: 'tag', firewall6Raw: 'shield', addressLists6: 'addressBook', servicePorts6: 'ports',
   wifi: 'wifi', wirelessSec: 'lock', capsmanCtl: 'router', wifiConfig: 'sliders',
   wifiProv: 'code', wifiCap: 'plug', wifiRemote: 'monitor', wifiReg: 'users',
   pppSecrets: 'key', pppProfiles: 'sliders', pppActive: 'userCheck', wireguard: 'tunnel', wgPeers: 'nodes',

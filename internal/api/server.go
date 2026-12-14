@@ -71,6 +71,9 @@ type Server struct {
 	demoSeq     map[string]int
 	loginLimit  *ipLoginLimiter
 	setupMu     sync.Mutex
+	// 审计推送的"已尝试"记忆：渠道失败时避免刷屏，配置变更时清空以立即重推。
+	auditMu        sync.RWMutex
+	auditAttempted map[string]bool
 }
 
 func NewServer(cfg Config) *Server {
@@ -83,6 +86,7 @@ func NewServer(cfg Config) *Server {
 		metrics: cfg.Metrics, topoNodes: map[string][]map[string]any{},
 		demoSeed: loadDemoSeed(cfg.PublicDir), demoRows: map[string]map[string][]map[string]any{},
 		demoSeq: map[string]int{}, loginLimit: newIPLoginLimiter(),
+		auditAttempted: map[string]bool{},
 	}
 	users, _ := cfg.DB.ListUsers()
 	s.setupNeeded = len(users) == 0
@@ -130,8 +134,12 @@ func NewServer(cfg Config) *Server {
 	// DPI 终端信息同步：DHCP 主机名 / ARP / IPv6 邻居 → 流量识别的终端库
 	if s.cfg.DPI != nil {
 		s.cfg.DPI.EnsureRouter = s.applyRouterDPIConfig
+		// 高风险行为 → 外部通知渠道（异步，不拖慢洞察接口）
+		s.cfg.DPI.OnMemberTag = s.onDPIMemberTag
 	}
 	s.startDPIHostSync()
+	// 审计事件后端推送：不依赖前端在线，新增高等级审计事件按规则推送到外部渠道
+	s.startAuditNotifyScanner()
 	// 应用内自动更新调度（仅在 autoApply 开启且有可用更新时动作）
 	s.startAutoUpdate()
 	// 启动即应用数据保留策略（滚动天数），避免重启后回落到默认 31 天。
@@ -307,11 +315,28 @@ func (s *Server) verifyPending(token string) (string, bool) {
 	return string(raw), true
 }
 
-func (s *Server) setCookie(w http.ResponseWriter, token string) {
+func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: token, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteLaxMode, MaxAge: int(sessionMaxAge.Seconds()),
+		Secure: requestIsHTTPS(r),
 	})
+}
+
+// requestIsHTTPS 判断浏览器侧是否 HTTPS：直连 TLS，或反向代理终止 TLS 后带 X-Forwarded-Proto: https。
+// 纯 HTTP 部署下不能加 Secure（否则浏览器不回传 Cookie，登录会失效）；挂 HTTPS 反代后自动带上。
+func requestIsHTTPS(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	proto := r.Header.Get("X-Forwarded-Proto")
+	if i := strings.IndexByte(proto, ','); i >= 0 {
+		proto = proto[:i]
+	}
+	return strings.EqualFold(strings.TrimSpace(proto), "https")
 }
 
 func (s *Server) sessionToken(r *http.Request) string {
@@ -480,7 +505,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	s.setupNeeded = false
 	token := s.signSession(user)
 	s.cfg.DB.CreateSession(user, token, sessionMaxAge, r.RemoteAddr, r.UserAgent())
-	s.setCookie(w, token)
+	s.setCookie(w, r, token)
 	s.json(w, 200, map[string]any{"ok": true, "user": user})
 }
 
@@ -521,7 +546,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	token := s.signSession(user)
 	s.cfg.DB.CreateSession(user, token, sessionMaxAge, r.RemoteAddr, r.UserAgent())
 	s.cfg.DB.RecordEvent("login.ok", user, r.RemoteAddr, nil)
-	s.setCookie(w, token)
+	s.setCookie(w, r, token)
 	s.json(w, 200, map[string]any{"ok": true, "user": user})
 }
 
@@ -546,7 +571,7 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 	token := s.signSession(user)
 	s.cfg.DB.CreateSession(user, token, sessionMaxAge, r.RemoteAddr, r.UserAgent())
 	s.cfg.DB.RecordEvent("login.2fa.ok", user, r.RemoteAddr, nil)
-	s.setCookie(w, token)
+	s.setCookie(w, r, token)
 	s.json(w, 200, map[string]any{"ok": true, "user": user})
 }
 

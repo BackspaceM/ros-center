@@ -63,6 +63,11 @@ func strOrNil(v string) interface{} {
 	return v
 }
 
+// scene 返回当前成员场景（home / enterprise），成员与部门的增删改查全部按它隔离。
+func (s *Service) scene() string {
+	return normScene(s.GetInsightConfig().Scenario)
+}
+
 func arrOf(v []map[string]interface{}) []map[string]interface{} {
 	if v == nil {
 		return []map[string]interface{}{}
@@ -1033,8 +1038,8 @@ type bindBody struct {
 	PersonID *int64 `json:"person_id"`
 }
 
-func (s *Service) checkPerson(req *personBody, pid int64) string {
-	ok, err := s.DB.DeptExists(req.DeptID)
+func (s *Service) checkPerson(scene string, req *personBody, pid int64) string {
+	ok, err := s.DB.DeptExists(scene, req.DeptID)
 	if err != nil || !ok {
 		return "请选择分组 / 部门"
 	}
@@ -1042,7 +1047,7 @@ func (s *Service) checkPerson(req *personBody, pid int64) string {
 	if name == "" {
 		return "请填写名称"
 	}
-	dup, err := s.DB.PersonNameDup(req.DeptID, name, pid)
+	dup, err := s.DB.PersonNameDup(scene, req.DeptID, name, pid)
 	if err != nil {
 		return "读取人员失败"
 	}
@@ -1053,8 +1058,8 @@ func (s *Service) checkPerson(req *personBody, pid int64) string {
 	return ""
 }
 
-func (s *Service) personDict(p Person) map[string]interface{} {
-	snap, _ := s.DB.LoadPeople()
+func (s *Service) personDict(scene string, p Person) map[string]interface{} {
+	snap, _ := s.DB.LoadPeople(scene)
 	var dept interface{}
 	if name, ok := snap.Depts[p.DeptID]; ok {
 		dept = name
@@ -1064,33 +1069,35 @@ func (s *Service) personDict(p Person) map[string]interface{} {
 }
 
 func (s *Service) apiPersonAdd(w http.ResponseWriter, r *http.Request) {
+	sc := s.scene()
 	var req personBody
 	if !s.readJSON(w, r, &req) {
 		return
 	}
-	if msg := s.checkPerson(&req, 0); msg != "" {
+	if msg := s.checkPerson(sc, &req, 0); msg != "" {
 		writeErr(w, 400, msg)
 		return
 	}
-	id, err := s.DB.AddPerson(req.Name, req.DeptID, req.Note)
+	id, err := s.DB.AddPerson(sc, req.Name, req.DeptID, req.Note)
 	if err != nil {
 		writeErr(w, 500, "保存失败："+err.Error())
 		return
 	}
 	if req.Hosts != nil {
-		_ = s.DB.SetPersonDevices(id, req.Hosts)
+		_ = s.DB.SetPersonDevices(sc, id, req.Hosts)
 	}
-	p, _, _ := s.DB.GetPerson(id)
-	writeJSON(w, 200, s.personDict(p))
+	p, _, _ := s.DB.GetPerson(sc, id)
+	writeJSON(w, 200, s.personDict(sc, p))
 }
 
 func (s *Service) apiPersonEdit(w http.ResponseWriter, r *http.Request, idStr string) {
+	sc := s.scene()
 	pid, err := strconv.ParseInt(strings.TrimSpace(idStr), 10, 64)
 	if err != nil {
 		writeErr(w, 404, "人员不存在")
 		return
 	}
-	if _, ok, _ := s.DB.GetPerson(pid); !ok {
+	if _, ok, _ := s.DB.GetPerson(sc, pid); !ok {
 		writeErr(w, 404, "人员不存在")
 		return
 	}
@@ -1098,22 +1105,23 @@ func (s *Service) apiPersonEdit(w http.ResponseWriter, r *http.Request, idStr st
 	if !s.readJSON(w, r, &req) {
 		return
 	}
-	if msg := s.checkPerson(&req, pid); msg != "" {
+	if msg := s.checkPerson(sc, &req, pid); msg != "" {
 		writeErr(w, 400, msg)
 		return
 	}
-	if err := s.DB.UpdatePerson(pid, req.Name, req.DeptID, req.Note); err != nil {
+	if err := s.DB.UpdatePerson(sc, pid, req.Name, req.DeptID, req.Note); err != nil {
 		writeErr(w, 500, "保存失败："+err.Error())
 		return
 	}
 	if req.Hosts != nil {
-		_ = s.DB.SetPersonDevices(pid, req.Hosts)
+		_ = s.DB.SetPersonDevices(sc, pid, req.Hosts)
 	}
-	p, _, _ := s.DB.GetPerson(pid)
-	writeJSON(w, 200, s.personDict(p))
+	p, _, _ := s.DB.GetPerson(sc, pid)
+	writeJSON(w, 200, s.personDict(sc, p))
 }
 
 func (s *Service) apiDeviceBind(w http.ResponseWriter, r *http.Request) {
+	sc := s.scene()
 	var req bindBody
 	if !s.readJSON(w, r, &req) {
 		return
@@ -1124,19 +1132,19 @@ func (s *Service) apiDeviceBind(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.PersonID != nil {
-		if _, ok, _ := s.DB.GetPerson(*req.PersonID); !ok {
+		if _, ok, _ := s.DB.GetPerson(sc, *req.PersonID); !ok {
 			writeErr(w, 404, "人员不存在")
 			return
 		}
 	}
-	if err := s.DB.BindDevice(host, req.PersonID); err != nil {
+	if err := s.DB.BindDevice(sc, host, req.PersonID); err != nil {
 		writeErr(w, 500, "保存失败："+err.Error())
 		return
 	}
 	var person interface{}
 	if req.PersonID != nil {
-		if p, ok, _ := s.DB.GetPerson(*req.PersonID); ok {
-			person = s.personDict(p)
+		if p, ok, _ := s.DB.GetPerson(sc, *req.PersonID); ok {
+			person = s.personDict(sc, p)
 		}
 	}
 	writeJSON(w, 200, map[string]interface{}{"ok": true, "person": person})
@@ -1147,6 +1155,7 @@ type deptBody struct {
 }
 
 func (s *Service) apiDeptAdd(w http.ResponseWriter, r *http.Request) {
+	sc := s.scene()
 	var req deptBody
 	if !s.readJSON(w, r, &req) {
 		return
@@ -1156,14 +1165,14 @@ func (s *Service) apiDeptAdd(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "请填写名称")
 		return
 	}
-	snap, _ := s.DB.LoadPeople()
+	snap, _ := s.DB.LoadPeople(sc)
 	for _, v := range snap.Depts {
 		if v == name {
 			writeErr(w, 400, "名称已存在")
 			return
 		}
 	}
-	id, err := s.DB.AddDept(name)
+	id, err := s.DB.AddDept(sc, name)
 	if err != nil {
 		writeErr(w, 500, "保存失败："+err.Error())
 		return
@@ -1172,12 +1181,13 @@ func (s *Service) apiDeptAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) apiDeptEdit(w http.ResponseWriter, r *http.Request, idStr string) {
+	sc := s.scene()
 	id, err := strconv.ParseInt(strings.TrimSpace(idStr), 10, 64)
 	if err != nil {
 		writeErr(w, 404, "部门不存在")
 		return
 	}
-	ok, _ := s.DB.DeptExists(id)
+	ok, _ := s.DB.DeptExists(sc, id)
 	if !ok {
 		writeErr(w, 404, "部门不存在")
 		return
@@ -1191,14 +1201,14 @@ func (s *Service) apiDeptEdit(w http.ResponseWriter, r *http.Request, idStr stri
 		writeErr(w, 400, "请填写名称")
 		return
 	}
-	snap, _ := s.DB.LoadPeople()
+	snap, _ := s.DB.LoadPeople(sc)
 	for did, v := range snap.Depts {
 		if v == name && did != id {
 			writeErr(w, 400, "名称已存在")
 			return
 		}
 	}
-	if err := s.DB.RenameDept(id, name); err != nil {
+	if err := s.DB.RenameDept(sc, id, name); err != nil {
 		writeErr(w, 500, "保存失败："+err.Error())
 		return
 	}
@@ -1206,31 +1216,32 @@ func (s *Service) apiDeptEdit(w http.ResponseWriter, r *http.Request, idStr stri
 }
 
 func (s *Service) apiDeptDelete(w http.ResponseWriter, r *http.Request, idStr string) {
+	sc := s.scene()
 	id, err := strconv.ParseInt(strings.TrimSpace(idStr), 10, 64)
 	if err != nil {
 		writeErr(w, 404, "部门不存在")
 		return
 	}
-	snap, _ := s.DB.LoadPeople()
+	snap, _ := s.DB.LoadPeople(sc)
 	name, ok := snap.Depts[id]
 	if !ok {
 		writeErr(w, 404, "部门不存在")
 		return
 	}
-	n, err := s.DB.CountPeopleInDept(id)
+	n, err := s.DB.CountPeopleInDept(sc, id)
 	if err != nil {
 		writeErr(w, 500, "删除失败："+err.Error())
 		return
 	}
 	if n > 0 {
 		who, where := "员工", "部门"
-		if s.GetInsightConfig().Scenario == "home" {
+		if sc == "home" {
 			who, where = "成员", "分组"
 		}
 		writeErr(w, 400, fmt.Sprintf("“%s”下还有 %d 个%s，先把他们移到别的%s或删除", name, n, who, where))
 		return
 	}
-	if err := s.DB.DeleteDept(id); err != nil {
+	if err := s.DB.DeleteDept(sc, id); err != nil {
 		writeErr(w, 500, "删除失败："+err.Error())
 		return
 	}
@@ -1240,7 +1251,8 @@ func (s *Service) apiDeptDelete(w http.ResponseWriter, r *http.Request, idStr st
 func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 	rng := s.rangeParam(r)
 	start, end := s.Bounds(rng)
-	snap, err := s.DB.LoadPeople()
+	sc := s.scene()
+	snap, err := s.DB.LoadPeople(sc)
 	if err != nil {
 		writeErr(w, 500, "读取人员失败："+err.Error())
 		return
@@ -1322,6 +1334,31 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 		}
 		u := use[k]
 		wk := week[k]
+		// 高风险行为标签直推通知渠道（家庭/员工按场景归一）。只推 high 级，避免 mid 级刷屏。
+		if s.OnMemberTag != nil {
+			if tags, ok := wk["tags"].([]map[string]interface{}); ok {
+				for _, t := range tags {
+					if t["level"] != "high" {
+						continue
+					}
+					sub, _ := t["id"].(string)
+					if sub == "" {
+						continue
+					}
+					var val int64
+					switch v := t["value"].(type) {
+					case int64:
+						val = v
+					case int:
+						val = int64(v)
+					case float64:
+						val = int64(v)
+					}
+					unit, _ := t["unit"].(string)
+					s.OnMemberTag(cfg.Scenario, p.Name, sub, "high", val, unit)
+				}
+			}
+		}
 		appsOut := make([]map[string]interface{}, 0, 3)
 		if apps, ok := u["apps"].([]map[string]interface{}); ok {
 			for i, a := range apps {
@@ -1615,12 +1652,13 @@ func (s *Service) apiPersonDetail(w http.ResponseWriter, r *http.Request, idStr 
 		writeErr(w, 404, "人员不存在")
 		return
 	}
-	p, ok, _ := s.DB.GetPerson(pid)
+	sc := s.scene()
+	p, ok, _ := s.DB.GetPerson(sc, pid)
 	if !ok {
 		writeErr(w, 404, "人员不存在")
 		return
 	}
-	snap, _ := s.DB.LoadPeople()
+	snap, _ := s.DB.LoadPeople(sc)
 	var hs []string
 	for h, pid2 := range snap.Dev {
 		if pid2 == pid {
@@ -1641,7 +1679,7 @@ func (s *Service) apiPersonDetail(w http.ResponseWriter, r *http.Request, idStr 
 	}
 	cats := arrOf(TopCategories(apps))
 	w0, w1 := s.Bounds("last7")
-	out := s.personDict(p)
+	out := s.personDict(sc, p)
 	out["scenario"] = cfg.Scenario
 	out["config"] = cfg
 	devs := make([]map[string]interface{}, 0, len(hs))

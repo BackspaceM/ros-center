@@ -47,6 +47,11 @@
       },
       wan: { usePeerDns: checked('qsWanPeerDns'), addDefaultRoute: checked('qsWanDefaultRoute') },
       static: { address: val('qsStaticAddr'), gateway: val('qsStaticGw') },
+      multiwan: {
+        lines: String(($('qsMultiWanList') || {}).value || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
+        mode: val('qsMultiWanMode') || 'balance', probe: val('qsMultiWanProbe') || '223.5.5.5',
+        lan: val('qsMultiWanLan') || 'bridge-lan',
+      },
       firewall: {
         basic: checked('qsFwBasic'), fasttrack: checked('qsFwFasttrack'),
         dropWanInput: checked('qsFwDropWan'), allowWanPing: checked('qsFwAllowPing'),
@@ -65,7 +70,7 @@
 
   function toggleMode() {
     const m = val('qsMode');
-    for (const [id, mode] of [['qsPppoeRow', 'pppoe'], ['qsDhcpRow', 'dhcp'], ['qsStaticRow', 'static']]) {
+    for (const [id, mode] of [['qsPppoeRow', 'pppoe'], ['qsDhcpRow', 'dhcp'], ['qsStaticRow', 'static'], ['qsMultiWanRow', 'multiwan']]) {
       const el = $(id);
       if (el) el.style.display = m === mode ? '' : 'none';
     }
@@ -80,7 +85,7 @@
       const d = await api('/api/quicksetup/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(collect()) });
       box.textContent = d.script || '';
       $('qsSteps').textContent = String(d.steps || 0);
-      const s = d.summary || {};
+      const s = d.summaryView || (Array.isArray(d.summary) ? {} : (d.summary || {}));
       $('qsSummary').textContent = `LAN ${s.lanCidr || '—'} · ${L('网关', 'gateway')} ${s.gateway || '—'} · ${L('地址池', 'pool')} ${s.pool || '—'} · WAN ${s.wanIface || '—'}`;
       const rw = $('qsReviewWan'), rl = $('qsReviewLan');
       if (rw) rw.textContent = (s.wanIface || '—') + ' · ' + (val('qsMode') || 'pppoe').toUpperCase();
@@ -598,7 +603,7 @@
       fields: [
         { id: 'pccMode', t: 'sel', l: '模式|Mode', d: 'balance', o: [['balance', '负载均衡（按连接分流）|Load balance'], ['failover', '主备故障切换|Active/backup failover']] },
         { id: 'pccLan', t: 'text', l: '内网接口 / 网段|LAN interface / subnet', d: 'bridge-lan', ph: 'bridge-lan' },
-        { id: 'pccWans', t: 'area', l: 'WAN 列表（每行：接口,网关,权重，权重仅负载均衡有效）|WAN list (per line: iface,gateway,weight)', d: 'ether1,192.0.2.1,1\nether2,198.51.100.1,1', rows: 3 },
+        { id: 'pccWans', t: 'area', l: 'WAN 列表（每行：接口,网关）|WAN list (per line: iface,gateway)', d: 'ether1,192.0.2.1\nether2,198.51.100.1', rows: 3 },
         { id: 'pccProbe', t: 'text', l: '探测目标 IP|Probe host', d: '223.5.5.5' },
         { id: 'pccInterval', t: 'text', l: '探测间隔|Probe interval', d: '10s' },
         { id: 'pccRecover', t: 'check', l: '故障恢复检测（自动切回）|Auto-recover on link up', d: true },
@@ -610,18 +615,17 @@
         if (wans.length < 2) { warns.push('# ⚠ ' + L('至少需要两条有效 WAN（接口,网关），已跳过', 'Need at least 2 valid WAN lines (iface,gateway) — skipped')); return { skip: true }; }
         const lan = v('pccLan') || 'bridge-lan', mode = v('pccMode') || 'balance';
         const probe = v('pccProbe') || '223.5.5.5', interval = v('pccInterval') || '10s';
-        lines.push('# ' + L('PCC 按连接分流（非 ECMP，同会话不会跳 IP）', 'PCC per-connection steering (not ECMP — no per-session IP flapping)'));
+        lines.push('# ' + L('PCC 按连接分流（非 ECMP，同会话不会跳 IP；网关绑定接口）', 'PCC per-connection steering (not ECMP — gateway bound to interface)'));
+        const gwRef = (w) => (w[0] && !String(w[1]).includes('%') ? w[1] + '%' + w[0] : w[1]);
         wans.forEach((w, i) => {
           const mk = 'pcc' + (i + 1);
-          const weight = Math.max(1, Number(w[2]) || 1);
           lines.push('/ip firewall mangle add chain=prerouting connection-state=new in-interface=' + rq(lan) + ' action=mark-connection new-connection-mark=' + mk + ' passthrough=yes per-connection-classifier=both-addresses:' + wans.length + '/' + i + ' comment="#webui-pcc ' + mk + '"');
           lines.push('/ip firewall mangle add chain=prerouting connection-mark=' + mk + ' action=mark-routing new-routing-mark=' + mk + ' passthrough=no comment="#webui-pcc ' + mk + '"');
-          lines.push('/ip route add dst-address=0.0.0.0/0 gateway=' + rq(w[1]) + ' routing-mark=' + mk + ' distance=' + (1 + i) + ' comment="#webui-pcc ' + mk + '"');
-          if (mode === 'balance') lines.push('# ' + L('权重 ' + weight + '：如需按带宽比例分配，请调整 per-connection-classifier 分母/序号或改用 NTH。', 'Weight ' + weight + ': tune PCC denominator or use NTH for bandwidth-weighted distribution.'));
+          lines.push('/ip route add dst-address=0.0.0.0/0 gateway=' + rq(gwRef(w)) + ' routing-mark=' + mk + ' distance=' + (1 + i) + ' comment="#webui-pcc ' + mk + '"');
         });
         if (mode === 'failover') {
           wans.slice(1).forEach((w, i) => {
-            lines.push('/ip route add dst-address=0.0.0.0/0 gateway=' + rq(w[1]) + ' distance=' + (10 + i) + ' comment="#webui-pcc backup' + (i + 1) + '"');
+            lines.push('/ip route add dst-address=0.0.0.0/0 gateway=' + rq(gwRef(w)) + ' distance=' + (10 + i) + ' comment="#webui-pcc backup' + (i + 1) + '"');
           });
           const down = ':foreach r in=[/ip/route/find comment~"webui-pcc backup"] do={/ip/route/set $r disabled=no}';
           const up = c('pccRecover') ? ':foreach r in=[/ip/route/find comment~"webui-pcc backup"] do={/ip/route/set $r disabled=yes}' : '';
@@ -1704,8 +1708,9 @@
               <label class="qs-mode-card"><input type="radio" name="qsModeRadio" value="pppoe" checked><span class="qs-mode-ic">PPP</span><span><b>PPPoE</b><small>${esc(L('拨号上网', 'Dial-up'))}</small></span></label>
               <label class="qs-mode-card"><input type="radio" name="qsModeRadio" value="dhcp"><span class="qs-mode-ic">DHCP</span><span><b>DHCP</b><small>${esc(L('自动获取', 'Auto'))}</small></span></label>
               <label class="qs-mode-card"><input type="radio" name="qsModeRadio" value="static"><span class="qs-mode-ic">IP</span><span><b>${esc(L('静态 IP', 'Static'))}</b><small>${esc(L('固定地址', 'Fixed address'))}</small></span></label>
+              <label class="qs-mode-card"><input type="radio" name="qsModeRadio" value="multiwan"><span class="qs-mode-ic">≋</span><span><b>${esc(L('多 WAN', 'Multi-WAN'))}</b><small>${esc(L('负载均衡 / 备份', 'Balance / failover'))}</small></span></label>
             </div>
-            <select id="qsMode" hidden><option value="pppoe">PPPoE</option><option value="dhcp">DHCP</option><option value="static">Static</option></select>
+            <select id="qsMode" hidden><option value="pppoe">PPPoE</option><option value="dhcp">DHCP</option><option value="static">Static</option><option value="multiwan">Multi-WAN</option></select>
           </div>
           <div class="qs-field"><label>${esc(L('WAN 接口', 'WAN interface'))}</label>
             ${ifaceInput('qsWan', 'ether1', L('点击下拉选择已检测接口，或直接输入接口名。', 'Click to pick a detected interface, or just type a name.'))}</div>
@@ -1731,6 +1736,18 @@
               <div class="qs-field"><label>${esc(L('WAN 地址', 'WAN address'))}</label><input type="text" id="qsStaticAddr" placeholder="10.0.1.2/30"></div>
               <div class="qs-field"><label>${esc(L('默认网关', 'Gateway'))}</label><input type="text" id="qsStaticGw" placeholder="10.0.1.1"></div>
             </div>
+          </div>
+          <div class="qs-sub" id="qsMultiWanRow" style="display:none">
+            <div class="qs-field"><label>${esc(L('WAN 列表（每行：接口, 网关）', 'WAN list (one per line: interface, gateway)'))}</label>
+              <textarea class="qs-adv-textarea" id="qsMultiWanList" rows="3" spellcheck="false" placeholder="ether1,192.0.2.1&#10;ether2,198.51.100.1">ether1,192.0.2.1
+ether2,198.51.100.1</textarea>
+              <div class="form-hint">${esc(L('至少两条 WAN；网关会自动按对应接口绑定（gateway%interface），按连接分流避免同一会话跳 IP。', 'At least two WAN lines; each gateway is bound to its interface (gateway%interface), and per-connection steering avoids session IP flapping.'))}</div></div>
+            <div class="qs-inline2">
+              <div class="qs-field"><label>${esc(L('模式', 'Mode'))}</label>
+                <select id="qsMultiWanMode"><option value="balance">${esc(L('负载均衡（PCC）', 'Load balance (PCC)'))}</option><option value="failover">${esc(L('主备切换', 'Active/backup failover'))}</option></select></div>
+              <div class="qs-field"><label>${esc(L('探测目标', 'Probe host'))}</label><input type="text" id="qsMultiWanProbe" value="223.5.5.5"></div>
+            </div>
+            <div class="qs-field"><label>${esc(L('内网接口', 'LAN interface'))}</label><input type="text" id="qsMultiWanLan" value="bridge-lan"></div>
           </div>
         </div>
 
@@ -2039,15 +2056,28 @@
     toggleLanMode();
     /* 接口组合控件：点 ▾ 展开菜单，点选项填入；点外部收起 */
     const closeMenus = () => document.querySelectorAll('[data-combo-menu]').forEach((m) => { m.hidden = true; });
+    const toggleCombo = (menu) => {
+      if (!menu) return;
+      const willOpen = menu.hidden;
+      closeMenus();
+      menu.hidden = !willOpen;
+    };
     document.querySelectorAll('[data-combo-btn]').forEach((btn) => {
       btn.onclick = (e) => {
         e.preventDefault(); e.stopPropagation();
-        const menu = document.querySelector(`[data-combo-menu="${btn.dataset.comboBtn}"]`);
-        if (!menu) return;
-        const willOpen = menu.hidden;
-        closeMenus();
-        menu.hidden = !willOpen;
+        toggleCombo(document.querySelector(`[data-combo-menu="${btn.dataset.comboBtn}"]`));
       };
+    });
+    /* 点击整个输入框即可展开下拉（箭头太小不易点中）；可输入的接口框仍保留键盘输入 */
+    document.querySelectorAll('.qs-combo').forEach((combo) => {
+      const input = combo.querySelector('input[type=text]');
+      if (!input) return;
+      input.addEventListener('click', (e) => {
+        const menu = combo.querySelector('[data-combo-menu]');
+        if (!menu || !menu.hidden) return;
+        e.preventDefault(); e.stopPropagation();
+        toggleCombo(menu);
+      });
     });
     document.querySelectorAll('[data-combo-menu]').forEach((menu) => {
       menu.onclick = (e) => {

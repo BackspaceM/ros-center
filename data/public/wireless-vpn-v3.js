@@ -1468,8 +1468,25 @@
         catch (e) { say((e && e.message) || L('保存失败', 'Save failed'), 'err'); return false; }
       } });
   }
+  /* 整行点击编辑：可写分类直接打开编辑框，只读分类回退到查看菜单（读取行内 more 数据，覆盖全部子分类） */
+  function openRowFromTr(tr) {
+    if (!tr) return false;
+    let more = tr.querySelector('.row-more[data-act="wv-more"]');
+    if (more) {
+      const sec = more.dataset.sec || W.section, id = more.dataset.id || '';
+      if (canWrite(sec)) openEdit(sec, id); else rowMenu(sec, id, more);
+      return true;
+    }
+    more = tr.querySelector('.row-more[data-act="wv-rule-edit"]');
+    if (more && more.dataset.sec && more.dataset.id) { openEdit(more.dataset.sec, more.dataset.id); return true; }
+    return false;
+  }
   function onClick(e) {
     const el = e.target.closest('[data-act]');
+    if (!el && groupOf(state.section)) {
+      const tr = e.target.closest('tr');
+      if (tr && openRowFromTr(tr)) return;
+    }
     if (!el || !groupOf(state.section)) return;
     const a = el.dataset.act;
     if (a === 'wv-tab') {

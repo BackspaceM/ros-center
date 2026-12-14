@@ -339,6 +339,73 @@ func (s *Server) handleRouterOSImportFile(w http.ResponseWriter, r *http.Request
 
 // ---- /api/quicksetup ----
 
+// quickMultiWanScript 生成多 WAN 脚本：PCC 按连接分流（balance）或主备故障切换（failover）。
+// 输入 b["multiwan"] = { lines: ["iface,gateway", ...], mode, probe, lan }。
+func quickMultiWanScript(b map[string]any) ([]string, []string, []string) {
+	lines, summary, warnings := []string{}, []string{}, []string{}
+	mw, _ := b["multiwan"].(map[string]any)
+	type wan struct{ iface, gw string }
+	// RouterOS 路由网关写成 gateway%interface，确保网关绑定到用户填写的那条 WAN，
+	// 避免多 WAN 同网段/同网关时走错接口；已自带 % 的写法保持原样。
+	gatewayRef := func(w wan) string {
+		if w.iface != "" && !strings.Contains(w.gw, "%") {
+			return w.gw + "%" + w.iface
+		}
+		return w.gw
+	}
+	var wans []wan
+	if raw, ok := mw["lines"].([]any); ok {
+		for _, item := range raw {
+			parts := strings.Split(strings.TrimSpace(fmt.Sprint(item)), ",")
+			if len(parts) >= 2 {
+				iface, gw := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+				if iface != "" && gw != "" {
+					wans = append(wans, wan{iface, gw})
+				}
+			}
+		}
+	}
+	if len(wans) < 2 {
+		warnings = append(warnings, "多 WAN 至少需要两条有效线路（接口,网关），已跳过")
+		return lines, summary, warnings
+	}
+	mode := strings.TrimSpace(fmt.Sprint(mw["mode"]))
+	probe := strings.TrimSpace(fmt.Sprint(mw["probe"]))
+	lan := strings.TrimSpace(fmt.Sprint(mw["lan"]))
+	if probe == "" || probe == "<nil>" {
+		probe = "223.5.5.5"
+	}
+	if lan == "" || lan == "<nil>" {
+		lan = "bridge-lan"
+	}
+	const tag = "#webui-mwan"
+	lines = append(lines, "# 多 WAN：PCC 按连接分流（同会话不跳 IP，网关绑定接口）")
+	// 幂等清理：按 comment 精确移除旧规则
+	for _, path := range []string{"/ip/firewall/mangle", "/ip/route", "/tool/netwatch"} {
+		lines = append(lines, path+" remove [find comment~\""+tag+"\"]")
+	}
+	for i, w := range wans {
+		mk := "mwan" + strconv.Itoa(i+1)
+		lines = append(lines,
+			"/ip/firewall/mangle add chain=prerouting connection-state=new in-interface="+quote(lan)+" action=mark-connection new-connection-mark="+mk+" passthrough=yes per-connection-classifier=both-addresses:"+strconv.Itoa(len(wans))+"/"+strconv.Itoa(i)+" comment=\""+tag+" "+mk+"\"",
+			"/ip/firewall/mangle add chain=prerouting connection-mark="+mk+" action=mark-routing new-routing-mark="+mk+" passthrough=no comment=\""+tag+" "+mk+"\"",
+			"/ip/route add dst-address=0.0.0.0/0 gateway="+quote(gatewayRef(w))+" routing-mark="+mk+" distance="+strconv.Itoa(1+i)+" comment=\""+tag+" "+mk+"\"")
+	}
+	if mode == "failover" {
+		for i, w := range wans[1:] {
+			lines = append(lines, "/ip/route add dst-address=0.0.0.0/0 gateway="+quote(gatewayRef(w))+" distance="+strconv.Itoa(10+i)+" comment=\""+tag+" backup"+strconv.Itoa(i+1)+"\"")
+		}
+		down := ":foreach r in=[/ip/route/find comment~\"" + tag + " backup\"] do={/ip/route/set $r disabled=no}"
+		up := ":foreach r in=[/ip/route/find comment~\"" + tag + " backup\"] do={/ip/route/set $r disabled=yes}"
+		lines = append(lines, "/tool/netwatch add host="+quote(probe)+" interval=10s down-script="+quote(down)+" up-script="+quote(up)+" comment=\""+tag+" probe\"")
+		summary = append(summary, "多 WAN 主备切换（"+strconv.Itoa(len(wans))+" 条线路）")
+	} else {
+		summary = append(summary, "多 WAN 负载均衡 PCC（"+strconv.Itoa(len(wans))+" 条线路）")
+	}
+	lines = append(lines, "# 撤销：按 comment~\""+tag+"\" 删除 mangle / route / netwatch")
+	return lines, summary, warnings
+}
+
 func quickScript(b map[string]any) (string, []string, []string) {
 	lines := []string{}
 	warnings := []string{}
@@ -366,6 +433,13 @@ func quickScript(b map[string]any) (string, []string, []string) {
 	if toBool(b["dhcpClient"]) {
 		lines = append(lines, "/ip/dhcp-client/add interface="+quote(fmt.Sprint(b["wanInterface"])))
 		summary = append(summary, "启用 DHCP 客户端")
+	}
+	/* 多 WAN：PCC 按连接分流 / 主备故障切换（与进阶模板同口径） */
+	if strings.EqualFold(strings.TrimSpace(fmt.Sprint(b["mode"])), "multiwan") {
+		mwLines, mwSummary, mwWarn := quickMultiWanScript(b)
+		lines = append(lines, mwLines...)
+		summary = append(summary, mwSummary...)
+		warnings = append(warnings, mwWarn...)
 	}
 	if toBool(b["firewall"]) {
 		lines = append(lines,
@@ -396,6 +470,44 @@ func quote(v string) string {
 	return v
 }
 
+// quickSummaryView 把新旧两种一键配置入参归一成前端预览条需要的字段。
+// 旧版 quickScript 返回 []string 摘要；前端新版向导需要 lanCidr/gateway/pool/wanIface 四个键。
+func quickSummaryView(b map[string]any) map[string]any {
+	get := func(keys ...string) string {
+		for _, k := range keys {
+			if v, ok := b[k]; ok && v != nil {
+				if s := strings.TrimSpace(fmt.Sprint(v)); s != "" && s != "<nil>" {
+					return s
+				}
+			}
+		}
+		return ""
+	}
+	lanCIDR := get("lanCidr", "ip")
+	gateway := get("gateway")
+	if i := strings.IndexByte(lanCIDR, '/'); i > 0 {
+		gateway = lanCIDR[:i]
+	}
+	pool := ""
+	if start, end := get("poolStart"), get("poolEnd"); start != "" || end != "" {
+		pool = strings.TrimSpace(start + " - " + end)
+	} else if parts := strings.Split(gateway, "."); len(parts) == 4 {
+		base := strings.Join(parts[:3], ".")
+		pool = base + ".100-" + base + ".200"
+	}
+	wanIface := get("wanInterface")
+	if strings.EqualFold(strings.TrimSpace(get("mode")), "multiwan") {
+		if mw, ok := b["multiwan"].(map[string]any); ok {
+			if raw, ok := mw["lines"].([]any); ok && len(raw) > 0 {
+				if parts := strings.Split(strings.TrimSpace(fmt.Sprint(raw[0])), ","); len(parts) > 0 {
+					wanIface = strings.TrimSpace(parts[0])
+				}
+			}
+		}
+	}
+	return map[string]any{"lanCidr": lanCIDR, "gateway": gateway, "pool": pool, "wanIface": wanIface}
+}
+
 func (s *Server) handleQuickSetup(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		s.err(w, 405, "method not allowed")
@@ -404,11 +516,17 @@ func (s *Server) handleQuickSetup(w http.ResponseWriter, r *http.Request) {
 	b, _ := s.readBody(r, 1<<20)
 	script, summary, warnings := quickScript(b)
 	masked := regexp.MustCompile(`(?i)(password=)[^\s]+`).ReplaceAllString(script, "${1}******")
+	steps := 0
+	for _, line := range strings.Split(script, "\n") {
+		if strings.TrimSpace(line) != "" {
+			steps++
+		}
+	}
 	switch r.URL.Path {
 	case "/api/quicksetup/preview":
 		s.json(w, 200, map[string]any{
-			"ok": true, "summary": summary, "warnings": warnings,
-			"steps": len(strings.Split(script, "\n")), "script": masked, "go": true,
+			"ok": true, "summary": summary, "summaryView": quickSummaryView(b), "warnings": warnings,
+			"steps": steps, "script": masked, "go": true,
 		})
 	case "/api/quicksetup/script":
 		s.json(w, 200, map[string]any{

@@ -74,6 +74,13 @@ var routeCaps = map[string]string{
 	"POST /api/auth/2fa/disable":        "secrets:view",
 	"GET /api/backup/files":             "view",
 	"POST /api/user/avatar":             "view",
+	"GET /api/notify":                   "users:manage",
+	"POST /api/notify":                  "users:manage",
+	"POST /api/notify/test":             "users:manage",
+	"POST /api/notify/dispatch":         "view",
+	"GET /api/family/avatar":            "view",
+	"POST /api/family/avatar":           "config:write",
+	"DELETE /api/family/avatar":         "config:write",
 }
 
 func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +143,7 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == "/api/logout" && r.Method == "POST":
 		s.cfg.DB.RevokeSession(s.sessionToken(r))
-		s.setCookie(w, "")
+		s.setCookie(w, r, "")
 		s.json(w, 200, map[string]any{"ok": true})
 
 	case p == "/api/auth/2fa/status" && r.Method == "GET":
@@ -210,7 +217,7 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 			s.cfg.DB.RevokeUserSessions(user)
 			token := s.signSession(user)
 			s.cfg.DB.CreateSession(user, token, sessionMaxAge, r.RemoteAddr, r.UserAgent())
-			s.setCookie(w, token)
+			s.setCookie(w, r, token)
 		}
 		s.json(w, 200, map[string]any{"ok": true, "user": user})
 
@@ -305,7 +312,7 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		if oldName == s.currentUser(r) || s.currentUser(r) == newName {
 			token := s.signSession(newName)
 			s.cfg.DB.CreateSession(newName, token, sessionMaxAge, r.RemoteAddr, r.UserAgent())
-			s.setCookie(w, token)
+			s.setCookie(w, r, token)
 		}
 		s.cfg.DB.RecordEvent("user.edit", newName, r.RemoteAddr, map[string]any{"from": oldName})
 		s.json(w, 200, map[string]any{"ok": true, "user": newName, "users": s.usersPayload()})
@@ -527,6 +534,18 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 
 	case p == "/api/data-policy" && (r.Method == "GET" || r.Method == "POST"):
 		s.handleDataPolicy(w, r)
+
+	case p == "/api/notify":
+		s.handleNotify(w, r)
+
+	case p == "/api/notify/test" && r.Method == "POST":
+		s.handleNotifyTest(w, r)
+
+	case p == "/api/notify/dispatch" && r.Method == "POST":
+		s.handleNotifyDispatch(w, r)
+
+	case p == "/api/family/avatar" && (r.Method == "GET" || r.Method == "POST" || r.Method == "DELETE"):
+		s.handleFamilyAvatar(w, r)
 
 	case p == "/api/topology" && (r.Method == "GET" || r.Method == "POST"):
 		s.handleTopology(w, r)

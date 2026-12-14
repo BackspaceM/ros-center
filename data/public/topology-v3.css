@@ -287,6 +287,12 @@ body.ui-v2.topology-page .topo-node.selected .node-card {
   stroke-width: 1.8;
   filter: drop-shadow(0 0 4px color-mix(in srgb, var(--v2-accent) 40%, transparent)) drop-shadow(0 4px 10px rgba(16, 24, 40, .12));
 }
+body.ui-v2.topology-page .topo-node:focus { outline: none; }
+body.ui-v2.topology-page .topo-node:focus-visible .node-card {
+  stroke: var(--v2-accent);
+  stroke-width: 2.2;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--v2-accent) 55%, transparent)) drop-shadow(0 4px 10px rgba(16, 24, 40, .12));
+}
 body.ui-v2.topology-page .topo-node.fx-pulse .node-card { animation: fxPulse .6s ease-in-out 3; }
 body.ui-v2.topology-page .topo-node.fx-ripple .node-card { stroke: var(--v2-accent); stroke-width: 2; }
 body.ui-v2.topology-page .topo-ripple {

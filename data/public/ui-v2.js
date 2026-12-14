@@ -7,6 +7,12 @@
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   let backdrop = null, menuEl = null, menuFor = null, toastWrap = null;
+  /* 最近一次指针坐标（含移动端触摸）：供表格行点击弹出的菜单定位到鼠标/触点，而不是锚点按钮。
+     只在按下后的短时间窗口内视为「本次点击」，避免键盘/程序触发的菜单误用旧坐标。 */
+  let lastPointer = { x: 0, y: 0, t: 0 };
+  document.addEventListener('pointerdown', (e) => {
+    if (e.isPrimary !== false) lastPointer = { x: e.clientX, y: e.clientY, t: Date.now() };
+  }, true);
 
   function closeModal() {
     if (!backdrop) return;
@@ -43,8 +49,9 @@
     </div>`;
     document.body.appendChild(backdrop);
     document.body.classList.add('ui-modal-open');
-    /* 点遮罩不关闭：编辑弹窗误点框外容易丢输入，只允许 ✕/取消/ESC 关闭 */
+    /* 点弹窗外（遮罩空白处）关闭；点弹窗内容不关闭；✕/取消/ESC 亦可关闭 */
     backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) { closeModal(); return; }
       if (e.target.closest('[data-ui-close]') || e.target.closest('[data-close]')) closeModal();
     });
     const modal = backdrop.querySelector('.ui-modal');
@@ -200,13 +207,24 @@
     menuEl.innerHTML = (o.head || '') + rows;
     if (o.wide) menuEl.classList.add('ui-menu-wide');
     document.body.appendChild(menuEl);
-    const box = anchor.getBoundingClientRect();
     const mw = menuEl.offsetWidth, mh = menuEl.offsetHeight;
-    /* alignLeft：菜单左缘对齐按钮左缘（设计稿通知弹窗稍靠右）；默认右缘对齐 */
-    let left = o.alignLeft ? box.left : box.right - mw;
-    let top = box.bottom + 5;
-    if (top + mh > window.innerHeight - 8) top = Math.max(8, box.top - mh - 5);
-    left = Math.max(8, Math.min(window.innerWidth - mw - 8, left));
+    const box = anchor.getBoundingClientRect();
+    let left, top;
+    const fresh = (Date.now() - lastPointer.t) < 600 && (lastPointer.x || lastPointer.y);
+    if (o.followPointer !== false && fresh && !o.alignLeft && !o.wide) {
+      /* 表格行点击：菜单跟随鼠标/触点，从点击处向右下展开；空间不足则向上/向左翻转 */
+      const px = lastPointer.x, py = lastPointer.y;
+      left = px + 4;
+      top = py + 4;
+      if (left + mw > window.innerWidth - 8) left = Math.max(8, px - mw - 4);
+      if (top + mh > window.innerHeight - 8) top = Math.max(8, py - mh - 4);
+    } else {
+      /* 铃铛/头像/宽菜单等锚定型：保持对齐按钮的传统定位 */
+      left = o.alignLeft ? box.left : box.right - mw;
+      top = box.bottom + 5;
+      if (top + mh > window.innerHeight - 8) top = Math.max(8, box.top - mh - 5);
+      left = Math.max(8, Math.min(window.innerWidth - mw - 8, left));
+    }
     menuEl.style.left = left + 'px';
     menuEl.style.top = top + 'px';
     if (typeof o.onMount === 'function') { try { o.onMount(menuEl); } catch (e) { /* ignore */ } }

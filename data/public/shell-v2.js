@@ -247,12 +247,61 @@
   /* 审计日志事实：与 webUI 设置页共用 /api/audit 共享源；只取严重红 / 提醒黄，正常蓝不进通知中心 */
   let auditFacts = [];
   const shortText = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 90);
+
+  /* ---------- 通知等级规则：铃铛颜色跟随「通知 → 规则」为每类指定的等级 ----------
+     等级 → 铃铛圆点：critical 红 / warn 黄 / info 蓝 / recovered 绿。
+     规则按场景由后端 kindDefs 给出默认，rules.levels 存用户覆盖值。 */
+  let bellRules = null; // { levels: {kind: level}, defaults: {kind: level} }
+  const RULE_LEVEL_DOT = { critical: 'is-red', warn: 'is-amber', info: 'is-blue', recovered: 'is-green' };
+  async function loadBellRules() {
+    try {
+      const d = await api('/api/notify');
+      if (!d || d.error) return;
+      const defaults = {};
+      ((d.allKindDefs || d.kindDefs || []).forEach((x) => { defaults[x.kind] = x.level || 'info'; }));
+      bellRules = {
+        levels: (d.rules && d.rules.levels) || {},
+        defaults,
+        bellKinds: (d.rules && d.rules.bellKinds) || {},
+        bellMinLevel: (d.rules && d.rules.bellMinLevel) || 'info',
+      };
+    } catch (e) { /* 拉取失败保留上次规则 */ }
+  }
+  const BELL_DEFAULT_KINDS = ['device-offline', 'link-quality', 'firmware-update', 'firewall-drop', 'audit', 'log-recovered'];
+  const LEVEL_RANK = { info: 0, recovered: 1, warn: 2, critical: 3 };
+  function ruleDotOf(kind, fallback) {
+    if (!bellRules) return fallback;
+    const base = String(kind || '').split(':')[0];
+    const set = bellRules.levels[kind] || bellRules.levels[base];
+    const def = bellRules.defaults[kind] || bellRules.defaults[base];
+    // 仅在用户显式改动过该类别等级（与默认不同）时覆盖，避免默认视图突变
+    if (!set || set === def) return fallback;
+    return RULE_LEVEL_DOT[set] || fallback;
+  }
+  /* 通知中心规则：某类别是否进入铃铛、等级是否达铃铛最低级别。
+     外部推送的 Kinds/MinLevel 由后端处理，不影响这里。 */
+  function bellAllows(kind, dot) {
+    if (!bellRules) return true;
+    const base = String(kind || '').split(':')[0];
+    const on = (base in bellRules.bellKinds) ? !!bellRules.bellKinds[base]
+      : (kind in bellRules.bellKinds) ? !!bellRules.bellKinds[kind]
+      : BELL_DEFAULT_KINDS.indexOf(base) >= 0;
+    if (!on) return false;
+    // 等级口径：优先用规则里该类等级，其次用事件自带的 dot 反推
+    let lv = bellRules.levels[kind] || bellRules.levels[base] || '';
+    if (!lv) {
+      lv = dot === 'is-red' ? 'critical' : dot === 'is-amber' ? 'warn' : dot === 'is-green' ? 'recovered' : 'info';
+    }
+    return (LEVEL_RANK[lv] || 0) >= (LEVEL_RANK[bellRules.bellMinLevel] || 0);
+  }
+
   async function loadNotifFacts() {
     try {
       /* 走共享源：与日志中心页、路由防火墙页共用同一份日志，统一 4.5s 频率 */
       const d = await loadLogsData();
       const rows = (d && d.rows) || [];
       let n = 0, sample = '', recovered = null;
+      const logLatest = { 'log-error': null, 'log-warn': null, 'log-info': null };
       for (const r of rows) {
         const topics = String(r.topics || '').toLowerCase();
         const msg = String(r.message || '');
@@ -266,8 +315,11 @@
         /* 与日志中心事件流同源：只保留绿=恢复；蓝=正常不在通知中心展示 */
         const lv = typeof window.__notifLevelOf === 'function' ? window.__notifLevelOf(r) : '';
         if (lv === 'recovered' && !recovered) recovered = { msg, topics, time: r.time };
+        /* 需求2：为三类 ROS 日志各留一条最新样例，作为外部推送的事件源（是否入铃铛仍由 bell 规则决定） */
+        const lk = lv === 'error' ? 'log-error' : lv === 'warning' ? 'log-warn' : lv === 'info' ? 'log-info' : '';
+        if (lk && !logLatest[lk]) logLatest[lk] = { msg, topics, time: r.time };
       }
-      notifFacts = { firewallDrops: n, firewallSample: sample, recovered };
+      notifFacts = { firewallDrops: n, firewallSample: sample, recovered, logLatest };
     } catch (e) { /* 保留上次事实 */ }
     return notifFacts;
   }
@@ -313,7 +365,7 @@
     });
   }
 
-  function collectNotifications() {
+  function collectNotifications(skipBellFilter) {
     const out = [];
     const offline = state.devices.filter((d) => {
       const s = statusOf(d);
@@ -365,14 +417,57 @@
       out.push({ kind: 'log-recovered', dot: 'is-green', label: L('恢复事件', 'Recovered') + ' · ' + (notifFacts.recovered.topics || 'system'),
         sub: shortText(notifFacts.recovered.msg, 110), action: () => navigate('logsCenter') });
     }
-    return out;
+    /* 铃铛颜色跟随「通知 → 规则」里为每类指定的等级（仅当用户改过该类别时） */
+    out.forEach((it) => { it.dot = ruleDotOf(it.kind, it.dot); });
+    /* 需求1：按「通知中心」规则过滤——只展示用户勾选进入铃铛、且达到铃铛最低级别的类别。
+       dispatch 路径传 skipBellFilter=true：外部推送只看渠道规则(Kinds/MinLevel)，与铃铛类别无关。 */
+    return skipBellFilter ? out : out.filter((it) => bellAllows(it.kind, it.dot));
+  }
+  /* 铃铛通知 → 外部渠道推送：本会话内新出现的未读通知上报后端，由后端按规则+渠道分发。
+     后端有 30 分钟去重兜底，这里只做会话内去重，避免同一次刷新的重复调用。
+     注意：audit 类由后端审计扫描器独立推送（不依赖前端在线），此处不再上报，避免双重推送。 */
+  const NOTIF_DISPATCHED = new Set();
+  function dispatchNotifications(items) {
+    // 事件源 = 未过滤的铃铛事实 + 三类 ROS 日志（需求2：所有类型按渠道规则可选推送）
+    // audit:* 交给后端扫描器，铃铛展示仍保留（collectNotifications 不受影响）
+    const levelOf = (dot) => dot === 'is-red' ? 'critical' : dot === 'is-amber' ? 'warn' : dot === 'is-green' ? 'recovered' : 'info';
+    const merged = (items || []).filter((it) => !String(it.kind || '').startsWith('audit:')).slice();
+    const latest = notifFacts.logLatest || {};
+    Object.keys(latest).forEach((kind) => {
+      const x = latest[kind];
+      if (!x) return;
+      const lv = kind === 'log-error' ? 'critical' : kind === 'log-warn' ? 'warn' : 'info';
+      merged.push({ kind, key: kind + '|' + String(x.msg || '').slice(0, 40), level: lv,
+        dot: lv === 'critical' ? 'is-red' : lv === 'warn' ? 'is-amber' : 'is-blue',
+        label: kind === 'log-error' ? L('严重日志', 'Critical logs') : kind === 'log-warn' ? L('提醒日志', 'Warning logs') : L('正常日志', 'Normal logs'),
+        sub: shortText(x.msg || x.topics || '', 110), ts: x.time ? Date.now() : 0 });
+    });
+    if (!merged.length) return;
+    const events = merged.filter((it) => {
+      const key = it.key || (String(it.kind || it.label || '') + '|' + String(it.title || it.label || '').slice(0, 40));
+      if (NOTIF_DISPATCHED.has(key)) return false;
+      NOTIF_DISPATCHED.add(key);
+      it._key = key;
+      return true;
+    }).map((it) => ({
+      key: it._key, kind: it.kind || it.label || '', level: it.level || levelOf(it.dot),
+      title: String(it.label || ''), text: String(it.sub || ''), ts: Number(it.ts) || 0,
+    }));
+    if (!events.length) return;
+    api('/api/notify/dispatch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events }),
+    }).catch(() => { /* 推送失败不影响铃铛显示 */ });
   }
   function paintBell() {
+    const unread = unreadNotifications();
     const dot = $('bellDot');
-    if (!dot) return;
-    const n = unreadNotifications().length;
-    dot.hidden = n === 0;
-    dot.title = n + ' ' + L('条通知', 'notifications');
+    if (dot) {
+      dot.hidden = unread.length === 0;
+      dot.title = unread.length + ' ' + L('条通知', 'notifications');
+    }
+    /* 外部推送源用未经过铃铛类别过滤的事实，保证「推送类别」与「铃铛类别」两条规则互不干扰 */
+    dispatchNotifications(collectNotifications(true));
   }
   /* 同类先合并，再滤掉当前账号已读的 key；只保留真正未读的事件 */
   function unreadNotifications() {
@@ -594,7 +689,9 @@
       const d = window.sharedData.update.peek();
       updateInfo = (d && d.status) || null; paintBell();
     });
-    Promise.all([loadNotifFacts(), loadAuditFacts()]).then(() => paintBell());
+    Promise.all([loadBellRules(), loadNotifFacts(), loadAuditFacts()]).then(() => paintBell());
+    /* 规则页改动等级 / 切换场景后，同步刷新铃铛颜色 */
+    window.addEventListener('ros-notify-rules-changed', () => { loadBellRules().then(() => paintBell()); });
     loadUpdateStatus().then((d) => { updateInfo = (d && d.status) || null; paintBell(); }).catch(() => {});
     api('/api/auth').then((a) => {
       if (!a) return;

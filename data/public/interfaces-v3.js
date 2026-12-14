@@ -2,7 +2,8 @@
 /* ============================================================
    Interfaces v3 · 接口与地址（设计稿 interfaces.html 卡片）
    - 接口列表卡片：接口 / 桥接（桥接只列 bridge 及成员）
-   - 地址列表卡片：IPv4 / IPv6 / ARP / 邻居 / IPv6 邻居 / 地址池
+   - 地址卡片：IPv4 / IPv6 / ARP / 邻居 / IPv6 邻居 / 地址池
+     （地址列表 / IPv6 地址列表已移至防火墙「策略规则」，与 WinBox 位置一致）
    - 右侧栏：WAN 连接 / 错误与丢包
    全部数据来自真实 API：/api/snapshot（实时速率）+ /api/config?section=...
    ============================================================ */
@@ -21,7 +22,6 @@
     ['addrs', 'IPv4', 'IPv4'], ['ipv6', 'IPv6', 'IPv6'],
     ['arp', 'ARP', 'ARP'], ['neighbors', '邻居', 'Neighbors'],
     ['ipv6n', 'IPv6 邻居', 'IPv6 neighbors'], ['pools', '地址池', 'Pools'],
-    ['addrlists', '地址列表', 'Address list'], ['addrlists6', 'IPv6 地址列表', 'IPv6 address list'],
   ];
   const TABS = IFACE_TABS.concat(ADDR_TABS);
   const ADDR_SECTIONS = {
@@ -664,8 +664,8 @@
           <div class="panel-tabs" data-tabs>${ifaceTabsHtml()}</div>
           <div class="tab-panel on">${toolbarHtml('if')}${IV.tab === 'ifaces' ? ifacesPanel() : bridgePanel(bridgePortRows())}</div>
         </section>
-        <section class="card iv-card-addrs"><div class="card-head"><div><h2 class="card-title">${esc(L('地址列表', 'Address list'))}</h2>
-          <div class="card-sub">${esc(L('IPv4 / IPv6 / ARP / 邻居 / 地址池 / 地址列表', 'IPv4 / IPv6 / ARP / neighbors / pools / address lists'))}</div></div></div>
+        <section class="card iv-card-addrs"><div class="card-head"><div><h2 class="card-title">${esc(L('地址', 'Addresses'))}</h2>
+          <div class="card-sub">${esc(L('IPv4 / IPv6 / ARP / 邻居 / 地址池', 'IPv4 / IPv6 / ARP / neighbors / pools'))}</div></div></div>
           <div class="panel-tabs" data-tabs>${addrTabsHtml()}</div>
           <div class="tab-panel on">${toolbarHtml('addr')}${['addrs', 'ipv6'].indexOf(IV.addrTab) >= 0 ? addrRichPanel(IV.addrTab) : genericPanel(IV.addrTab)}</div>
         </section>
@@ -1047,8 +1047,22 @@
   }
 
   /* ---------- 事件 ---------- */
+  /* 整行点击编辑：只读分类走查看菜单，其余直接打开编辑框（读取行内 more 按钮的数据，覆盖所有子分类） */
+  function openRowFromTr(tr, anchor) {
+    const more = tr && tr.querySelector('.row-more[data-act="iv-more"]');
+    if (!more) return false;
+    const tab = more.dataset.tab || IV.tab, id = more.dataset.id || '', name = more.dataset.name || '';
+    if (READONLY_TABS.indexOf(tab) >= 0 || !canEditNow()) rowMenu(id, name, anchor || more, tab);
+    else openEdit(id, name, tab);
+    return true;
+  }
   function onClick(e) {
-    const el = e.target.closest('[data-act]'); if (!el || state.section !== 'interfacesCenter') return;
+    const el = e.target.closest('[data-act]');
+    if (!el && state.section === 'interfacesCenter') {
+      const tr = e.target.closest('tr');
+      if (tr && tr.querySelector('.row-more[data-act="iv-more"]')) { openRowFromTr(tr); return; }
+    }
+    if (!el || state.section !== 'interfacesCenter') return;
     const a = el.dataset.act;
     if (a === 'iv-tab') { IV.tab = el.dataset.tab; IV.q = ''; repaintCard('.iv-card-ifaces'); return; }
     if (a === 'iv-atab') { IV.addrTab = el.dataset.tab; IV.aq = ''; repaintCard('.iv-card-addrs'); return; }

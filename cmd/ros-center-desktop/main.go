@@ -70,6 +70,17 @@ func startServer(onStarted func(string)) {
 		port = "10086"
 	}
 
+	// 全新数据目录首次启动：先建好全部分类子目录（含 db/），
+	// 否则 SQLite 直接写 db/ros-center.db 会因父目录缺失报
+	// "unable to open database file" (SQLITE_CANTOPEN, 14)。
+	if err := datapath.EnsureDirs(dataDir); err != nil {
+		log.Printf("[datapath] fatal: cannot create data directories: %v", err)
+		if onStarted != nil {
+			onStarted("")
+		}
+		return
+	}
+
 	/* 把历史散放在数据目录根目录的 JSON / 密钥归入分类子目录（幂等、不覆盖）。 */
 	if moved := datapath.Migrate(dataDir); len(moved) > 0 {
 		log.Printf("[datapath] organized %d file(s) into subfolders: %v", len(moved), moved)

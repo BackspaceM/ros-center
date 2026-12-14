@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/backspacem/ros-center-go/internal/datapath"
 	"github.com/backspacem/ros-center-go/internal/metrics"
@@ -326,13 +328,18 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 		if !allowed[typ] {
 			typ = "other"
 		}
+		/* parent 只接受字符串 id：对象/数组等脏类型会让前端层级推导失效，统一收紧为长度受限的字符串 */
+		var parent any
+		if p := truncate(strings.TrimSpace(s.str(n["parent"])), 80); p != "" {
+			parent = p
+		}
 		row := map[string]any{
 			"id": id, "name": name, "type": typ,
 			"ip": truncate(s.str(n["ip"]), 64), "mac": truncate(s.str(n["mac"]), 32),
-			"parent": n["parent"], "parentPort": truncate(s.str(n["parentPort"]), 32),
+			"parent": parent, "parentPort": truncate(s.str(n["parentPort"]), 32),
 			"iface": truncate(s.str(n["iface"]), 64), "ipRate": toBool(n["ipRate"]),
 			"anim": s.str(n["anim"]), "deleted": toBool(n["deleted"]),
-			"note": truncate(s.str(n["note"]), 120), "icon": s.str(n["icon"]),
+			"note": truncate(s.str(n["note"]), 120), "icon": cleanTopoIcon(s.str(n["icon"])),
 			"bypass": toBool(n["bypass"]), // 旁路设备：显示在目标设备左右下方略低处，连线用旁路虚线样式
 		}
 		if row["anim"] != "pulse" && row["anim"] != "flow" && row["anim"] != "ripple" {
@@ -340,6 +347,9 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 		}
 		row["ports"] = strSlice(n["ports"], 32, 64)
 		clean = append(clean, row)
+		if len(clean) >= 500 {
+			break
+		}
 	}
 	/* 按设备身份(MAC)去重：删除旧设备换新型号时，避免残留两条同 MAC/IP 的记录。
 	   IP 不参与身份判断——两台设备交换 IP 时 MAC 不同仍是两条，IP 由租约按 MAC 刷新。 */
@@ -360,10 +370,40 @@ func idOf(d *device) string {
 }
 
 func truncate(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
+	if len(s) <= n {
+		return s
 	}
-	return s
+	cut := n
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+var topoIconURLRe = regexp.MustCompile(`^/api/topology/icon/(.+)$`)
+
+/*
+cleanTopoIcon 只放行图标库里的本地图标地址（或旧数据的裸文件名），
+
+	拒绝外部 URL / 任意字符串：图标会被渲染成 <image href> / <img src>，不能成为外链探针或存储垃圾。
+*/
+func cleanTopoIcon(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" || len(v) > 160 {
+		return ""
+	}
+	name := v
+	if m := topoIconURLRe.FindStringSubmatch(v); m != nil {
+		dec, err := url.PathUnescape(m[1])
+		if err != nil {
+			return ""
+		}
+		name = dec
+	}
+	if !iconNameRe.MatchString(name) {
+		return ""
+	}
+	return v
 }
 
 func strSlice(v any, maxLen, maxCount int) []string {
@@ -780,6 +820,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		"devices.json": true, "topology.json": true, "update.json": true,
 		"settings.json": true, "data-policy.json": true, "backup-config.json": true,
 		"session.secret": true, "secret.key": true, "auth.json": true,
+		"notify.json": true,
 	}
 	stamp := time.Now().Format("20060102-150405")
 	safeDir := filepath.Join(s.cfg.DataDir, "pre-restore-"+stamp)
@@ -840,9 +881,11 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	icons := restoreDir("topology-icons", `^(index\.json|[a-zA-Z0-9_\-\p{Han} .]+\.(png|jpe?g|webp|gif|svg))$`, "icons")
 	avatars := restoreDir(filepath.Join("user", "avatar"), `^[a-zA-Z0-9_-]+\.(png|jpe?g|gif|webp)$`, "avatar")
+	familyAvatars := restoreDir(filepath.Join("family", "avatar"), `^[^.\/][^\/]*\.(png|jpe?g|gif|webp)$`, "familyAvatar")
+	entAvatars := restoreDir(filepath.Join("enterprise", "avatar"), `^[^.\/][^\/]*\.(png|jpe?g|gif|webp)$`, "enterpriseAvatar")
 	s.mon.signal()
 	s.json(w, 200, map[string]any{
-		"ok": true, "written": written, "icons": icons, "avatars": avatars,
+		"ok": true, "written": written, "icons": icons, "avatars": avatars, "familyAvatars": familyAvatars, "enterpriseAvatars": entAvatars,
 		"safeDir": filepath.Base(safeDir), "dbPending": dbPending, "restartRequired": dbPending, "go": true,
 	})
 }

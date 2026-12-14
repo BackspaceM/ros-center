@@ -122,18 +122,17 @@
       const ev = auditEventOf(e);
       const evCls = lv.key === 'err' ? 't-error' : lv.key === 'warn' ? 't-warning' : 't-user';
       const msg = [L('用户', 'User') + ' ' + (e.username || '—'), L('来源', 'Source') + ' ' + (e.ip || '—'), auditDetailOf(e) || '—'].join(' · ');
-      return `<tr>
+      return `<tr data-act="row-open" data-row="audit" data-idx="${(page - 1) * AUDIT_PAGE + i}" title="${esc(L('点击查看完整日志', 'Click to view full log'))}">
         <td><span class="log-time">${ex(fmtTs(e.ts))}</span></td>
         <td><span class="level ${lv.cls}"><span class="dot"></span>${esc(L(lv.zh, lv.en))}</span></td>
         <td><span class="topic ${evCls}">${ex(ev)}</span></td>
         <td><span class="log-msg pg-log-msg">${ex(msg)}</span></td>
-        <td><button class="row-more" type="button" data-act="webui-audit-more" data-idx="${(page - 1) * AUDIT_PAGE + i}" title="${esc(L('详情', 'Detail'))}">${ic('more')}</button></td>
       </tr>`;
     }).join('');
     return `<div class="table-scroll"><table class="dt dense log-table pg-log-table pg-audit-table">
-      <colgroup><col style="width:12%"><col style="width:12%"><col style="width:18%"><col><col style="width:34px"></colgroup>
-      <thead><tr><th>${esc(L('时间', 'Time'))}</th><th>${esc(L('级别', 'Level'))}</th><th>${esc(L('事件', 'Event'))}</th><th>${esc(L('消息', 'Message'))}</th><th></th></tr></thead>
-      <tbody>${body || `<tr><td colspan="5">${emptyBox(L('暂无审计事件', 'No audit events'), L('登录、账户变更与配置写入会记录在这里', 'Sign-ins, account changes and config writes appear here'))}</td></tr>`}</tbody>
+      <colgroup><col style="width:12%"><col style="width:12%"><col style="width:18%"><col></colgroup>
+      <thead><tr><th>${esc(L('时间', 'Time'))}</th><th>${esc(L('级别', 'Level'))}</th><th>${esc(L('事件', 'Event'))}</th><th>${esc(L('消息', 'Message'))}</th></tr></thead>
+      <tbody>${body || `<tr><td colspan="4">${emptyBox(L('暂无审计事件', 'No audit events'), L('登录、账户变更与配置写入会记录在这里', 'Sign-ins, account changes and config writes appear here'))}</td></tr>`}</tbody>
     </table></div>`;
   }
   function auditFootHtml() {
@@ -203,6 +202,457 @@
       state: { dot: groups.length ? 'green' : 'muted', text: groups.length ? L('角色级访问', 'Role-based') : L('暂无', 'None') },
       foot: [names.slice(0, 2).join(' · ') || L('暂无用户组', 'No groups'), sys ? sys + L(' 个内置组', ' built-in') : L('内置与自定义', 'Built-in')] });
   }
+  /* ================= 通知渠道（联动铃铛通知中心） ================= */
+  const NOTIFY_TYPES = {
+    wecom:   { zh: '企业微信应用', en: 'WeCom App' },
+    tg:      { zh: 'Telegram', en: 'Telegram' },
+    webhook: { zh: 'Webhook', en: 'Webhook' },
+    bark:    { zh: 'Bark', en: 'Bark' },
+  };
+  function notifyTypeName(t) { const m = NOTIFY_TYPES[t] || {}; return L(m.zh || t, m.en || t); }
+  /* 渠道品牌图标：使用官方图标 PNG（圆角矩形 + 官方底色，圆角外透明），放于 public/icons/。
+     Webhook 无官方 PNG，保留内联 SVG 兜底。 */
+  const NOTIFY_BRAND_IMG = {
+    wecom: '/icons/wechat.png',
+    tg: '/icons/telegram.png',
+    bark: '/icons/bark.png',
+  };
+  const NOTIFY_WEBHOOK_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#8B5CF6"/><g transform="translate(3 3) scale(0.75)" fill="#fff"><path d="M7 8a3 3 0 1 0-2.8-4H3a1 1 0 0 0 0 2h1.2A3 3 0 0 0 7 8Zm0-4a1 1 0 1 1 0 2 1 1 0 0 1 0-2Zm10 6a3 3 0 0 0-2.8 2H9a1 1 0 0 0 0 2h5.2A3 3 0 1 0 17 10Zm0 4a1 1 0 1 1 0-2 1 1 0 0 1 0 2ZM7 24a3 3 0 0 0 2.8-2H15a1 1 0 0 0 0-2H9.8A3 3 0 1 0 7 24Zm0-4a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z"/></g></svg>`;
+  function notifyTypeIcon(t) {
+    const img = NOTIFY_BRAND_IMG[t];
+    return `<span class="nt-badge" title="${esc(notifyTypeName(t))}">${img ? `<img src="${esc(img)}" alt="" aria-hidden="true">` : NOTIFY_WEBHOOK_SVG}</span>`;
+  }
+  /* 通知规则快照：统一收集所有维度字段，避免任一保存点遗漏导致其它设置被覆盖。
+     kinds=外部推送类别开关；bellKinds=进入铃铛的类别；levels=每类等级；minLevel/bellMinLevel=两条链路各自的最低级别。 */
+  function notifyRulesCur() {
+    const r = ((WEBUI.notify || {}).rules) || {};
+    return {
+      enabled: !!r.enabled,
+      kinds: Object.assign({}, r.kinds || {}),
+      minLevel: r.minLevel || 'info',
+      levels: Object.assign({}, r.levels || {}),
+      bellKinds: Object.assign({}, r.bellKinds || {}),
+      bellMinLevel: r.bellMinLevel || 'info',
+    };
+  }
+  function bindKindLevelButtons(root) {
+    root.querySelectorAll('.nk-lv').forEach((btn) => {
+      btn.onclick = () => {
+        const N = WEBUI.notify || {};
+        const kind = btn.dataset.kind, lv = btn.dataset.level;
+        const rules = notifyRulesCur();
+        rules.levels[kind] = lv;
+        const siblings = root.querySelectorAll('.nk-lv[data-kind="' + (window.CSS && CSS.escape ? CSS.escape(kind) : kind) + '"]');
+        siblings.forEach((b) => { b.classList.remove('on'); b.removeAttribute('aria-pressed'); });
+        btn.classList.add('on'); btn.setAttribute('aria-pressed', 'true');
+        // 同步本地缓存，避免下次保存把刚改的等级覆盖回去
+        N.rules = Object.assign({}, N.rules, { levels: Object.assign({}, rules.levels) });
+        saveNotifyInline(rules);
+        UI.toast(L('通知等级已保存并同步铃铛', 'Level saved and bell synced'), 'ok');
+      };
+    });
+  }
+  /* 类别分组标签：通知中心 / 外部推送弹窗共用。 */
+  const NOTIFY_GROUP_LABELS = {
+    system: L('系统通知 · 铃铛中心（含 ROS 日志）', 'System · bell center (incl. ROS logs)'),
+    family: L('家庭成员行为 · DPI 洞察', 'Family activity · DPI insight'),
+    enterprise: L('员工行为 · DPI 洞察', 'Employee activity · DPI insight'),
+  };
+  /* 通知中心：类别分组表格。每个大类一行，点击行弹出该大类的类别设置（等级 + 是否进入通知中心）。 */
+  const BELL_DEFAULT_KINDS = ['device-offline', 'link-quality', 'firmware-update', 'firewall-drop', 'audit', 'log-recovered'];
+  function bellDefaultOn(kind) { return BELL_DEFAULT_KINDS.indexOf(kind) >= 0; }
+  const BELL_GROUP_SHORT = {
+    system: L('系统通知', 'System'), family: L('家庭成员行为', 'Family activity'), enterprise: L('员工行为', 'Employee activity'),
+  };
+  function notifyBellTableHtml() {
+    const N = WEBUI.notify || {};
+    const defs = N.allKindDefs || N.kindDefs || [];
+    const rules = N.rules || {};
+    const map = rules.bellKinds || {};
+    const onOf = (d) => (d.kind in map) ? !!map[d.kind] : bellDefaultOn(d.kind);
+    const groups = ['system', 'family', 'enterprise'].map((g) => {
+      const items = defs.filter((d) => (d.group || 'system') === g);
+      return { g, items, onCount: items.filter(onOf).length };
+    }).filter((x) => x.items.length);
+    const rows = groups.map(({ g, items, onCount }) => `<tr class="nkb-group-link" data-act="bell-group-open" data-group="${ex(g)}" title="${esc(L('点击设置该分类的等级与进入通知中心', 'Click to set levels and center entry'))}">
+      <td><span class="nkb-name">${esc(BELL_GROUP_SHORT[g] || NOTIFY_GROUP_LABELS[g] || g)}</span><small class="nkb-sub">${esc(NOTIFY_GROUP_LABELS[g] || '')}</small></td>
+      <td><span class="nkb-g-total">${items.length}${esc(L(' 类', ' types'))}</span></td>
+      <td><span class="nkb-g-on">${onCount} ${esc(L('进入', 'in center'))}</span></td>
+    </tr>`).join('');
+    return `<div class="table-scroll"><table class="dt nkb-table nkb-group-table"><colgroup><col><col style="width:90px"><col style="width:100px"></colgroup>
+      <thead><tr><th>${esc(L('通知类别', 'Category'))}</th><th>${esc(L('类型数', 'Types'))}</th><th>${esc(L('进入通知中心', 'In center'))}</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="3" style="text-align:center;padding:20px">${esc(L('暂无类别', 'No categories'))}</td></tr>`}</tbody></table></div>`;
+  }
+  /* 点击大类弹出：表格列出该大类全部类别，每行含 4 个等级按钮 + 是否进入通知中心开关。 */
+  function openBellGroupModal(group) {
+    if (!window.UI || !UI.openModal) return;
+    const N = WEBUI.notify || {};
+    const defs = (N.allKindDefs || N.kindDefs || []).filter((d) => (d.group || 'system') === group);
+    const rules = N.rules || {};
+    const map = rules.bellKinds || {};
+    const levels = rules.levels || {};
+    const levelChoices = [
+      { value: 'info', label: L('正常', 'Normal'), cls: 'lv-info' },
+      { value: 'recovered', label: L('恢复', 'Recovered'), cls: 'lv-recovered' },
+      { value: 'warn', label: L('警告', 'Warning'), cls: 'lv-warn' },
+      { value: 'critical', label: L('严重', 'Critical'), cls: 'lv-critical' },
+    ];
+    const rows = defs.map((d) => {
+      const on = (d.kind in map) ? !!map[d.kind] : bellDefaultOn(d.kind);
+      const cur = levels[d.kind] || d.level || 'info';
+      const btns = levelChoices.map((o) => `<button type="button" class="nk-lv ${o.cls}${cur === o.value ? ' on' : ''}" data-kind="${ex(d.kind)}" data-level="${o.value}" title="${esc(o.label)}" aria-label="${esc(L(d.zh, d.en) + ' · ' + o.label)}"${cur === o.value ? ' aria-pressed="true"' : ''}>${esc(o.label)}</button>`).join('');
+      return `<tr class="nkb-cfg-row${on ? ' on' : ''}" data-kind="${ex(d.kind)}">
+        <td><span class="nkb-name">${esc(L(d.zh, d.en))}</span></td>
+        <td><div class="nk-levels nkl-levels" role="group">${btns}</div></td>
+        <td><label class="nt-toggle nkb-cfg-sw" data-act="bell-cfg-toggle" data-kind="${ex(d.kind)}" title="${esc(on ? L('点击移出通知中心', 'Click to remove') : L('点击加入通知中心', 'Click to add'))}"><input type="checkbox"${on ? ' checked' : ''}><span class="sw-rail"></span></label></td>
+      </tr>`;
+    }).join('');
+    UI.openModal({
+      title: esc(BELL_GROUP_SHORT[group] || NOTIFY_GROUP_LABELS[group] || group),
+      sub: L('设置每类通知的等级，以及是否进入右上角通知中心 · 修改即时保存', 'Set each type\'s level and whether it enters the bell · saved instantly'),
+      wide: true,
+      body: `<div class="table-scroll"><table class="dt nkb-table nkl-table"><colgroup><col><col style="width:250px"><col style="width:70px"></colgroup>
+        <thead><tr><th>${esc(L('通知类别', 'Category'))}</th><th>${esc(L('等级', 'Level'))}</th><th>${esc(L('进入中心', 'In center'))}</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="3" style="text-align:center;padding:20px">${esc(L('暂无类别', 'No categories'))}</td></tr>`}</tbody></table></div>`,
+      actions: [{ label: L('完成', 'Done'), primary: true }],
+      onMount(modal) {
+        bindKindLevelButtons(modal);
+        // 等级按钮保存后同步本地 levels 缓存（bindKindLevelButtons 已处理），无需额外动作
+        modal.querySelectorAll('.nkb-cfg-sw').forEach((lbl) => {
+          lbl.onclick = (e) => {
+            e.stopPropagation();
+            const kind = lbl.dataset.kind;
+            const N = WEBUI.notify || {};
+            const r = notifyRulesCur();
+            const cur = (kind in r.bellKinds) ? !!r.bellKinds[kind] : bellDefaultOn(kind);
+            const next = !cur;
+            r.bellKinds[kind] = next;
+            const input = lbl.querySelector('input'); if (input) input.checked = next;
+            lbl.title = next ? L('点击移出通知中心', 'Click to remove') : L('点击加入通知中心', 'Click to add');
+            lbl.closest('.nkb-cfg-row').classList.toggle('on', next);
+            N.rules = Object.assign({}, N.rules, { bellKinds: Object.assign({}, r.bellKinds) });
+            saveNotifyInline(r);
+          };
+        });
+      },
+    });
+  }
+  /* 规则：通知等级大类表格。与通知中心同款交互——点击大类行进入弹窗逐类设置等级。 */
+  function notifyRuleGroupTableHtml() {
+    const N = WEBUI.notify || {};
+    const defs = N.allKindDefs || N.kindDefs || [];
+    const kinds = (N.rules && N.rules.kinds) || {};
+    const groups = ['system', 'family', 'enterprise'].map((g) => {
+      const items = defs.filter((d) => (d.group || 'system') === g);
+      const onCount = items.filter((d) => { const k = pushKindKey(d.kind); return (k in kinds) ? !!kinds[k] : pushDefaultOn(d.kind); }).length;
+      return { g, items, onCount };
+    }).filter((x) => x.items.length);
+    const rows = groups.map(({ g, items, onCount }) => `<tr class="nkb-group-link" data-act="rule-group-open" data-group="${ex(g)}" title="${esc(L('点击设置该分类各类通知的等级与推送', 'Click to set levels and push for this group'))}">
+      <td><span class="nkb-name">${esc(BELL_GROUP_SHORT[g] || NOTIFY_GROUP_LABELS[g] || g)}</span><small class="nkb-sub">${esc(NOTIFY_GROUP_LABELS[g] || '')}</small></td>
+      <td><span class="nkb-g-total">${items.length}${esc(L(' 类', ' types'))}</span></td>
+      <td><span class="nkb-g-on">${onCount} ${esc(L('推送', 'push'))}</span></td>
+    </tr>`).join('');
+    return `<div class="table-scroll"><table class="dt nkb-table nkb-group-table"><colgroup><col><col style="width:90px"><col style="width:100px"></colgroup>
+      <thead><tr><th>${esc(L('通知类别', 'Category'))}</th><th>${esc(L('类型数', 'Types'))}</th><th>${esc(L('推送', 'Push'))}</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="3" style="text-align:center;padding:20px">${esc(L('暂无类别', 'No categories'))}</td></tr>`}</tbody></table></div>`;
+  }
+  /* 规则弹窗：与通知中心同款——每类 4 个彩色等级按钮 + 「推送」开关；等级共享、推送按大类生效。 */
+  function pushKindKey(kind) { const i = kind.indexOf(':'); return i > 0 ? kind.slice(0, i) : kind; }
+  function pushDefaultOn(kind) { return pushKindKey(kind) === kind; } // 大类默认开，子类型跟随大类
+  function openRuleGroupModal(group) {
+    if (!window.UI || !UI.openModal) return;
+    const N = WEBUI.notify || {};
+    const defs = (N.allKindDefs || N.kindDefs || []).filter((d) => (d.group || 'system') === group);
+    const levels = (N.rules && N.rules.levels) || {};
+    const kinds = (N.rules && N.rules.kinds) || {};
+    const levelChoices = [
+      { value: 'info', label: L('正常', 'Normal'), cls: 'lv-info' },
+      { value: 'recovered', label: L('恢复', 'Recovered'), cls: 'lv-recovered' },
+      { value: 'warn', label: L('警告', 'Warning'), cls: 'lv-warn' },
+      { value: 'critical', label: L('严重', 'Critical'), cls: 'lv-critical' },
+    ];
+    const onOf = (d) => { const k = pushKindKey(d.kind); return (k in kinds) ? !!kinds[k] : pushDefaultOn(d.kind); };
+    const rows = defs.map((d) => {
+      const cur = levels[d.kind] || d.level || 'info';
+      const on = onOf(d);
+      const btns = levelChoices.map((o) => `<button type="button" class="nk-lv ${o.cls}${cur === o.value ? ' on' : ''}" data-kind="${ex(d.kind)}" data-level="${o.value}" title="${esc(o.label)}" aria-label="${esc(L(d.zh, d.en) + ' · ' + o.label)}"${cur === o.value ? ' aria-pressed="true"' : ''}>${esc(o.label)}</button>`).join('');
+      return `<tr class="nkb-cfg-row${on ? ' on' : ''}" data-kind="${ex(d.kind)}">
+        <td><span class="nkb-name">${esc(L(d.zh, d.en))}</span></td>
+        <td><div class="nk-levels nkl-levels" role="group">${btns}</div></td>
+        <td><label class="nt-toggle nkb-cfg-sw" data-act="rule-push-toggle" data-kind="${ex(d.kind)}" title="${esc(on ? L('点击停止推送', 'Click to stop pushing') : L('点击开始推送', 'Click to start pushing'))}"><input type="checkbox"${on ? ' checked' : ''}><span class="sw-rail"></span></label></td>
+      </tr>`;
+    }).join('');
+    UI.openModal({
+      title: esc(BELL_GROUP_SHORT[group] || NOTIFY_GROUP_LABELS[group] || group),
+      sub: L('选择哪些通知推送到外部渠道，并设置等级 · 修改即时保存', 'Choose which types push to external channels and set levels · saved instantly'),
+      wide: true,
+      body: `<div class="table-scroll"><table class="dt nkb-table nkl-table"><colgroup><col><col style="width:250px"><col style="width:70px"></colgroup>
+        <thead><tr><th>${esc(L('通知类别', 'Category'))}</th><th>${esc(L('等级', 'Level'))}</th><th>${esc(L('推送', 'Push'))}</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="3" style="text-align:center;padding:20px">${esc(L('暂无类别', 'No categories'))}</td></tr>`}</tbody></table></div>`,
+      actions: [{ label: L('完成', 'Done'), primary: true }],
+      onMount(modal) {
+        bindKindLevelButtons(modal);
+        modal.querySelectorAll('.nkb-cfg-sw').forEach((lbl) => {
+          lbl.onclick = (e) => {
+            e.stopPropagation();
+            const kind = lbl.dataset.kind;
+            const key = pushKindKey(kind);
+            const r = notifyRulesCur();
+            const cur = (key in r.kinds) ? !!r.kinds[key] : pushDefaultOn(kind);
+            const next = !cur;
+            r.kinds[key] = next;
+            const input = lbl.querySelector('input'); if (input) input.checked = next;
+            lbl.title = next ? L('点击停止推送', 'Click to stop pushing') : L('点击开始推送', 'Click to start pushing');
+            // 同大类子类型联动视觉
+            modal.querySelectorAll('.nkb-cfg-sw[data-kind]').forEach((sw) => {
+              if (pushKindKey(sw.dataset.kind) === key) {
+                const ip = sw.querySelector('input'); if (ip) ip.checked = next;
+                sw.closest('.nkb-cfg-row').classList.toggle('on', next);
+              }
+            });
+            const X = WEBUI.notify || {};
+            X.rules = Object.assign({}, X.rules, { kinds: Object.assign({}, r.kinds) });
+            saveNotifyInline(r);
+          };
+        });
+      },
+    });
+  }
+  function bindNotifyBellTable(root) {
+    root.querySelectorAll('.nkb-row').forEach((row) => {
+      row.onclick = () => {
+        const N = WEBUI.notify || {};
+        const kind = row.dataset.kind, base = row.dataset.base;
+        const rules = notifyRulesCur();
+        const map = rules.bellKinds;
+        const cur = (kind in map) ? !!map[kind] : bellDefaultOn(kind);
+        const next = !cur;
+        // 大类行联动全部同前缀子类型；子类型独立切换
+        if (kind === base) {
+          root.querySelectorAll('.nkb-row[data-base="' + (window.CSS && CSS.escape ? CSS.escape(base) : base) + '"]').forEach((r) => {
+            map[r.dataset.kind] = next;
+            r.classList.toggle('on', next);
+            r.setAttribute('aria-pressed', String(next));
+          });
+        } else {
+          map[kind] = next;
+          row.classList.toggle('on', next);
+          row.setAttribute('aria-pressed', String(next));
+        }
+        N.rules = Object.assign({}, N.rules, { bellKinds: Object.assign({}, map) });
+        saveNotifyInline(rules);
+      };
+    });
+  }
+  function notifyCardHtml() {
+    const N = WEBUI.notify || { channels: [], rules: null, kinds: [] };
+    const chans = N.channels || [];
+    const rules = N.rules || { enabled: false, kinds: {}, minLevel: 'info' };
+    const tab = ['bell', 'push'].indexOf(WEBUI.notifyTab) >= 0 ? WEBUI.notifyTab : 'bell';
+    const pushSub = WEBUI.notifySub === 'rules' ? 'rules' : 'channels';
+    const onCount = chans.filter((c) => c.enabled).length;
+    const rows = chans.map((c) => `<tr data-act="row-open" data-row="notify" data-id="${ex(c.id)}" title="${esc(L('点击编辑', 'Click to edit'))}">
+      <td><div class="if-name">${notifyTypeIcon(c.type)}<span class="cell"><b>${ex(c.name || notifyTypeName(c.type))}</b><small>${ex(notifyTypeName(c.type))}</small></span></div></td>
+      <td data-label="${esc(L('是否启用', 'Enabled'))}"><label class="nt-toggle" data-act="notify-toggle" data-id="${ex(c.id)}" title="${esc(c.enabled ? L('点击停用', 'Click to disable') : L('点击启用', 'Click to enable'))}"><input type="checkbox"${c.enabled ? ' checked' : ''}><span class="sw-rail"></span></label></td>
+      <td class="row-actions-cell" data-label="${esc(L('操作', 'Actions'))}"><button class="row-more" type="button" data-act="notify-more" data-id="${ex(c.id)}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td></tr>`).join('');
+    const defs = N.allKindDefs || N.kindDefs || [];
+    return `<section class="card pg-notify-card">
+      <div class="card-head"><div><h2 class="card-title">${ic('bell')}${esc(L('通知', 'Notifications'))}</h2>
+        <div class="card-sub">${esc(L('把右上角铃铛的通知推送到外部渠道 · 管理渠道与推送规则', 'Push bell notifications to external channels · manage channels and rules'))}</div></div></div>
+      <div class="panel-tabs" role="tablist">
+        <button class="panel-tab${tab === 'bell' ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === 'bell'}" data-act="notify-tab" data-tab="bell">${ic('bell')}${esc(L('通知中心', 'Notification center'))}</button>
+        <button class="panel-tab${tab === 'push' ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === 'push'}" data-act="notify-tab" data-tab="push">${ic('upload')}${esc(L('外部推送', 'External push'))}<span class="pt-count">${chans.length}</span></button>
+      </div>
+      <div class="tab-panel${tab === 'push' ? ' on' : ''}" data-panel="push">
+        <div class="toolbar">
+          <div class="chips" role="tablist">
+            <button class="chip${pushSub === 'channels' ? ' on' : ''}" type="button" data-act="notify-push-sub" data-sub="channels">${esc(L('渠道', 'Channels'))} <b>${chans.length}</b></button>
+            <button class="chip${pushSub === 'rules' ? ' on' : ''}" type="button" data-act="notify-push-sub" data-sub="rules">${esc(L('规则', 'Rules'))} <b>${defs.length}</b></button>
+          </div>
+          <span class="spacer"></span>
+          ${pushSub === 'channels' ? `
+          <span class="toolbar-note">${esc(L('管理推送目标渠道，可新增、编辑、删除与测试', 'Manage push channels: add, edit, delete, test'))}</span>
+          <button class="btn primary" type="button" data-act="notify-add">${ic('plus')}${esc(L('添加渠道', 'Add channel'))}</button>` : `
+          <span class="toolbar-note">${esc(L('点击分类行选择哪些通知推送、以及对应等级 · 修改即时保存', 'Click a group row to choose which types push and their levels · saved instantly'))}</span>`}
+        </div>
+        ${pushSub === 'channels' ? `
+        <div class="table-scroll"><table class="dt"><colgroup><col><col style="width:100px"><col style="width:34px"></colgroup>
+          <thead><tr><th>${esc(L('渠道', 'Channel'))}</th><th>${esc(L('是否启用', 'Enabled'))}</th><th></th></tr></thead>
+          <tbody>${rows || `<tr><td colspan="3" style="text-align:center;color:var(--v2-faint);padding:24px">${esc(L('暂无渠道 · 点击「添加渠道」开始', 'No channels · click "Add channel" to start'))}</td></tr>`}</tbody></table></div>
+        <div class="table-foot"><span>${onCount} / ${chans.length} ${esc(L('个渠道已启用', 'channels enabled'))}</span><span>${esc(L('事件去重 30 分钟 · 已推送', 'Dedup 30 min · sent'))} ${N.sent || 0}</span></div>` : `
+        ${notifyRuleGroupTableHtml()}
+        <div class="table-foot"><span>${esc(L('规则对所有渠道生效 · 修改即时保存', 'Rules apply to all channels · changes save instantly'))}</span></div>`}
+      </div>
+      <div class="tab-panel${tab === 'bell' ? ' on' : ''}" data-panel="bell">
+        <div class="toolbar"><span class="spacer"></span><span class="toolbar-note">${esc(L('点击分类行进入设置该类哪些通知进入通知中心', 'Click a category row to choose which types enter the notification center'))}</span></div>
+        ${notifyBellTableHtml()}
+        <div class="table-foot"><span>${esc(L('通知中心与渠道推送相互独立 · 修改即时保存', 'Bell center and channel push are independent · changes save instantly'))}</span></div>
+      </div>
+    </section>`;
+  }
+  function openNotifyForm(id) {
+    const N = WEBUI.notify || {};
+    const cur = id ? (N.channels || []).find((c) => c.id === id) : null;
+    const t = cur ? cur.type : 'wecom';
+    const mask = (key) => (cur && cur.hasSecret && cur.hasSecret[key]) ? notifyMask : '';
+    const typeOptions = Object.keys(NOTIFY_TYPES).map((k) => ({ value: k, label: notifyTypeName(k) }));
+    const proxyOptions = [{ value: 'none', label: L('不使用代理', 'No proxy') }, { value: 'http', label: 'HTTP' }, { value: 'socks5', label: 'SOCKS5' }];
+    // 所有字段一次铺开，按类型用 CSS class 显隐（onMount 里切换）
+    const fields = [
+      { key: 'type', type: 'select', value: t, label: L('渠道类型', 'Channel type'), options: typeOptions },
+      { key: 'name', type: 'text', value: cur ? cur.name : '', label: L('名称', 'Name'), placeholder: L('便于识别，如「家里群」', 'e.g. Home group') },
+      { key: 'enabled', type: 'switch', value: cur ? cur.enabled !== false : true, label: L('启用此渠道', 'Enable this channel') },
+      { type: 'heading', label: L('企业微信应用', 'WeCom App'), hint: L('AgentId / Secret 在企业微信后台应用里，CorpID 在「我的企业」。发消息无需「API 接收消息」的 Token', 'AgentId / Secret from WeCom app, CorpID from company info. The "API receiver" Token is NOT needed for sending') },
+      { key: 'corpId', type: 'text', value: mask('corpId'), label: 'CorpID' },
+      { key: 'secret', type: 'password', value: mask('secret'), label: 'Secret' },
+      { key: 'agentId', type: 'text', value: cur ? cur.agentId : '', label: 'AgentID' },
+      { key: 'toUser', type: 'text', value: cur ? cur.toUser : '', label: 'ToUser', hint: L('默认 @all，可填成员账号', 'Defaults to @all') },
+      { key: 'wecomApi', type: 'text', value: cur ? cur.wecomApi : '', label: L('消息代理服务地址（VPS 反代）', 'Message proxy URL (VPS reverse proxy)'), full: true, placeholder: 'https://your-vps.example.com/cgi-bin', hint: L('无固定公网 IP 时填：VPS 上用 Nginx 反代 qyapi.weixin.qq.com 的 /cgi-bin/gettoken 与 /cgi-bin/message/send，再把 VPS 真实 IP 加入企微「可信 IP」。留空则直连官方 API。注意：这不是 SOCKS5 代理。', 'No static IP? Fill a VPS that reverse-proxies /cgi-bin/gettoken and /cgi-bin/message/send, then add the VPS IP to WeCom "trusted IP". Blank = direct official API. This is NOT a SOCKS5 proxy.') },
+      { type: 'heading', label: 'Telegram', hint: L('Bot Token 从 @BotFather 获取，Chat ID 为会话 ID', 'Bot Token from @BotFather; Chat ID is the target chat') },
+      { key: 'botToken', type: 'password', value: mask('botToken'), label: 'Bot Token' },
+      { key: 'chatId', type: 'text', value: cur ? cur.chatId : '', label: 'Chat ID' },
+      { type: 'heading', label: L('Telegram 代理（国内无法直连时用）', 'Telegram proxy (only when direct access is blocked)'), hint: L('HTTP / SOCKS5 网络代理，仅对 Telegram 生效。企业微信的可信 IP 场景请用上面的「消息代理服务地址」，不要用这里。', 'HTTP / SOCKS5 network proxy for Telegram only. For WeCom trusted-IP use the "Message proxy URL" above, not this.') },
+      { key: 'proxyType', type: 'select', value: cur ? (cur.proxyType || 'none') : 'none', label: L('代理方式', 'Proxy type'), options: proxyOptions },
+      { key: 'proxyHost', type: 'text', value: cur ? cur.proxyHost : '', label: L('代理地址', 'Proxy host'), hint: L('host:port，如 127.0.0.1:1080', 'host:port, e.g. 127.0.0.1:1080') },
+      { key: 'proxyUser', type: 'text', value: cur ? cur.proxyUser : '', label: L('代理账号', 'Proxy user'), hint: L('选填', 'Optional') },
+      { key: 'proxyPass', type: 'password', value: mask('proxyPass'), label: L('代理密码', 'Proxy password'), hint: L('选填', 'Optional') },
+      { type: 'heading', label: 'Webhook / Bark', hint: L('Webhook 收 JSON POST；Bark 填完整推送 URL', 'Webhook receives JSON POST; Bark uses full push URL') },
+      { key: 'url', type: 'text', value: mask('url'), label: L('推送 URL', 'Push URL'), full: true, placeholder: 'https://...' },
+      { key: 'sound', type: 'text', value: cur ? cur.sound : '', label: 'Bark ' + L('声音', 'Sound'), hint: L('选填', 'Optional') },
+    ];
+    const mapField = (key) => { const i = fields.findIndex((f) => f.key === key); return i; };
+    const grp = (keys) => keys.map((k) => mapField(k)).filter((i) => i >= 0);
+    const groupWecom = grp(['corpId', 'secret', 'agentId', 'toUser', 'wecomApi']);
+    const groupTg = grp(['botToken', 'chatId']);
+    const groupProxy = grp(['proxyType', 'proxyHost', 'proxyUser', 'proxyPass']);
+    const groupHook = grp(['url', 'sound']);
+    const headWecom = mapField('corpId') - 1, headTg = mapField('botToken') - 1,
+      headProxy = mapField('proxyType') - 1, headHook = mapField('url') - 1;
+    UI.openForm({
+      title: cur ? L('编辑通知渠道', 'Edit channel') : L('添加通知渠道', 'Add channel'),
+      sub: L('凭据加密存储，编辑时留空即保持不变', 'Credentials are encrypted; leave blank to keep unchanged'),
+      note: notifyMask + L(' 表示已配置但隐藏。保存前可点「测试发送」验证。', ' means configured but hidden. Use "Send test" to verify before saving.'),
+      fields, submitLabel: cur ? L('保存修改', 'Save changes') : L('添加', 'Add'),
+      onMount(m) {
+        const apply = () => {
+          const sel = m.querySelector('[name="type"]');
+          const v = sel ? sel.value : t;
+          const wraps = Array.from(m.querySelectorAll('.ui-fields > .ui-field, .ui-fields > .ui-heading'));
+          const show = (idxList, on) => idxList.forEach((i) => { const el = wraps[i]; if (el) el.style.display = on ? '' : 'none'; });
+          const allFields = groupWecom.concat(groupTg, groupProxy, groupHook);
+          const allHeads = [headWecom, headTg, headProxy, headHook];
+          // 先隐藏所有分组
+          show(allFields, false);
+          allHeads.forEach((i) => { if (wraps[i]) wraps[i].style.display = 'none'; });
+          if (v === 'wecom') { if (wraps[headWecom]) wraps[headWecom].style.display = ''; show(groupWecom, true); }
+          else if (v === 'tg') { if (wraps[headTg]) wraps[headTg].style.display = ''; show(groupTg, true); }
+          else { if (wraps[headHook]) wraps[headHook].style.display = ''; show(groupHook, true); }
+          // HTTP/SOCKS5 网络代理只对 Telegram 显示（企业微信走上面的 VPS 反代地址字段）
+          if (v === 'tg') {
+            if (wraps[headProxy]) wraps[headProxy].style.display = '';
+            show([groupProxy[0]], true); // proxyType 始终显示
+            const pt = m.querySelector('[name="proxyType"]');
+            const proxyOn = pt && pt.value !== 'none';
+            show(groupProxy.slice(1), !!proxyOn);
+          }
+        };
+        const sel = m.querySelector('[name="type"]'); if (sel) sel.addEventListener('change', apply);
+        const pt = m.querySelector('[name="proxyType"]'); if (pt) pt.addEventListener('change', apply);
+        apply();
+      },
+      onSubmit: async (v) => {
+        const type = v.type || 'wecom';
+        if (type === 'wecom' && (!v.corpId || !v.secret || !v.agentId)) { UI.toast(L('请填写 CorpID / Secret / AgentID', 'Fill CorpID / Secret / AgentID'), 'warn'); return false; }
+        if (type === 'tg' && (!v.botToken || !v.chatId)) { UI.toast(L('请填写 Bot Token / Chat ID', 'Fill Bot Token / Chat ID'), 'warn'); return false; }
+        if (type === 'tg' && v.proxyType !== 'none' && !v.proxyHost) { UI.toast(L('请填写代理地址', 'Fill proxy host'), 'warn'); return false; }
+        if ((type === 'webhook' || type === 'bark') && !v.url) { UI.toast(L('请填写推送 URL', 'Fill push URL'), 'warn'); return false; }
+        const c = {
+          id: cur ? cur.id : '', type, name: v.name || notifyTypeName(type), enabled: !!v.enabled,
+          corpId: v.corpId, secret: v.secret, agentId: v.agentId, toUser: v.toUser, wecomApi: v.wecomApi,
+          botToken: v.botToken, chatId: v.chatId, proxyType: v.proxyType, proxyHost: v.proxyHost,
+          proxyUser: v.proxyUser, proxyPass: v.proxyPass, url: v.url, sound: v.sound,
+          createdAt: cur ? cur.createdAt : 0,
+        };
+        const N = WEBUI.notify || {};
+        const chans = (N.channels || []).slice();
+        if (cur) { const i = chans.findIndex((x) => x.id === cur.id); if (i >= 0) chans[i] = c; }
+        else chans.push(c);
+        try {
+          const r = await api('/api/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save', channels: chans, rules: notifyRulesCur() }) });
+          if (r && r.error) throw new Error(r.error);
+          UI.toast(L('通知渠道已保存', 'Channel saved'), 'ok');
+          await reloadWebui();
+          return true;
+        } catch (e) { UI.toast((e && e.message) || L('保存失败', 'Save failed'), 'err'); return false; }
+      }
+    });
+  }
+  async function notifyTest(id) {
+    try {
+      const r = await api('/api/notify/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+      if (r && r.ok) UI.toast(L('测试消息已发送', 'Test sent'), 'ok');
+      else UI.toast((r && r.error) || L('发送失败，请检查配置', 'Send failed; check config'), 'err');
+    } catch (e) { UI.toast((e && e.message) || L('发送失败', 'Send failed'), 'err'); }
+  }
+  function notifyDel(id) {
+    const c = ((WEBUI.notify || {}).channels || []).find((x) => x.id === id);
+    UI.openConfirm({
+      title: L('删除通知渠道', 'Delete channel'), danger: true, confirmLabel: L('删除', 'Delete'),
+      message: L('确定删除「', 'Delete "') + (c ? c.name || c.type : id) + L('」？此操作不可恢复。', '"? This cannot be undone.'),
+      onConfirm: async () => {
+        const N = WEBUI.notify || {};
+        const chans = (N.channels || []).filter((x) => x.id !== id);
+        try {
+          await api('/api/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save', channels: chans, rules: notifyRulesCur() }) });
+          UI.toast(L('已删除', 'Deleted'), 'ok'); await reloadWebui();
+        } catch (e) { UI.toast((e && e.message) || L('删除失败', 'Delete failed'), 'err'); }
+      }
+    });
+  }
+  function openNotifyMenu(id, anchor) {
+    const c = ((WEBUI.notify || {}).channels || []).find((x) => x.id === id);
+    if (!c) return;
+    UI.openMenu(anchor, [
+      { label: L('编辑渠道', 'Edit channel'), sub: c.name || notifyTypeName(c.type), icon: 'i-gear', action: () => openNotifyForm(id) },
+      { label: L('测试发送', 'Send test'), sub: L('向此渠道发送一条测试消息', 'Send a test message to this channel'), icon: 'i-bell', action: () => notifyTest(id) },
+      { sep: true },
+      { label: L('删除渠道', 'Delete channel'), icon: 'i-trash', danger: true, action: () => notifyDel(id) },
+    ]);
+  }
+  // 渠道「是否启用」开关：切换后即时保存。全部停用等价于关闭外部推送，任一启用即开启。
+  async function toggleNotifyChannel(id) {
+    const N = WEBUI.notify || {};
+    const chans = (N.channels || []).slice();
+    const i = chans.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    chans[i] = Object.assign({}, chans[i], { enabled: !chans[i].enabled });
+    const on = chans[i].enabled;
+    // 即时反馈：更新本行开关状态，不整页重绘
+    const lbl = document.querySelector('.nt-toggle[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+    if (lbl) {
+      const input = lbl.querySelector('input');
+      if (input) input.checked = on;
+      lbl.title = on ? L('点击停用', 'Click to disable') : L('点击启用', 'Click to enable');
+      const foot = document.querySelector('.pg-notify-card [data-panel="push"] .table-foot span');
+      if (foot) foot.textContent = chans.filter((c) => c.enabled).length + ' / ' + chans.length + ' ' + L('个渠道已启用', 'channels enabled');
+    }
+    try {
+      const r = await api('/api/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save', channels: chans, rules: notifyRulesCur() }) });
+      if (r && r.error) throw new Error(r.error);
+      UI.toast(on ? L('渠道已启用，外部推送开启', 'Channel enabled; push on') : (chans.some((c) => c.enabled) ? L('渠道已停用', 'Channel disabled') : L('渠道已停用，外部推送关闭', 'Channel disabled; push off')), 'ok');
+    } catch (e) { UI.toast((e && e.message) || L('保存失败', 'Save failed'), 'err'); await reloadWebui(); }
+  }
+  // 卡片的开关与最低级别：即时保存（不必进表单）
+  async function saveNotifyInline(rules) {
+    const N = WEBUI.notify || {};
+    try {
+      await api('/api/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save', channels: N.channels || [], rules }) });
+      // 铃铛中心按新规则同步颜色
+      window.dispatchEvent(new Event('ros-notify-rules-changed'));
+    } catch (e) { UI.toast((e && e.message) || L('保存失败', 'Save failed'), 'err'); }
+  }
+  const notifyMask = '********';
+
   function dataPolicyCardsHtml(span) {
     const cls = span == null ? 'span12' : span;
     const { stats, totalRows, totalBytes } = dpTotals();
@@ -318,7 +768,8 @@
     twofa: { enabled: false, configured: false }, webPort: 0, hostPort: 0, demo: false, activeDemo: false,
     err: '', note: '', loading: false, loadedAt: 0 };
   const WEBUI = { users: [], groups: [], caps: [], tab: 'users', q: '', chip: '', detailOpen: false, err: '', note: '', loading: false, loadedAt: 0,
-    audit: [], tokens: [], auditAt: 0, tokensAt: 0, auditQ: '', auditPage: 1, auditLevel: 'all', auditEvent: 'all' };
+    audit: [], tokens: [], auditAt: 0, tokensAt: 0, auditQ: '', auditPage: 1, auditLevel: 'all', auditEvent: 'all',
+    notify: { channels: [], rules: null, kinds: [], sent: 0 } };
   const LG = { q: '', topic: 'all', level: 'all', live: true, rows: [], demo: false, err: '', note: '', loading: false, at: 0, limit: 12, sig: '', view: [] };
   const LOG_PAGE = 12;
   const AUDIT_PAGE = 12;
@@ -904,7 +1355,7 @@
     const body = rows.map((d) => {
       const s = d.status || {};
       const dv = String(s.version || (d.id === activeId ? rosVersion() : '') || '').trim();
-      return `<tr>
+      return `<tr data-act="row-open" data-row="dev" data-id="${ex(d.id)}" title="${esc(L('点击编辑', 'Click to edit'))}">
         <td data-label="${esc(L('设备', 'Device'))}"><div class="if-name"><span class="if-badge eth">rtr</span><span><b>${ex(d.name)}${d.id === activeId ? ' <span class="active-mark" title="' + esc(L('当前主路由', 'Active router')) + '">●</span>' : ''}</b><small class="mono">${ex(d.host)}:${ex(d.port)}</small></span></div></td>
         <td data-label="${esc(L('类型', 'Type'))}"><span class="chain">${esc(L('路由器', 'Router'))}</span></td>
         <td data-label="${esc(L('IP 地址', 'IP address'))}"><span class="addr">${ex(d.host)}</span></td>
@@ -1709,7 +2160,7 @@
     const rows = usFiltered();
     const body = rows.map((u) => {
       const disabled = u.disabled === 'true';
-      return `<tr>
+      return `<tr data-act="row-open" data-row="usr-user" data-id="${ex(u['.id'] || u.name)}" title="${esc(L('点击编辑', 'Click to edit'))}">
         <td data-label="${esc(L('用户', 'User'))}"><div class="user-cell">${avatarHtml(u.name, u.group)}<span class="cell"><b>${ex(u.name)}</b><small>${ex(u.comment || L('无备注', 'No comment'))}</small></span></div></td>
         <td data-label="${esc(L('角色', 'Role'))}"><span class="chain">${ex(u.group || '—')}</span></td>
         <td data-label="${esc(L('来源', 'Source'))}"><span class="addr">${ex(u.address || L('任意来源', 'Any'))}</span></td>
@@ -1729,7 +2180,7 @@
     const body = groups.map((g) => {
       const members = (US.users || []).filter((u) => u.group === g.name).length;
       const policy = String(g.policy || '').split(',').filter(Boolean);
-      return `<tr>
+      return `<tr data-act="row-open" data-row="usr-group" data-id="${ex(g.name)}" title="${esc(L('点击编辑', 'Click to edit'))}">
         <td data-label="${esc(L('用户组', 'Group'))}"><div class="cell"><b>${ex(g.name || '—')}</b><small>${ex(g.comment || L('用户组', 'User group'))}</small></div></td>
         <td data-label="${esc(L('权限策略', 'Policy'))}"><div class="pg-policy">${policy.slice(0, 8).map((p) => `<span>${ex(p)}</span>`).join('')}${policy.length > 8 ? `<span>+${policy.length - 8}</span>` : ''}${policy.length ? '' : '<span>—</span>'}</div></td>
         <td data-label="${esc(L('成员', 'Members'))}"><span class="num">${members}</span></td>
@@ -1769,7 +2220,7 @@
   }
   function sessionsTable() {
     const list = sessionsRows();
-    const body = list.map((a) => `<tr>
+    const body = list.map((a) => `<tr data-act="row-open" data-row="usr-active" data-id="${ex(a.name || '')}">
       <td data-label="${esc(L('用户', 'User'))}"><div class="user-cell"><span class="u-avatar ${avatarTone(a.name, a.group)}">${ex(initials(a.name))}</span><b>${ex(a.name || '—')}</b></div></td>
       <td data-label="${esc(L('来源', 'Address'))}"><span class="addr">${ex(a.address || '—')}</span></td>
       <td data-label="${esc(L('类型', 'Via'))}"><span class="chain">${ex(a.via || '—')}</span></td>
@@ -2004,42 +2455,6 @@
       { label: L('删除用户', 'Delete user'), icon: 'i-alert', danger: true, action: () => userAction(u, 'remove') }
     ]);
   }
-  function openWebuiAccount() {
-    const auth = US.auth || {};
-    UI.openModal({
-      title: L('WebUI 账户', 'WebUI account'),
-      sub: L('用于登录 ros-center 网页，与 RouterOS 账户无关。', 'Used to sign in to ros-center, separate from RouterOS.'),
-      body: `<div class="ui-fields">
-        <label class="ui-field"><span>${esc(L('当前账户', 'Account'))}</span><input value="${ex(auth.user || '')}" readonly></label>
-        <label class="ui-field"><span>${esc(L('权限', 'Role'))}</span><input value="${esc(L('管理员', 'Administrator'))}" readonly></label>
-        <label class="ui-field"><span>${esc(L('新密码', 'New password'))}<em>*</em></span><input data-f="pass" type="password" autocomplete="new-password" placeholder="${esc(L('至少 8 位', 'At least 8 characters'))}"></label>
-        <label class="ui-field full"><span>${esc(L('确认密码', 'Confirm password'))}<em>*</em></span><input data-f="pass2" type="password" autocomplete="new-password"></label>
-      </div>
-      <div class="notice blue" style="margin-top:12px">${ic('shield')}<div>${L('启用后刷新页面需要登录。忘记密码可由其他管理员在「用户与权限」中重置；若已无可用管理员，停容器后备份并删除 /app/data/ros-center.db 再启动即可重新初始化（会清空全部账户）。', 'After enabling, a login is required. Another administrator can reset the password under Users & permissions; if none is available, stop the container, back up and delete /app/data/ros-center.db, then start again to re-run setup (all accounts are wiped).')}</div></div>`,
-      foot: `<button class="ui-btn" type="button" data-cancel>${esc(L('取消', 'Cancel'))}</button><button class="ui-btn primary" type="button" data-save>${esc(L('保存', 'Save'))}</button>`,
-      onMount(m) {
-        m.querySelector('[data-cancel]').onclick = () => UI.closeModal();
-        m.querySelector('[data-save]').onclick = async () => {
-          const user = String(auth.user || '').trim();
-          const p1 = m.querySelector('[data-f="pass"]').value;
-          const p2 = m.querySelector('[data-f="pass2"]').value;
-          if (!user) { toast(L('当前账户为空', 'No signed-in account'), 'err'); return; }
-          if (p1.length < 8) { toast(L('密码至少 8 位', 'Password must be at least 8 characters'), 'err'); return; }
-          if (p1 !== p2) { toast(L('两次密码不一致', 'Passwords do not match'), 'err'); return; }
-          try {
-            await api('/api/auth/password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user, password: p1 }) });
-            state.authEnabled = true; state.authUser = user;
-            const al = $('authLogoutBtn'); if (al) al.hidden = false;
-            UI.closeModal();
-            toast(L('WebUI 账户已保存', 'WebUI account saved'), 'ok');
-            await loadUsersData(true);
-            paintUsers();
-            if (state.section === 'webuiSettings') { await loadWebuiData(true); paintWebuiSettings(); }
-          } catch (e) { toast(e.message, 'err'); }
-        };
-      }
-    });
-  }
   function openWebuiPort() {
     UI.openModal({
       title: L('WebUI 端口', 'WebUI port'),
@@ -2084,23 +2499,27 @@
   /* ---------- webUI 设置 ---------- */
   async function loadWebuiData(force) {
     if (WEBUI.loading) return;
+    // 场景刚切换过：强制重拉，确保通知 kindDefs 与新场景一致
+    if (window.__notifySceneDirty) { force = true; window.__notifySceneDirty = false; }
     if (!force && WEBUI.loadedAt && Date.now() - WEBUI.loadedAt < 8000) { paintWebuiSettings(); return; }
     WEBUI.loading = true;
     try {
-      const [u, t, authFallback, dev, gr, audit, tokens] = await Promise.all([
+      const [u, t, authFallback, dev, gr, audit, tokens, notify] = await Promise.all([
         api('/api/webui/users').catch((e) => ({ error: e.message, users: [] })),
         api('/api/auth/2fa/status').catch(() => null),
         api('/api/auth').catch(() => null),
         loadDevicesShared().catch(() => null),
         api('/api/groups').catch((e) => ({ error: e.message })),
         loadAuditData(force).catch(() => null),
-        api('/api/api-tokens').catch(() => null)
+        api('/api/api-tokens').catch(() => null),
+        api('/api/notify').catch(() => null)
       ]);
       WEBUI.users = (u && u.users && u.users.length) ? u.users : ((authFallback && authFallback.users) || []);
       WEBUI.groups = (gr && Array.isArray(gr.groups)) ? gr.groups : [];
       WEBUI.caps = (gr && Array.isArray(gr.capabilities)) ? gr.capabilities : WEBUI.caps;
       WEBUI.audit = (audit && Array.isArray(audit.events)) ? audit.events : WEBUI.audit;
       WEBUI.tokens = (tokens && Array.isArray(tokens.tokens)) ? tokens.tokens : WEBUI.tokens;
+      if (notify && !notify.error) WEBUI.notify = { channels: notify.channels || [], rules: notify.rules || null, kinds: notify.kinds || [], kindDefs: notify.kindDefs || [], allKindDefs: notify.allKindDefs || notify.kindDefs || [], sent: notify.sent || 0 };
       WEBUI.auditAt = WEBUI.tokensAt = Date.now();
       WEBUI.err = (gr && gr.error) ? gr.error : ((u && u.error) || '');
       US.webPort = (dev && dev.webPort) || US.webPort || state.webPort || 0;
@@ -2168,7 +2587,7 @@
       const chips = gs.length
         ? gs.slice(0, 4).map((n) => `<span title="${esc(n)}">${ex(n)}</span>`).join('') + (gs.length > 4 ? `<span>+${gs.length - 4}</span>` : '')
         : '<span>—</span>';
-      return `<tr>
+      return `<tr data-act="row-open" data-row="webui-user" data-id="${ex(u.user)}" title="${esc(L('点击编辑', 'Click to edit'))}">
         <td data-label="${esc(L('用户', 'User'))}"><div class="user-cell">${webuiAvatarHtml(u.user)}<span class="cell"><b>${ex(u.user)}${u.user === cur ? ' <span class="active-mark">●</span>' : ''}</b><small>${esc(u.source === 'env' ? L('环境变量', 'Environment') : L('本机账户', 'Local account'))}</small></span></div></td>
         <td data-label="${esc(L('用户组', 'Groups'))}"><div class="pg-policy">${chips}</div></td>
         <td data-label="${esc(L('角色', 'Role'))}">${wuRoleBadge(u)}</td>
@@ -2192,7 +2611,7 @@
       const more = can('users:manage')
         ? `<button class="row-more" type="button" data-act="webui-group-more" data-id="${ex(name)}" title="${esc(locked ? L('查看权限', 'View capabilities') : L('更多', 'More'))}">${ic('more')}</button>`
         : '';
-      return `<tr>
+      return `<tr data-act="row-open" data-row="webui-group" data-id="${ex(name)}" title="${esc(L('点击编辑', 'Click to edit'))}">
         <td data-label="${esc(L('用户组', 'Group'))}"><div class="cell"><b>${ex(name || '—')}</b><small>${ex(wgDesc(g) || L('自定义用户组', 'Custom group'))}</small></div></td>
         <td data-label="${esc(L('权限能力', 'Capabilities'))}"><div class="pg-policy">${caps.slice(0, 8).map((c) => `<span title="${esc(wgCapLabel(c))}">${ex(c)}</span>`).join('')}${caps.length > 8 ? `<span>+${caps.length - 8}</span>` : ''}${caps.length ? '' : '<span>—</span>'}</div></td>
         <td class="r" data-label="${esc(L('成员', 'Members'))}"><span class="num">${members}</span></td>
@@ -2470,6 +2889,7 @@
       ${dataUsageCardHtml()}
       <div class="span8 pg-webui-main">
         ${webuiUserCardHtml()}
+        <div id="pgNotifyBody" class="pg-webui-flat">${notifyCardHtml()}</div>
         <div id="pgDpBody" class="pg-webui-flat">${dataPolicyCardsHtml('')}</div>
         ${auditStreamCardHtml()}
       </div>
@@ -2487,7 +2907,20 @@
     c.innerHTML = webuiSettingsHtml();
     const detail = c.querySelector('.pg-webui-detail');
     if (detail) detail.addEventListener('toggle', () => { WEBUI.detailOpen = detail.open; });
+    bindNotifyInline();
     if (typeof window.updatesMount === 'function') window.updatesMount();
+  }
+  function bindNotifyInline() {
+    const card = $('pgNotifyBody') || document.querySelector('.pg-notify-card');
+    if (card) {
+      bindNotifyBellTable(card);           // 通知中心分类：类别开关表格
+    }
+  }
+  function paintNotifyCardOnly() {
+    const box = $('pgNotifyBody');
+    if (!box) return;
+    box.innerHTML = notifyCardHtml();
+    bindNotifyInline();
   }
   /* ---- webUI 审计日志 / API Token 详情面板 ---- */
   async function openAuditPanel() {
@@ -2738,7 +3171,7 @@
     const defs = [['all', L('全部级别', 'All levels')], ['error', L('严重 / 错误', 'Errors')],
       ['warning', L('提醒 / 警告', 'Warnings')], ['info', L('正常', 'Normal')],
       ['recovered', L('恢复', 'Recovered')], ['debug', L('调试', 'Debug')]];
-    return defs.map(([lv, label]) => `<button class="chip chip-level${LG.level === lv ? ' on' : ''}${lv === 'error' && counts.error ? ' chip-danger' : ''}${lv === 'warning' && counts.warning ? ' chip-warning' : ''}${lv === 'recovered' ? ' chip-recovered' : ''}" type="button" data-act="log-level" data-level="${lv}">${esc(label)} <b>${counts[lv]}</b></button>`).join('');
+    return defs.map(([lv, label]) => `<button class="chip chip-level${LG.level === lv ? ' on' : ''}${lv === 'error' ? ' chip-danger' : ''}${lv === 'warning' ? ' chip-warning' : ''}${lv === 'recovered' ? ' chip-recovered' : ''}${lv === 'info' ? ' chip-info' : ''}" type="button" data-act="log-level" data-level="${lv}">${esc(label)} <b>${counts[lv]}</b></button>`).join('');
   }
   function logMessageHtml(msg) {
     let s = ex(msg);
@@ -2820,7 +3253,7 @@
       const lm = LEVEL_META[lvl] || LEVEL_META.info;
       const topic = logTopic(r);
       const tm = TOPIC_META[topic] || { zh: topic, en: topic, cls: 't-other' };
-      return `<tr>
+      return `<tr class="pg-log-row" data-act="log-row" data-idx="${i}" title="${esc(L('点击查看完整信息', 'Click to view full details'))}">
         <td><span class="log-time">${ex(r.time || '—')}</span></td>
         <td><span class="level ${lm.cls}"><span class="dot"></span>${esc(L(lm.zh, lm.en))}</span></td>
         <td><span class="topic ${tm.cls}">${ex(topic)}</span></td>
@@ -2877,39 +3310,6 @@
     notifRulesCache = result; notifRulesRaw = raw;
     return result;
   }
-  function saveNotifRules(rules) {
-    notifRulesCache = null; notifRulesRaw = null;
-    try { localStorage.setItem(NOTIF_RULE_KEY, JSON.stringify(rules)); } catch (e) { /* ignore */ }
-  }
-  function openNotifRules() {
-    const rules = notifRules();
-    const colors = [['red', L('红色 · 严重', 'Red · critical')], ['amber', L('黄色 · 提醒', 'Amber · warning')],
-      ['blue', L('蓝色 · 正常', 'Blue · normal')], ['green', L('绿色 · 恢复', 'Green · recovered')]];
-    const dots = { red: 'is-red', amber: 'is-amber', blue: 'is-blue', green: 'is-green' };
-    const fields = colors.map(([k, label]) => ({
-      key: k + '_kw', label: label + ' — ' + L('匹配关键词', 'keywords'),
-      value: (rules[k] || {}).keywords || '', full: true,
-      hint: (rules[k] || {}).label || '',
-    }));
-    UI.openForm({
-      title: L('通知分类规则', 'Notification rules'), sub: L('按日志内容关键词决定铃铛通知的颜色', 'Bell notification colour is decided by log keywords'),
-      note: L('多个关键词用英文逗号分隔，命中任意一个即归类。修改后对新日志生效。', 'Separate keywords with commas; any match classifies the log. Applies to new logs.'),
-      fields, submitLabel: L('保存规则', 'Save rules'),
-      onSubmit: (v) => {
-        const next = {};
-        colors.forEach(([k]) => { next[k] = { label: (DEFAULT_NOTIF_RULES[k] || {}).label, keywords: String(v[k + '_kw'] || ''), enabled: true }; });
-        saveNotifRules(next); UI.toast(L('通知分类规则已保存', 'Notification rules saved'), 'ok'); paintLogs();
-      }
-    });
-  }
-  function logNotices() {
-    const rules = notifRules();
-    const conf = [['red', 'is-red'], ['amber', 'is-amber'], ['blue', 'is-blue'], ['green', 'is-green']];
-    return conf.map(([k, dot]) => {
-      const r = rules[k] || {};
-      return { dot, label: r.label || k, sub: (r.enabled ? '' : L('已停用 · ', 'Disabled · ')) + (r.keywords || '—'), rule: k };
-    });
-  }
   function logRail() {
     const rows = LG.rows || [];
     const counts = minuteBuckets();
@@ -2923,17 +3323,8 @@
     const colors = ['var(--v2-red)', 'var(--v2-teal)', 'var(--v2-faint)', 'var(--v2-amber)', 'var(--v2-violet)', 'var(--v2-accent)'];
     const oldest = rows.length ? rows[rows.length - 1] : null;
     const age = LG.at ? Math.max(0, Math.floor((Date.now() - LG.at) / 1000)) : null;
-    const notices = logNotices();
     const buf = logBufferStats(), pref = logRetention();
     return `
-      <section class="card pg-notif-card">
-        <div class="card-head"><div><h2 class="card-title">${esc(L('通知分类规则', 'Notification rules'))}</h2><div class="card-sub">${esc(L('定义哪些日志在右上角铃铛显示为红 / 黄 / 蓝 / 绿', 'Define which logs show red / amber / blue / green in the bell'))}</div></div>
-          ${canEditNow() ? `<button class="btn ghost" type="button" data-act="log-notif-rules">${ic('filter')}${esc(L('编辑规则', 'Edit rules'))}</button>` : ''}</div>
-        <div class="ui-notif pg-notif-list">${notices.map((it) =>
-          `<button class="ui-notif-item" type="button"${canEditNow() ? ` data-act="log-notif-rule" data-rule="${ex(it.rule)}"` : ''}><span class="dot ${ex(it.dot)}"></span><div><b>${esc(it.label)}</b><small>${esc(it.sub)}</small></div></button>`
-        ).join('')}</div>
-        <div class="table-foot"><span>${esc(L('通知集中显示在右上角铃铛', 'Notifications appear in the top-right bell'))}</span><span class="mono">4 ${esc(L('类', 'rules'))}</span></div>
-      </section>
       <section class="card">
         <div class="card-head"><div><h2 class="card-title">${esc(L('日志速率', 'Log rate'))}</h2><div class="card-sub">${esc(L('过去 30 分钟', 'Last 30 minutes'))}</div></div>
           ${LG.live ? `<span class="status"><span class="dot is-green"></span>${avg} / ${esc(L('分', 'min'))}</span>` : `<span class="status"><span class="dot is-muted"></span>${esc(L('已暂停', 'Paused'))}</span>`}</div>
@@ -3113,9 +3504,37 @@
     if (!r) return;
     const topic = logTopic(r);
     UI.openMenu(anchor, [
+      { label: L('查看完整信息', 'View full details'), icon: 'i-bell', action: () => openLogDetail(idx) },
       { label: L('复制消息', 'Copy message'), icon: 'i-download', action: () => copyText(r.message || '') },
       { label: L('按此话题筛选', 'Filter by topic'), icon: 'i-filter', action: () => { LG.topic = topic; LG.limit = LOG_PAGE; paintLogs(); } }
     ]);
+  }
+  /* 点击整行：居中弹窗展示完整日志信息（消息可能被表格截断） */
+  function openLogDetail(idx) {
+    const r = (LG.view || [])[idx] || logFiltered()[idx];
+    if (!r || typeof UI.openModal !== 'function') return;
+    const lvl = logLevel(r);
+    const lm = LEVEL_META[lvl] || LEVEL_META.info;
+    const topic = logTopic(r);
+    const tm = TOPIC_META[topic] || { zh: topic, en: topic };
+    const msg = String(r.message == null ? '' : r.message);
+    const kv = (k, v) => `<div class="kv"><span>${esc(k)}</span><b>${ex(v)}</b></div>`;
+    const body = `<div class="pg-log-detail">
+      ${kv(L('时间', 'Time'), r.time || '—')}
+      ${kv(L('级别', 'Level'), L(lm.zh, lm.en))}
+      ${kv(L('话题', 'Topic'), (tm.zh || topic) + (topic !== (tm.zh || topic) ? ' · ' + topic : ''))}
+      <div class="ui-field ui-heading full"><b>${esc(L('完整消息', 'Full message'))}</b></div>
+      <div class="pg-log-detail-msg">${ex(msg)}</div>
+    </div>`;
+    UI.openModal({
+      title: L('事件详情', 'Event details'),
+      sub: L('RouterOS 日志完整信息', 'Full RouterOS log entry'),
+      body, wide: true,
+      actions: [
+        { label: L('复制消息', 'Copy message'), onClick: () => copyText(msg) },
+        { label: L('关闭', 'Close'), cls: 'primary' }
+      ]
+    });
   }
 
   /* ---------- 事件 ---------- */
@@ -3125,10 +3544,43 @@
     const act = el.dataset.act;
     if (!act) return;
     if (!CUSTOM.has(state.section)) return;
+    /* 点击表格行：有编辑能力则直开编辑表单，否则弹出该行的更多菜单。
+       行内按钮自带 data-act，closest 会优先命中按钮，故不会误触发。 */
+    if (act === 'row-open') {
+      const row = el.dataset.row, id = el.dataset.id || '';
+      if (row === 'dev') { if (can('device:manage')) openDeviceForm(id); else openDeviceMenu(id, el); }
+      else if (row === 'usr-user') openUserForm(id);
+      else if (row === 'usr-group') {
+        const g = (US.groups || []).find((x) => x.name === id);
+        if (g && groupEditable(g)) openGroupForm(g); else userMenu('groups', id, el);
+      }
+      else if (row === 'usr-active') userMenu('active', id, el);
+      else if (row === 'webui-user') {
+        const u = (WEBUI.users || []).find((x) => x.user === id);
+        if (u && u.source !== 'env' && can('users:manage')) openWebuiUserEdit(u); else webuiUserMenu(id, el);
+      }
+      else if (row === 'webui-group') {
+        const g = wgBy(id);
+        if (g) openWebuiGroupEdit(g);
+      }
+      else if (row === 'notify') openNotifyForm(id);
+      else if (row === 'audit') { const e = auditFiltered()[num(el.dataset.idx, 0)]; if (e) openAuditEvent(e); }
+      return;
+    }
     if (act === 'dp-policy') {
       openDataPolicyForm();
       return;
     }
+    if (act.startsWith('notify-')) {
+      if (act === 'notify-add') openNotifyForm(null);
+      else if (act === 'notify-toggle') toggleNotifyChannel(el.dataset.id);
+      else if (act === 'notify-more') openNotifyMenu(el.dataset.id, el);
+      else if (act === 'notify-tab') { WEBUI.notifyTab = el.dataset.tab; paintNotifyCardOnly(); }
+      else if (act === 'notify-push-sub') { WEBUI.notifySub = el.dataset.sub; paintNotifyCardOnly(); }
+      return;
+    }
+    if (act === 'bell-group-open') { openBellGroupModal(el.dataset.group); return; }
+    if (act === 'rule-group-open') { openRuleGroupModal(el.dataset.group); return; }
     if (act === 'dp-dev-more') {
       const id = el.dataset.id || '';
       const s = (Array.isArray(DP.data && DP.data.stats) ? DP.data.stats : []).find((x) => x.id === id);
@@ -3188,13 +3640,11 @@
       else if (act === 'usr-more') userMenu(el.dataset.kind, el.dataset.id, el);
       else if (act === 'usr-add') openUserForm(null);
       else if (act === 'usr-group-add') openGroupForm(null);
-      else if (act === 'usr-export') exportUsersAudit();
       else if (act === 'usr-menu') openUsersCardMenu(el);
       return;
     }
     if (act.startsWith('webui-')) {
-      if (act === 'webui-account') openWebuiAccount();
-      else if (act === 'webui-user-more') webuiUserMenu(el.dataset.id, el);
+      if (act === 'webui-user-more') webuiUserMenu(el.dataset.id, el);
       else if (act === 'webui-group-more') webuiGroupMenu(el.dataset.id, el);
       else if (act === 'webui-tab') { WEBUI.tab = el.dataset.tab === 'groups' ? 'groups' : 'users'; paintWebuiPanel(); }
       else if (act === 'webui-chip') { WEBUI.chip = el.dataset.filter || ''; const s = $('pgWebuiSearch'); if (s) WEBUI.q = s.value; paintWebuiPanel(); }
@@ -3209,7 +3659,6 @@
       else if (act === 'webui-audit-page') { WEBUI.auditPage = num(el.dataset.page, 1); paintAuditCardOnly(); }
       else if (act === 'webui-audit-level') { WEBUI.auditLevel = el.dataset.level || 'all'; WEBUI.auditPage = 1; paintAuditCardOnly(); }
       else if (act === 'webui-audit-event') { WEBUI.auditEvent = el.dataset.event || 'all'; WEBUI.auditPage = 1; paintAuditCardOnly(); }
-      else if (act === 'webui-audit-more') { const e = auditFiltered()[num(el.dataset.idx, 0)]; if (e) openAuditEvent(e); }
       else if (act === 'webui-tokens') openTokenPanel();
       return;
     }
@@ -3217,9 +3666,12 @@
       if (act === 'log-menu') openLogMenu(el);
       else if (act === 'log-topic') { LG.topic = el.dataset.topic || 'all'; LG.limit = LOG_PAGE; paintLogs(); }
       else if (act === 'log-level') { LG.level = el.dataset.level || 'all'; LG.limit = LOG_PAGE; paintLogs(); }
-      else if (act === 'log-notif-rules' || act === 'log-notif-rule') openNotifRules();
       else if (act === 'log-earlier') { LG.limit += LOG_PAGE; paintLogTableOnly(); }
-      else if (act === 'log-more') logRowMenu(Number(el.dataset.idx), el);
+      else if (act === 'log-row') {
+        if (e.target.closest('[data-act="log-more"]')) return;
+        openLogDetail(Number(el.dataset.idx));
+      }
+      else if (act === 'log-more') { e.stopPropagation(); logRowMenu(Number(el.dataset.idx), el); }
       else if (act === 'log-retention') openLogRetention();
       return;
     }

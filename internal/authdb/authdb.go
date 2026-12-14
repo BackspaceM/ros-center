@@ -244,6 +244,9 @@ func (d *DB) migrate() error {
 			username TEXT NOT NULL DEFAULT '', event TEXT NOT NULL,
 			ip TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '{}')`,
 		`CREATE INDEX IF NOT EXISTS idx_events_ts ON auth_events(ts)`,
+		`CREATE TABLE IF NOT EXISTS notify_sent (
+			key TEXT PRIMARY KEY, ts INTEGER NOT NULL)`,
+		`CREATE INDEX IF NOT EXISTS idx_notify_sent_ts ON notify_sent(ts)`,
 	}
 	tx, err := d.db.Begin()
 	if err != nil {
@@ -330,6 +333,11 @@ func (d *DB) decrypt(value string) string {
 	}
 	return string(plain)
 }
+
+// EncryptSecret / DecryptSecret 暴露通用字符串加解密，供需要安全落盘的模块使用
+// （如通知渠道的 token / secret / webhook URL）。与 TOTP 使用同一把派生密钥与 AAD。
+func (d *DB) EncryptSecret(plain string) (string, error) { return d.encrypt(plain) }
+func (d *DB) DecryptSecret(value string) string          { return d.decrypt(value) }
 
 // ---------- 用户 ----------
 
@@ -941,6 +949,73 @@ func (d *DB) ListEvents(limit, offset int) ([]map[string]any, error) {
 		out = append(out, map[string]any{"id": id, "ts": ts, "username": username, "event": event, "ip": ip, "detail": det})
 	}
 	return out, rows.Err()
+}
+
+// ---------- 通知去重（从 notify.json 迁出，避免大 JSON 反复解析） ----------
+
+// NotifySentLoad 读取全部去重记录。limit<=0 表示不限。
+func (d *DB) NotifySentLoad(limit int) map[string]int64 {
+	out := map[string]int64{}
+	q := `SELECT key,ts FROM notify_sent ORDER BY ts DESC`
+	if limit > 0 {
+		q += ` LIMIT ?`
+	}
+	var rows *sql.Rows
+	var err error
+	if limit > 0 {
+		rows, err = d.db.Query(q, limit)
+	} else {
+		rows, err = d.db.Query(q)
+	}
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		var ts int64
+		if rows.Scan(&k, &ts) == nil {
+			out[k] = ts
+		}
+	}
+	return out
+}
+
+// NotifySentSet 写入/更新一条去重记录。
+func (d *DB) NotifySentSet(key string, ts int64) error {
+	_, err := d.db.Exec(`INSERT INTO notify_sent(key,ts) VALUES(?,?)
+		ON CONFLICT(key) DO UPDATE SET ts=excluded.ts`, key, ts)
+	return err
+}
+
+// NotifySentHas 判断某 key 是否在去重表内（含时间戳）。
+func (d *DB) NotifySentHas(key string) (int64, bool) {
+	var ts int64
+	if err := d.db.QueryRow(`SELECT ts FROM notify_sent WHERE key=?`, key).Scan(&ts); err != nil {
+		return 0, false
+	}
+	return ts, true
+}
+
+// NotifySentClear 清空全部去重记录。
+func (d *DB) NotifySentClear() error {
+	_, err := d.db.Exec(`DELETE FROM notify_sent`)
+	return err
+}
+
+// NotifySentPrune 清理超过 7 天的记录，并把总量压到 keepMax 条以内（保留最新的）。
+// 返回删除的行数，供调用方记录日志。
+func (d *DB) NotifySentPrune(before int64, keepMax int) int64 {
+	if keepMax <= 0 {
+		keepMax = 2000
+	}
+	res, err := d.db.Exec(`DELETE FROM notify_sent WHERE ts < ? OR key NOT IN (
+		SELECT key FROM notify_sent ORDER BY ts DESC LIMIT ?)`, before, keepMax)
+	if err != nil {
+		return 0
+	}
+	n, _ := res.RowsAffected()
+	return n
 }
 
 // ---------- 迁移 ----------

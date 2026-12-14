@@ -38,6 +38,11 @@ type Service struct {
 	// IPFIX 目标 + DNS/SNI 嗅探规则）按目标地址幂等地创建好，返回本次实际执行的变更列表。
 	EnsureRouter func(dst string) ([]string, error)
 
+	// OnMemberTag 由 api.Server 注入：洞察算出成员/员工的高风险行为标签后回调，
+	// 直推到外部通知渠道（不依赖前端铃铛在线）。scene=home|enterprise，level=mid|high。
+	// 回调应自行异步处理，避免拖慢 people 接口。
+	OnMemberTag func(scene, member, subType, level string, value int64, unit string)
+
 	started    atomic.Bool
 	stop       chan struct{}
 	stopOnce   sync.Once
@@ -254,12 +259,15 @@ func splitList(text string) []string {
 	return out
 }
 
-// SettingsView 管理页读的配置：端口 + 数据保留期 + mihomo 集成（不含密钥本身）
+// SettingsView 管理页读的配置：端口 + 数据保留期 + mihomo 集成（不含密钥本身）+ 上网行为分析与标签阈值
 func (s *Service) SettingsView() map[string]interface{} {
 	url := s.settingOr("singbox_url", "")
 	rt := s.DB.Retention()
+	insight := s.GetInsightConfig()
 	return map[string]interface{}{
-		"ports": map[string]interface{}{"http": 0, "ipfix": ipfixPort, "tzsp": tzspPort},
+		"ports":    map[string]interface{}{"http": 0, "ipfix": ipfixPort, "tzsp": tzspPort},
+		"scenario": insight.Scenario,
+		"insight":  insight,
 		"retention": map[string]int{
 			"hour": rt.Hour, "day": rt.Day,
 			"domain": rt.Domain, "log": rt.Log, "unmatched": rt.Unmatched,
@@ -273,8 +281,40 @@ func (s *Service) SettingsView() map[string]interface{} {
 	}
 }
 
-// SaveSettings 更新数据保留期、mihomo 集成（地址 / 密钥 / 代理主机 IP）和可选 LAN 网段，返回最新视图
+// SaveSettings 更新数据保留期、mihomo 集成（地址 / 密钥 / 代理主机 IP）、上网行为设置和可选 LAN 网段，返回最新视图
 func (s *Service) SaveSettings(body map[string]interface{}) (map[string]interface{}, error) {
+	// 上网行为设置（时段 / 上限 / 标签阈值）整包提交时，只写 analysis；
+	// 顶部场景切换按钮仍提交单独的 scenario，此时回落到新场景默认值。
+	insightHandled := false
+	if raw, ok := body["insight"]; ok {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return nil, fmt.Errorf("上网行为设置格式不正确")
+		}
+		var cfg InsightConfig
+		if json.Unmarshal(b, &cfg) != nil {
+			return nil, fmt.Errorf("上网行为设置格式不正确")
+		}
+		checked, err := s.CheckInsightConfig(cfg)
+		if err != nil {
+			return nil, err
+		}
+		out, err := json.Marshal(checked)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.DB.PutSetting("analysis", string(out)); err != nil {
+			return nil, err
+		}
+		insightHandled = true
+	}
+	if !insightHandled {
+		if scn, ok := body["scenario"].(string); ok && scn != "" {
+			if err := s.SetScenario(scn); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if raw, ok := body["retention"]; ok {
 		m, ok := raw.(map[string]interface{})
 		if !ok {
@@ -377,6 +417,8 @@ func (s *Service) Start() {
 	go s.reclassLoop()
 	s.wg.Add(1)
 	go s.libAutoLoop()
+	s.wg.Add(1)
+	go s.memberTagLoop()
 }
 
 func (s *Service) listenUDP(port int, handle func([]byte, string)) {

@@ -22,19 +22,27 @@
   ];
   const PALETTE = ['var(--v2-accent)', 'var(--v2-teal)', 'var(--v2-violet)', 'var(--v2-amber)', 'var(--v2-red)', 'var(--v2-green)', '#7c8db5', '#5aa9e6'];
   const KIND_LABEL = { domain: ['域名', 'Domain'], cidr: ['IP 段', 'CIDR'], port: ['端口', 'Port'] };
+  /* 行为标签阈值单位（对应后端 tagRules 的 basis）：天数类按天、时长类按分钟输入，提交时换算成秒。 */
+  const TH_ORDER = ['late_night', 'screen_over', 'game_over', 'short_video_over', 'adult', 'study_leisure',
+    'job', 'stock_work', 'game_work', 'video_work', 'shop_work'];
+  const TH_UNIT = {
+    late_night: 'days', screen_over: 'days', game_over: 'days', short_video_over: 'days',
+    adult: 'days', job: 'days', study_leisure: 'minutes',
+    stock_work: 'minutes', game_work: 'minutes', video_work: 'minutes', shop_work: 'minutes',
+  };
 
   const R = {
     section: 'dpiApps', range: 'today',
     loading: {}, err: {}, loadedAt: {}, inflight: {},
     busy: false, suspendRepaint: false,
     apps: null, aq: '', acat: 'all', apage: 1,
-    people: null, pdept: 'all', ppage: 1,
+    people: null, ppage: 1, ptab: 'member',
     dest: null, dkind: 'all', dmerge: false, dq: '', dqTimer: null, focus: '', dpage: 1,
     dcc: '', world: undefined, worldErr: false, worldRings: null, mapStruct: '', mapCache: '',
     proxy: null, proxyTest: null, rypage: 1,
     rules: null, ruleStats: null, rq: '', rq2: '', rpage: 1, rkind: 'all', rqTimer: null, unknown: null, unknownSel: new Set(), upage: 1, testRes: null,
     lib: null, libBusy: {}, libBusyAll: false, libBusyAsn: false, asnProgress: null, libCheckResult: null,
-    settings: null, meta: null, hosts: null, hostsAt: 0,
+    settings: null, meta: null, hosts: null, hostsAt: 0, setTab: 'time', setDraft: null,
     appIcons: null, appIconsAt: 0, appIconLib: null,
     installed: false,
   };
@@ -287,8 +295,10 @@
 
   /* ---------- 通用骨架 ---------- */
   function pageHead(zh, en, metas, actions) {
-    const m = (metas || []).filter((x) => x != null && x !== '').map((x, i) =>
-      (i ? '<span class="sep"></span>' : '') + `<span${i >= 2 ? ' class="hide-sm"' : ''}>${esc(x)}</span>`).join('');
+    const m = (metas || []).filter((x) => x != null && x !== '').map((x, i) => {
+      const html = (x && typeof x === 'object' && x.html) ? x.html : null;
+      return (i ? '<span class="sep"></span>' : '') + (html || `<span${i >= 2 ? ' class="hide-sm"' : ''}>${esc(x)}</span>`);
+    }).join('');
     return `<div class="page-head"><div><h1>${esc(L(zh, en))}</h1><div class="meta">${m}</div></div>
       <div class="actions">${actions || ''}</div></div>`;
   }
@@ -464,9 +474,9 @@
         return `<div class="kv"><span>${esc(r === 'today' ? L('今天', 'Today') : r === 'week' ? L('本周', 'This week') : L('本月', 'This month'))}</span><b class="mono">${esc(fmtB(v.total))}</b></div>`;
       }).join('');
       const rt = d.range_total || { up: 0, down: 0, total: 0, flows: 0 };
-      const hosts = (d.hosts || []).slice(0, 12).map((h) => `<div class="dpi-detail-row">
-          <span class="dpi-detail-name">${esc(h.name || h.ip || h.key)}<small>${esc(h.ip || h.key || '')}</small></span>
-          <b class="dpi-detail-bytes">${esc(fmtB(h.total))}</b></div>`).join('');
+      const hosts = (d.hosts || []).slice(0, 12).map((h) => `<div class="dpi-app-mini" title="${esc(h.name || h.ip || h.key)}">
+          <span class="dpi-app-mini-name">${esc(h.name || h.ip || h.key)}${h.ip && h.ip !== h.name ? ` <em>${esc(h.ip)}</em>` : ''}</span>
+          <b class="dpi-app-mini-bytes">${esc(fmtB(h.total))}</b></div>`).join('');
       const body = `<div class="dpi-detail-head">
           <div class="dpi-cell dpi-app-cell">${appAvatar(d.id, d.name)}<div class="dpi-app-txt"><b>${esc(d.name || d.id)}</b><small>${esc((d.name_en || '') + (d.id ? ' · ' + d.id : ''))}</small></div></div>
           <span class="chip">${esc(L(d.category_name || '', d.category_name_en || ''))}</span>
@@ -480,7 +490,7 @@
           <div><div class="dpi-kv-title">${esc(L('历史合计', 'Totals'))}</div>${kv3}</div>
         </div>
         <div class="dpi-trend">${spark(d.trend || [], 'big')}</div>
-        <div class="dpi-kv-title">${esc(L('主要终端', 'Top hosts'))}</div><div class="dpi-detail-list">
+        <div class="dpi-kv-title">${esc(L('主要终端', 'Top hosts'))}${d.hosts && d.hosts.length ? ` <em class="dpi-dev-count">${d.hosts.length}</em>` : ''}</div><div class="dpi-app-mini-grid">
         ${hosts || `<div class="muted" style="padding:6px 0">${esc(L('暂无终端数据', 'No host data'))}</div>`}</div>`;
       const foot = (canWrite() ? `<button class="btn" type="button" id="dpiAppRename">${ic('gear')}${esc(L('改名', 'Rename'))}</button>` : '')
         + `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`;
@@ -525,7 +535,11 @@
     R.loading.dpiPeople = true;
     if (mayRepaint() && !R.people) repaint();
     try {
-      R.people = await dpiGet('/people?range=' + encodeURIComponent(R.range));
+      const jobs = [dpiGet('/people?range=' + encodeURIComponent(R.range))];
+      if (!R.settings || !R.settings.insight) jobs.push(dpiGet('/admin/settings').catch(() => null));
+      const res = await Promise.all(jobs);
+      R.people = res[0];
+      if (res.length > 1 && res[1]) R.settings = res[1];
       R.err.dpiPeople = '';
       R.loadedAt.dpiPeople = Date.now();
     } catch (e) { R.err.dpiPeople = errText(e); }
@@ -539,7 +553,7 @@
     const nOnline = P ? P.people.filter((p) => p.online).length : 0;
     const nUn = P ? P.unassigned.length : 0;
     return [
-      kpi('users', 'green', deptWord() + L('数量', ' count'), esc(fmtN(nDept)), esc(isHome() ? L('家庭场景', 'Home scenario') : L('企业场景', 'Enterprise')), ''),
+      kpi('users', 'green', deptWord() + L('数量', ' count'), esc(fmtN(nDept)), esc(L('按场景统计', 'By scenario')), ''),
       kpi('layers', 'blue', memberWord() + L('总数', ' total'), esc(fmtN(nPeople)), esc(rangeLabel()), ''),
       kpi('pulse', 'teal', L('在线', 'Online'), esc(fmtN(nOnline)),
         `<span class="dot ${nOnline ? 'is-green' : 'is-muted'}"></span>${esc(nOnline + ' / ' + nPeople)}`, ''),
@@ -547,49 +561,191 @@
     ].join('');
   }
   function isHome() { return !(R.people && R.people.scenario === 'enterprise'); }
-  function memberWord() { return isHome() ? L('家庭成员', 'member') : L('员工', 'employee'); }
+  function memberWord() { return isHome() ? L('成员', 'member') : L('员工', 'employee'); }
   function deptWord() { return isHome() ? L('分组', 'group') : L('部门', 'department'); }
+  /* 分页用词：家庭场景「成员 / 成员组」，企业场景「员工 / 部门」 */
+  function groupWord() { return isHome() ? L('成员组', 'Member group') : deptWord(); }
 
-  function personCard(p) {
-    const devs = (p.devices || []).slice(0, 4).map((d) => `<span class="chip tiny">${esc(d.name || d.ip || d.key)}</span>`).join('')
-      + ((p.devices || []).length > 4 ? `<span class="chip tiny">+${p.devices.length - 4}</span>` : '');
-    const apps = (p.apps || []).slice(0, 3).map((a) => `<span class="chip tiny ghost">${esc(a.name || a.id)}</span>`).join('');
-    const tags = (p.tags || []).slice(0, 2).map((t) => `<span class="chip tiny ${t.level === 'high' ? 'warn' : ''}">${esc(t.id)} ${esc(String(t.value))}${esc(t.unit === 'days' ? L('天', 'd') : L('秒', 's'))}</span>`).join('');
-    const initial = esc(String(p.name || '?').trim().charAt(0).toUpperCase());
-    return `<article class="dpi-person" data-act="dpi-person" data-id="${p.id}">
-      <div class="dpi-person-top"><span class="dpi-avatar">${initial}</span>
-        <div class="dpi-person-id"><b>${esc(p.name)}</b><span>${esc(p.dept || '—')}</span></div>
-        <span class="dot ${p.online ? 'is-green' : 'is-muted'}" title="${esc(p.online ? L('在线', 'Online') : L('离线', 'Offline'))}"></span></div>
-      ${p.note ? `<p class="dpi-person-note">${esc(p.note)}</p>` : ''}
-      <div class="chips dpi-person-chips">${devs || `<span class="muted">${esc(L('未绑定设备', 'No devices'))}</span>`}</div>
-      <div class="dpi-person-apps">${apps}${tags}</div>
-      <div class="dpi-person-foot"><b>${esc(fmtB(p.total))}</b><span>↑ ${esc(fmtB(p.up))} · ↓ ${esc(fmtB(p.down))}</span></div>
-    </article>`;
+  // 行为标签 ID → 中文名 + 说明（对应 insight.go 的 tagRules）。
+  const TAG_META = {
+    job:            [L('求职', 'Job search'), L('工作时段访问招聘网站的天数', 'Days visiting job sites during work hours')],
+    stock_work:     [L('上班炒股', 'Trading at work'), L('工作时段炒股时长', 'Time on stock sites during work hours')],
+    game_work:      [L('上班游戏', 'Games at work'), L('工作时段玩游戏时长', 'Time on games during work hours')],
+    video_work:     [L('上班刷视频', 'Videos at work'), L('工作时段看视频时长', 'Time on videos during work hours')],
+    shop_work:      [L('上班购物', 'Shopping at work'), L('工作时段购物时长', 'Time shopping during work hours')],
+    late_night:     [L('深夜上网', 'Late-night use'), L('深夜时段上网超过 15 分钟的天数', 'Days online over 15 min late at night')],
+    adult:          [L('成人内容', 'Adult content'), L('访问成人内容的天数', 'Days visiting adult content')],
+    screen_over:    [L('屏幕超时', 'Screen overuse'), L('屏幕使用时间超过每日上限的天数', 'Days screen time exceeded the daily limit')],
+    game_over:      [L('游戏超时', 'Game overuse'), L('游戏时长超过每日上限的天数', 'Days game time exceeded the daily limit')],
+    short_video_over: [L('短视频超时', 'Short-video overuse'), L('短视频时长超过每日上限的天数', 'Days short-video time exceeded the daily limit')],
+    study_leisure:  [L('学习时娱乐', 'Leisure during study'), L('工作/学习时段内娱乐应用的时长', 'Time on leisure apps during work/study hours')],
+  };
+  function tagLabel(t) {
+    const meta = TAG_META[t.id] || [t.id, ''];
+    const val = esc(String(t.value)) + esc(t.unit === 'days' ? L(' 天', ' d') : t.unit === 'seconds' ? L(' 秒', ' s') : '');
+    const tip = meta[1] ? (meta[1] + L(' · 当前 ', ' · now ') + val) : val;
+    return `<span class="dpi-tag ${t.level === 'high' ? 'high' : ''}" title="${esc(tip)}">${esc(meta[0])} <b>${val}</b></span>`;
+  }
+  function tagsHtml(tags, limit) {
+    const arr = (tags || []);
+    const shown = limit ? arr.slice(0, limit) : arr;
+    let h = shown.map(tagLabel).join('');
+    if (limit && arr.length > limit) h += `<span class="dpi-tag more">+${arr.length - limit}</span>`;
+    return h || `<span class="muted">—</span>`;
+  }
+
+  /* 成员 / 员工头像：文件名=成员名，按场景隔离目录；onerror 回退到首字母 */
+  let familyAvatarVer = 0;
+  function avatarScene() { return isHome() ? 'home' : 'enterprise'; }
+  function familyAvatarUrl(name) {
+    return '/api/family/avatar?name=' + encodeURIComponent(String(name || '')) + '&scene=' + avatarScene() + '&t=' + familyAvatarVer;
+  }
+  function personAvatar(p, editable) {
+    const nm = String(p.name || '');
+    const initial = esc(nm.trim().charAt(0).toUpperCase() || '?');
+    const img = `<span class="dpi-avatar fam-ava" data-ava-name="${esc(nm)}"><img src="${esc(familyAvatarUrl(nm))}" alt="" onerror="this.style.display='none';var n=this.nextElementSibling;if(n)n.style.display=''"><b style="display:none">${initial}</b></span>`;
+    if (!editable || !canWrite()) return img;
+    return `<span class="dpi-ava-wrap" data-act="dpi-person-avatar" data-id="${esc(p.id)}" role="button" tabindex="0" title="${esc(L('点击上传 / 更换头像', 'Click to upload / change avatar'))}">${img}<span class="dpi-ava-edit" aria-hidden="true">${ic('plus')}</span></span>`;
+  }
+  function pickPersonAvatar(id, name) {
+    if (!canWrite()) return;
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/png,image/jpeg,image/webp,image/gif';
+    inp.style.display = 'none';
+    document.body.appendChild(inp);
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0];
+      inp.remove();
+      if (!f) return;
+      try {
+        const prepared = await shrinkIcon(f);
+        if (prepared.size > 2 * 1024 * 1024) { say(L('图片需小于 2MB', 'Image must be under 2MB'), 'warn'); return; }
+        const dataUrl = await fileToDataUrl(prepared);
+        const d = await api('/api/family/avatar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, data: dataUrl, scene: avatarScene() }) });
+        if (d && d.error) throw new Error(d.error);
+        familyAvatarVer++;
+        repaint();
+        say(L('头像已更新', 'Avatar updated'));
+        return d;
+      } catch (e) { say(errText(e), 'warn'); }
+    };
+    inp.click();
+  }
+  async function clearPersonAvatar(name) {
+    if (!canWrite()) return;
+    try {
+      await api('/api/family/avatar?name=' + encodeURIComponent(String(name || '')) + '&scene=' + avatarScene(), { method: 'DELETE' });
+      familyAvatarVer++;
+      repaint();
+      say(L('已删除头像', 'Avatar removed'));
+    } catch (e) { say(errText(e), 'warn'); }
+  }
+
+  function personRow(p) {
+    const devN = (p.devices || []).length;
+    const online = `<span class="status"><span class="dot ${p.online ? 'is-green' : 'is-muted'}"></span>${esc(p.online ? L('在线', 'Online') : L('离线', 'Offline'))}</span>`;
+    const devHint = devN ? esc(devN + L(' 台设备', ' devices')) : esc(L('未绑定', 'Unbound'));
+    return `<tr class="dpi-click" data-act="dpi-person" data-id="${esc(p.id)}">
+      <td><div class="if-name">${personAvatar(p, true)}<div><b>${esc(p.name)}</b><small>${p.note ? esc(p.note) + ' · ' : ''}${devHint}</small></div></div></td>
+      <td>${esc(p.dept || '—')}</td>
+      <td>${online}</td>
+      <td><div class="chips">${tagsHtml(p.tags, 2)}</div></td>
+      <td class="r num">${esc(fmtB(p.total))}</td>
+      <td class="r num">↑ ${esc(fmtB(p.up))}<br>↓ ${esc(fmtB(p.down))}</td>
+    </tr>`;
   }
 
   function peoplePanel(P) {
-    if (!P) return `<section class="card span8">${loadingCard()}</section>`;
+    if (!P) return `<section class="card">${loadingCard()}</section>`;
     const depts = P.departments || [];
-    const chips = `<button class="chip ${R.pdept === 'all' ? 'on' : ''}" type="button" data-act="dpi-pdept" data-id="all">${esc(L('全部', 'All'))} <b>${P.people.length}</b></button>` +
-      depts.map((d) => {
-        const n = P.people.filter((p) => p.dept_id === d.id).length;
-        return `<button class="chip ${R.pdept === String(d.id) ? 'on' : ''}" type="button" data-act="dpi-pdept" data-id="${d.id}">${esc(d.name)} <b>${n}</b></button>`;
-      }).join('');
-    const list = P.people.filter((p) => R.pdept === 'all' || String(p.dept_id) === R.pdept);
+    const list = P.people || [];
     const { pages, cur, start, items: shown } = pageSlice(list, R.ppage);
+    const head = `<colgroup><col style="width:26%"><col style="width:14%"><col style="width:11%"><col style="width:25%"><col style="width:11%"><col style="width:13%"></colgroup>
+      <thead><tr><th>${esc(memberWord())}</th><th>${esc(groupWord())}</th><th>${esc(L('状态', 'Status'))}</th><th>${esc(L('行为标签', 'Tags'))}</th><th class="r">${esc(L('总流量', 'Total'))}</th><th class="r">${esc(L('上行 / 下行', 'Up / Down'))}</th></tr></thead>`;
     const grid = list.length
-      ? `<div class="dpi-person-grid">${shown.map(personCard).join('')}</div>
+      ? `<div class="table-scroll"><table class="dt dpi-people-table">${head}<tbody>${shown.map(personRow).join('')}</tbody></table></div>
         <div class="table-foot"><span>${footRange(start, shown.length, list.length, L('位成员', 'members'))}</span>${pagerHtml(cur, pages, 'dpi-people-page')}</div>`
       : `<div class="dpi-empty">${ic('users')}<b>${esc(L('还没有成员', 'No members yet'))}</b><p>${esc(L('点击上方“新增成员”并为其绑定设备', 'Add a member above and bind devices'))}</p></div>`;
-    const acts = canWrite()
-      ? `<button class="btn" type="button" data-act="dpi-depts">${ic('gear')}${esc(L('管理', 'Manage') + deptWord())}</button>
-         <button class="btn primary" type="button" data-act="dpi-person-add">${ic('plus')}${esc(L('新增', 'Add') + memberWord())}</button>`
+    const tab = R.ptab === 'group' ? 'group' : 'member';
+    const personActs = canWrite()
+      ? `<button class="btn primary" type="button" data-act="dpi-person-add">${ic('plus')}${esc(L('新增', 'Add') + memberWord())}</button>`
       : '';
-    return `<section class="card span8">
+    const memberPane = `<div class="tab-panel${tab === 'member' ? ' on' : ''}" data-ppanel="member">
+      <div class="toolbar"><span class="spacer"></span>${personActs}</div>
+      ${grid}
+    </div>`;
+    const groupPane = `<div class="tab-panel${tab === 'group' ? ' on' : ''}" data-ppanel="group">${deptManageInline(P)}</div>`;
+    const sceneTabs = `<div class="dpi-scene-tabs" role="tablist">
+      <button class="dpi-scene-tab${isHome() ? ' on' : ''}" type="button" role="tab" aria-selected="${isHome()}" data-act="dpi-scenario" data-scenario="home" ${canWrite() ? '' : 'disabled'}>${esc(L('家庭场景', 'Home'))}</button>
+      <button class="dpi-scene-tab${isHome() ? '' : ' on'}" type="button" role="tab" aria-selected="${!isHome()}" data-act="dpi-scenario" data-scenario="enterprise" ${canWrite() ? '' : 'disabled'}>${esc(L('企业场景', 'Enterprise'))}</button>
+    </div>`;
+    return `<section class="card">
       <div class="card-head"><div><h2 class="card-title">${esc(memberWord() + L('', 's'))}</h2>
-        <div class="card-sub">${esc(L('按设备归属汇总流量与用网标签', 'Traffic and behavior tags per member'))}</div></div></div>
-      <div class="toolbar"><div class="chips">${chips}</div><span class="spacer"></span>${acts}</div>
-      <div class="rail-body">${grid}</div></section>`;
+        <div class="card-sub">${esc(L('按设备归属汇总流量与用网标签', 'Traffic and behavior tags per member'))}</div></div>${sceneTabs}</div>
+      <div class="panel-tabs" role="tablist">
+        <button class="panel-tab${tab === 'member' ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === 'member'}" data-act="dpi-ptab" data-tab="member">${esc(memberWord())}<span class="pt-count">${P.people.length}</span></button>
+        <button class="panel-tab${tab === 'group' ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === 'group'}" data-act="dpi-ptab" data-tab="group">${esc(groupWord())}<span class="pt-count">${depts.length}</span></button>
+      </div>
+      ${memberPane}
+      ${groupPane}
+    </section>`;
+  }
+
+  /* 分组管理：标准 .dt 表格，与成员表 / 通知卡同款；新增与改名走弹窗，风格与「新增成员」一致 */
+  function deptManageInline(P) {
+    const depts = P.departments || [];
+    const rows = depts.map((d) => {
+      const n = (P.people || []).filter((p) => String(p.dept_id) === String(d.id)).length;
+      return `<tr class="dpi-click${canWrite() ? '' : ' is-ro'}" data-act="dpi-dept-edit" data-id="${d.id}" title="${esc(L('点击编辑', 'Click to edit'))}">
+        <td><div class="if-name"><b>${esc(d.name)}</b></div></td>
+        <td class="num">${n} ${esc(memberWord())}</td></tr>`;
+    }).join('');
+    const head = `<colgroup><col><col style="width:150px"></colgroup>
+      <thead><tr><th>${esc(groupWord())}${esc(L('名称', ' name'))}</th><th>${esc(L('成员数', 'Members'))}</th></tr></thead>`;
+    const addBtn = canWrite() ? `<button class="btn primary" type="button" data-act="dpi-dept-add">${ic('plus')}${esc(L('新增', 'Add') + groupWord())}</button>` : '';
+    return `<div class="toolbar"><span class="spacer"></span>${addBtn}</div>
+      <div class="table-scroll"><table class="dt dpi-dept-table">${head}
+        <tbody>${rows || `<tr><td colspan="2" class="dpi-empty-td">${esc(L('暂无', 'No ') + groupWord())}</td></tr>`}</tbody></table></div>
+      <div class="table-foot"><span>${esc(L('点击分组编辑名称或删除；删除前需先把其中的成员移到别的分组', 'Click a group to rename or delete; move members out before deleting'))}</span></div>`;
+  }
+
+  /* 新增 / 重命名分组：与「新增成员」同款弹窗输入 */
+  function openDeptEdit(id) {
+    const P = R.people;
+    const d = id ? (P && P.departments || []).find((x) => String(x.id) === String(id)) : null;
+    const isNew = !d;
+    const title = (isNew ? L('新增', 'Add ') : L('编辑', 'Edit ')) + groupWord();
+    const body = `<div class="dpi-form">
+      <label class="dpi-fld"><span>${esc(groupWord() + L('名称', ' name'))}</span>
+        <input id="dpDeptName" value="${esc(d ? d.name : '')}" maxlength="64" placeholder="${esc(L('请输入名称', 'Enter a name'))}"></label>
+    </div>`;
+    const delBtn = !isNew && canWrite()
+      ? `<button class="btn danger" type="button" id="dpDeptDel">${ic('trash')}${esc(L('删除', 'Delete'))}</button>` : '';
+    openModal(title, body,
+      `${delBtn}<button class="btn primary" id="dpDeptSave">${esc(L('保存', 'Save'))}</button>`, (m) => {
+        bindModalClose(m);
+        const input = m.querySelector('#dpDeptName');
+        if (input) { input.focus(); input.select(); }
+        m.querySelector('#dpDeptSave').onclick = async () => {
+          const name = input ? input.value.trim() : '';
+          if (!name) { say(L('请输入名称', 'Enter a name'), 'warn'); return; }
+          try {
+            if (isNew) await dpiSend('/departments', 'POST', { name });
+            else await dpiSend('/departments/' + id, 'PUT', { name });
+            closeModal(); await loadPeople(); repaint();
+            say(isNew ? L('已添加', 'Added') : L('已更新', 'Updated'));
+          } catch (err) { say(errText(err), 'warn'); }
+        };
+        const del = m.querySelector('#dpDeptDel');
+        if (del) del.onclick = async () => {
+          try {
+            await dpiSend('/departments/' + id, 'DELETE');
+            closeModal(); await loadPeople(); repaint();
+            say(L('已删除', 'Deleted'));
+          } catch (err) { say(errText(err), 'warn'); }
+        };
+      });
   }
 
   function unassignedCard(P) {
@@ -604,16 +760,327 @@
       ${P.unassigned.length > 12 ? `<div class="muted dpi-more">… ${esc(L('还有', 'and'))} ${P.unassigned.length - 12} ${esc(L('台', 'more'))}</div>` : ''}</div></section>`;
   }
 
+  /* 上网行为设置草稿：从后端配置深拷贝，弹窗编辑只改草稿，点确定后即时写回后端。
+     这样点击时段行 / 深夜行 / 上限 / 阈值行即可编辑，又不与「保存」语义冲突。 */
+  function setDraftOf(cfg) {
+    if (!R.setDraft || R.setDraft._scn !== cfg.scenario) {
+      const byDay = cfg.work_by_day || {};
+      const work = {};
+      Object.keys(byDay).forEach((k) => { work[k] = (byDay[k] || []).map((r) => [r[0], r[1]]); });
+      const thresholds = {};
+      Object.keys(cfg.thresholds || {}).forEach((k) => {
+        const p = cfg.thresholds[k] || [0, 0];
+        thresholds[k] = [num(p[0]), num(p[1])];
+      });
+      R.setDraft = {
+        _scn: cfg.scenario,
+        night: [cfg.night && cfg.night[0] || '', cfg.night && cfg.night[1] || ''],
+        work: work,
+        limits: Object.assign({}, cfg.limits || {}),
+        thresholds: thresholds,
+      };
+    }
+    return R.setDraft;
+  }
+  const LIMIT_META = {
+    screen: [L('屏幕时间', 'Screen time'), L('娱乐类应用当天累计时长', 'Daily total of leisure apps')],
+    game: [L('游戏', 'Gaming'), L('游戏类应用当天累计时长', 'Daily total of game apps')],
+    short_video: [L('短视频', 'Short videos'), L('短视频应用当天累计时长', 'Daily total of short-video apps')],
+  };
+  const WD_LABELS = [['1', '周一', 'Mon'], ['2', '周二', 'Tue'], ['3', '周三', 'Wed'], ['4', '周四', 'Thu'], ['5', '周五', 'Fri'], ['6', '周六', 'Sat'], ['7', '周日', 'Sun']];
+  function winChips(segs) {
+    if (!segs || !segs.length) return `<span class="muted">${esc(L('未设置', 'Not set'))}</span>`;
+    return `<span class="chips">${segs.map((r) => `<span class="chip">${esc(r[0])}–${esc(r[1])}</span>`).join('')}</span>`;
+  }
+  /* 上网行为设置：与「通知」卡片完全同构 —— panel-tabs 切页 + tab-panel + toolbar + table.dt + table-foot */
+  function insightSettingsCard() {
+    const S = R.settings;
+    const cfg = (S && S.insight) || null;
+    const ro = canWrite() ? '' : 'disabled';
+    const tab = ['time', 'limit', 'tag'].indexOf(R.setTab) >= 0 ? R.setTab : 'time';
+    const head = `<section class="card pg-set-card"><div class="card-head"><div><h2 class="card-title">${esc(L('上网行为设置', 'Internet activity settings'))}</h2>
+      <div class="card-sub">${esc(L('调整时段、每日上限与行为标签的触发阈值', 'Adjust time windows, daily limits and behavior-tag thresholds'))}</div></div></div>`;
+    if (!cfg) return head + `<div class="dpi-loading">${esc(L('加载中…', 'Loading…'))}</div></section>`;
+    const draft = setDraftOf(cfg);
+    const thresholds = cfg.thresholds || {};
+    /* 面板 1 · 时段：每天一行显示已设时段 chip，点击整行弹窗编辑该星期；深夜时段为表内最后一行 */
+    const dayRows = WD_LABELS.map(([v, zh, en]) => `<tr class="dpi-click dpi-win-row${canWrite() ? '' : ' is-ro'}" data-act="dpi-win-edit" data-day="${v}" title="${esc(L('点击设置该天时段', 'Click to set windows'))}">
+      <td data-label="${esc(L('星期', 'Day'))}"><b>${esc(L(zh, en))}</b></td>
+      <td data-label="${esc(L('时段', 'Windows'))}">${winChips(draft.work[v] || [])}</td></tr>`).join('');
+    const n0 = draft.night[0] || '', n1 = draft.night[1] || '';
+    const nightRow = `<tr class="dpi-click dpi-win-row dpi-night-row${canWrite() ? '' : ' is-ro'}" data-act="dpi-night-edit" title="${esc(L('点击设置深夜时段', 'Click to set late-night window'))}">
+      <td data-label="${esc(L('星期', 'Day'))}"><b>${esc(L('深夜时段', 'Late night'))}</b><small>${esc(L('跨午夜自动处理，用于深夜上网判定', '(crosses midnight, for late-night detection)'))}</small></td>
+      <td data-label="${esc(L('时段', 'Windows'))}"><button class="chip dpi-night-chip${n0 && n1 ? ' on' : ''}" type="button" ${ro}>${esc(n0 && n1 ? n0 + '–' + n1 : L('未设置', 'Not set'))}</button></td></tr>`;
+    const timeTable = `<div class="table-scroll"><table class="dt dpi-set-table"><colgroup><col style="width:110px"><col></colgroup>
+      <thead><tr><th>${esc(L('星期', 'Day'))}</th><th>${esc(L('已设置时段', 'Configured windows'))}</th></tr></thead>
+      <tbody>${dayRows}${nightRow}</tbody></table></div>`;
+    /* 面板 2 · 每日上限：整行可点，弹窗编辑该项；值存秒，界面显示分钟 */
+    const limRow = (key) => {
+      const meta = LIMIT_META[key] || [key, ''];
+      return `<tr class="dpi-click dpi-set-row${canWrite() ? '' : ' is-ro'}" data-act="dpi-limit-edit" data-key="${key}" title="${esc(L('点击编辑每日上限', 'Click to edit daily limit'))}">
+        <td data-label="${esc(L('项目', 'Item'))}"><div class="if-name"><span class="cell"><b>${esc(meta[0])}</b><small>${esc(meta[1])}</small></span></div></td>
+        <td data-label="${esc(L('每日上限', 'Daily limit'))}"><span class="dpi-unit"><b class="dpi-set-val">${Math.round(num(draft.limits[key]) / 60)}</b><em>${esc(L('分钟', 'min'))}</em></span></td></tr>`;
+    };
+    const limitTable = `<div class="table-scroll"><table class="dt dpi-set-table"><colgroup><col><col style="width:170px"></colgroup>
+      <thead><tr><th>${esc(L('项目', 'Item'))}</th><th>${esc(L('每日上限', 'Daily limit'))}</th></tr></thead>
+      <tbody>${limRow('screen')}${limRow('game')}${limRow('short_video')}</tbody></table></div>`;
+    /* 面板 3 · 行为标签阈值：整行可点，弹窗编辑该标签的中危 / 高危 */
+    const thRows = TH_ORDER.filter((id) => Object.prototype.hasOwnProperty.call(thresholds, id)).map((id) => {
+      const meta = TAG_META[id] || [id, ''];
+      const mins = (TH_UNIT[id] || 'days') === 'minutes';
+      const div = mins ? 60 : 1;
+      const pair = draft.thresholds[id] || [0, 0];
+      return `<tr class="dpi-click dpi-set-row${canWrite() ? '' : ' is-ro'}" data-act="dpi-th-edit" data-id="${id}" title="${esc(L('点击编辑阈值', 'Click to edit thresholds'))}">
+        <td data-label="${esc(L('行为标签', 'Behavior tag'))}" title="${esc(meta[1] || '')}"><b>${esc(meta[0])}</b></td>
+        <td data-label="${esc(L('中危', 'Mid'))}"><b class="dpi-set-val">${Math.round(num(pair[0]) / div)}</b></td>
+        <td data-label="${esc(L('高危', 'High'))}"><b class="dpi-set-val">${Math.round(num(pair[1]) / div)}</b></td>
+        <td data-label="${esc(L('单位', 'Unit'))}" class="muted">${esc(mins ? L('分钟', 'min') : L('天', 'days'))}</td></tr>`;
+    }).join('');
+    const thTable = `<div class="table-scroll"><table class="dt dpi-set-table"><colgroup><col><col style="width:110px"><col style="width:110px"><col style="width:80px"></colgroup>
+      <thead><tr><th>${esc(L('行为标签', 'Behavior tag'))}</th><th>${esc(L('中危', 'Mid'))}</th><th>${esc(L('高危', 'High'))}</th><th>${esc(L('单位', 'Unit'))}</th></tr></thead>
+      <tbody>${thRows || `<tr><td colspan="4" class="dpi-empty-td">${esc(L('当前场景暂无标签规则', 'No tag rules for this scenario'))}</td></tr>`}</tbody></table></div>`;
+    return `${head}
+      <div class="panel-tabs" role="tablist">
+        <button class="panel-tab${tab === 'time' ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === 'time'}" data-act="dpi-set-tab" data-tab="time">${esc(L('时段', 'Time windows'))}<span class="pt-count">7</span></button>
+        <button class="panel-tab${tab === 'limit' ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === 'limit'}" data-act="dpi-set-tab" data-tab="limit">${esc(L('每日上限', 'Daily limits'))}<span class="pt-count">3</span></button>
+        <button class="panel-tab${tab === 'tag' ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === 'tag'}" data-act="dpi-set-tab" data-tab="tag">${esc(L('行为标签阈值', 'Thresholds'))}<span class="pt-count">${TH_ORDER.filter((id) => Object.prototype.hasOwnProperty.call(thresholds, id)).length}</span></button>
+      </div>
+      <div class="tab-panel${tab === 'time' ? ' on' : ''}" data-panel="time">
+        ${timeTable}
+      </div>
+      <div class="tab-panel${tab === 'limit' ? ' on' : ''}" data-panel="limit">
+        ${limitTable}
+      </div>
+      <div class="tab-panel${tab === 'tag' ? ' on' : ''}" data-panel="tag">
+        ${thTable}
+      </div>
+      <div class="table-foot"><span>${esc(L('修改后即时保存，下一次洞察刷新即生效', 'Saved instantly; takes effect on next refresh'))}</span></div>
+    </section>`;
+  }
+
+  /* 通用「多段时间」编辑弹窗：rows 为 [[start,end],...]，保存时回传规范化后的段列表。 */
+  function openWindowsModal(title, sub, rows, onSave) {
+    let segs = (rows || []).map((r) => [r[0] || '', r[1] || '']);
+    const renderRows = () => segs.map((r, i) => `<div class="dpi-win-edit-row" data-i="${i}">
+      <button type="button" class="dpi-time-btn" aria-label="${esc(L('开始', 'Start'))}">${esc(r[0] || '--:--')}</button>
+      <em>—</em>
+      <button type="button" class="dpi-time-btn" aria-label="${esc(L('结束', 'End'))}">${esc(r[1] || '--:--')}</button>
+      <button class="btn icon-only tiny danger" type="button" data-rm="${i}" title="${esc(L('删除该段', 'Remove window'))}">${ic('trash')}</button>
+    </div>`).join('');
+    const body = `<div class="dpi-win-edit"><p class="muted dpi-win-sub">${esc(sub)}</p>
+      <div class="dpi-win-edit-list">${renderRows()}</div>
+      <button class="btn tiny" type="button" data-add>${ic('plus')}${esc(L('添加时段', 'Add window'))}</button></div>`;
+    openModal(title, body, `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+      <button class="btn primary" data-ok>${ic('check')}${esc(L('确定', 'OK'))}</button>`, (m) => {
+      bindModalClose(m);
+      const mClose = m.querySelector('[data-close]'); if (mClose) mClose.onclick = closeModal;
+      const list = m.querySelector('.dpi-win-edit-list');
+      const clearPicker = () => { closeTimeInline(); };
+      const syncModel = () => {
+        Array.prototype.slice.call(list.querySelectorAll('.dpi-win-edit-row')).forEach((row) => {
+          const bs = row.querySelectorAll('.dpi-time-btn');
+          segs[Number(row.dataset.i)] = [bs[0] ? bs[0].textContent.trim() : '', bs[1] ? bs[1].textContent.trim() : ''];
+        });
+      };
+      list.addEventListener('click', (e) => {
+        const tb = e.target.closest('.dpi-time-btn');
+        if (tb) {
+          openTimeInline(tb, tb.closest('.dpi-win-edit-row'), (v) => { tb.textContent = v; syncModel(); });
+          return;
+        }
+        const rm = e.target.closest('[data-rm]');
+        if (!rm) return;
+        clearPicker();
+        syncModel();
+        segs.splice(Number(rm.dataset.rm), 1);
+        list.innerHTML = renderRows();
+      });
+      m.querySelector('[data-add]').onclick = () => {
+        clearPicker();
+        syncModel();
+        segs.push(['09:00', '12:00']);
+        list.innerHTML = renderRows();
+      };
+      m.querySelector('[data-ok]').onclick = () => {
+        clearPicker();
+        syncModel();
+        const clean = segs.filter((r) => r[0] && r[1]).map((r) => [r[0], r[1]]);
+        onSave(clean);
+        closeModal();
+        repaint();  /* 关窗后再重绘，弹窗打开期间 repaint 会被跳过 */
+      };
+    });
+  }
+  /* 时段行内时间选择器：点击时 / 分即时回填上方按钮，点面板外围收起 */
+  let dpiTimeOutsideHandler = null;
+  function closeTimeInline() {
+    const p = document.querySelector('.dpi-tp-inline');
+    if (p) p.remove();
+    if (dpiTimeOutsideHandler) {
+      document.removeEventListener('click', dpiTimeOutsideHandler);
+      dpiTimeOutsideHandler = null;
+    }
+  }
+  function openTimeInline(btn, row, onPick) {
+    closeTimeInline();
+    const cur = (btn.textContent || '').trim().split(':');
+    let selH = cur[0] || '00', selM = cur[1] || '00';
+    const pad = (n) => String(n).padStart(2, '0');
+    const hours = Array.from({ length: 24 }, (_, i) => pad(i));
+    const mins = Array.from({ length: 60 }, (_, i) => pad(i));
+    const pop = document.createElement('div');
+    pop.className = 'dpi-tp-inline';
+    const build = () => {
+      const cell = (v, g) => `<button type="button" class="dpi-tp-cell${v === (g === 'h' ? selH : selM) ? ' on' : ''}" data-v="${v}" data-g="${g}">${v}</button>`;
+      pop.innerHTML = `<div class="dpi-tp-cols">
+          <div><div class="dpi-tp-label">${esc(L('时', 'Hour'))}</div><div class="dpi-tp-grid">${hours.map((v) => cell(v, 'h')).join('')}</div></div>
+          <div><div class="dpi-tp-label">${esc(L('分', 'Minute'))}</div><div class="dpi-tp-grid">${mins.map((v) => cell(v, 'm')).join('')}</div></div>
+        </div>`;
+    };
+    pop.addEventListener('click', (e) => {
+      const c = e.target.closest('.dpi-tp-cell');
+      if (!c) return;
+      if (c.dataset.g === 'h') selH = c.dataset.v; else selM = c.dataset.v;
+      onPick(selH + ':' + selM);
+      build();
+    });
+    build();
+    row.after(pop);
+    setTimeout(() => {
+      dpiTimeOutsideHandler = (e) => {
+        if (e.target.closest && (e.target.closest('.dpi-tp-inline') || e.target.closest('.dpi-time-btn'))) return;
+        closeTimeInline();
+      };
+      document.addEventListener('click', dpiTimeOutsideHandler);
+    }, 0);
+  }
+  /* 通用「数值」编辑弹窗：fields = [{key,label,value,unit,min,max,step}] */
+  function openNumberModal(title, sub, fields, onSave) {
+    const body = `<div class="dpi-num-edit"><p class="muted dpi-num-sub">${esc(sub)}</p>
+      ${fields.map((f) => `<label class="dpi-num-row"><span>${esc(f.label)}</span><span class="dpi-unit">
+        <input type="number" data-key="${esc(f.key)}" min="${f.min}" max="${f.max}" step="${f.step}" value="${esc(String(f.value))}">
+        <em>${esc(f.unit)}</em></span></label>`).join('')}</div>`;
+    openModal(title, body, `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+      <button class="btn primary" data-ok>${esc(L('确定', 'OK'))}</button>`, (m) => {
+      bindModalClose(m);
+      const mClose = m.querySelector('[data-close]'); if (mClose) mClose.onclick = closeModal;
+      m.querySelector('[data-ok]').onclick = () => {
+        const out = {};
+        m.querySelectorAll('[data-key]').forEach((el) => {
+          out[el.dataset.key] = Math.min(num(el.max), Math.max(num(el.min), num(el.value)));
+        });
+        if (onSave(out) === false) return;  /* 校验未通过：保持弹窗，供用户修正 */
+        closeModal();
+        repaint();
+      };
+    });
+  }
+  /* 点击每日上限行：编辑该项目上限（草稿存秒，界面显示分钟） */
+  function openLimitEdit(key) {
+    const cfg = (R.settings && R.settings.insight) || null;
+    if (!cfg || !canWrite()) return;
+    const draft = setDraftOf(cfg);
+    const meta = LIMIT_META[key] || [key, ''];
+    openNumberModal(L('编辑每日上限', 'Edit daily limit'), meta[1] || '', [
+      { key: 'v', label: meta[0], value: Math.round(num(draft.limits[key]) / 60), unit: L('分钟', 'min'), min: 0, max: 1440, step: 5 },
+    ], (out) => { draft.limits[key] = out.v * 60; saveInsightSettings(); });
+  }
+  /* 点击阈值行：编辑该行为标签的中危 / 高危（分钟类草稿存秒） */
+  function openThresholdEdit(id) {
+    const cfg = (R.settings && R.settings.insight) || null;
+    if (!cfg || !canWrite()) return;
+    const draft = setDraftOf(cfg);
+    const meta = TAG_META[id] || [id, ''];
+    const mins = (TH_UNIT[id] || 'days') === 'minutes';
+    const div = mins ? 60 : 1;
+    const unit = mins ? L('分钟', 'min') : L('天', 'days');
+    const pair = draft.thresholds[id] || [0, 0];
+    openNumberModal(L('编辑行为阈值', 'Edit behavior threshold'), meta[1] || '', [
+      { key: 'mid', label: L('中危', 'Mid'), value: Math.round(num(pair[0]) / div), unit: unit, min: 0, max: mins ? 10080 : 1000000, step: 1 },
+      { key: 'high', label: L('高危', 'High'), value: Math.round(num(pair[1]) / div), unit: unit, min: 0, max: mins ? 10080 : 1000000, step: 1 },
+    ], (out) => {
+      /* 与后端 CheckInsightConfig 一致：中危不得大于高危，否则拒绝，避免显示与保存不一致 */
+      if (out.mid > out.high) {
+        say(L('中危不能高于高危', 'Mid threshold cannot exceed high'), 'warn');
+        return false;
+      }
+      draft.thresholds[id] = [out.mid * div, out.high * div];
+      saveInsightSettings();
+    });
+  }
+  /* 点击星期行：编辑该天的多段时间 */
+  function openDayWindowEdit(day) {
+    const cfg = (R.settings && R.settings.insight) || null;
+    if (!cfg || !canWrite()) return;
+    const draft = setDraftOf(cfg);
+    const label = (WD_LABELS.find((x) => x[0] === day) || [day, day, day])[1];
+    openWindowsModal(label + L(' · 时段设置', ' · Windows'), L('设置当天可上网时段，可添加多段；留空或删除全部表示该天不启用', 'Set allowed windows for this day; empty means disabled'), draft.work[day] || [], (clean) => {
+      draft.work[day] = clean;
+      saveInsightSettings();
+    });
+  }
+  /* 点击深夜时段行：编辑起止两个时间 */
+  function openNightEdit() {
+    const cfg = (R.settings && R.settings.insight) || null;
+    if (!cfg || !canWrite()) return;
+    const draft = setDraftOf(cfg);
+    openWindowsModal(L('深夜时段', 'Late night'), L('跨午夜自动处理，用于深夜上网行为判定', 'Crosses midnight; used for late-night detection'), [draft.night], (clean) => {
+      draft.night = clean.length ? clean[0] : ['', ''];
+      saveInsightSettings();
+    });
+  }
+
+  /* 即时保存：时段、深夜、上限、阈值统一从草稿收集写入后端；弹窗确定后调用，不整页重绘。 */
+  async function saveInsightSettings() {
+    const cfg = (R.settings && R.settings.insight) || null;
+    if (!cfg) { say(L('设置尚未加载完成', 'Settings not loaded yet'), 'warn'); return; }
+    const draft = setDraftOf(cfg);
+    const night = [draft.night[0] || '', draft.night[1] || ''];
+    const work_by_day = {};
+    Object.keys(draft.work).forEach((k) => { work_by_day[k] = (draft.work[k] || []).map((r) => [r[0], r[1]]); });
+    const limits = Object.assign({}, draft.limits || {});
+    const thresholds = {};
+    Object.keys(draft.thresholds || {}).forEach((id) => {
+      const p = draft.thresholds[id] || [0, 0];
+      thresholds[id] = [Math.max(0, num(p[0])), Math.max(0, num(p[1]))];
+    });
+    const payload = Object.assign({}, cfg, {
+      scenario: cfg.scenario, night: night, work_by_day: work_by_day,
+      limits: limits, thresholds: thresholds,
+    });
+    try {
+      await dpiSend('/admin/settings', 'PUT', { insight: payload });
+      /* 同步本地配置，保持草稿与页面 chip 一致，不清空、不重绘 */
+      Object.assign(cfg, payload);
+      if (typeof say === 'function') say(L('已保存', 'Saved'));
+      return true;
+    } catch (e) {
+      /* 保存失败回滚：cfg 仅在保存成功后才同步 payload，失败时仍是后端真实值。
+         若草稿未被其它操作（如场景切换）重建，则用 cfg 重建草稿并立即重绘，
+         让页面回到与后端一致的状态，避免显示未生效的值。 */
+      if (R.setDraft === draft && R.settings && R.settings.insight === cfg) {
+        R.setDraft = null;
+        setDraftOf(cfg);
+        repaint();
+      }
+      say(errText(e), 'warn');
+      return false;
+    }
+  }
+
   function peopleHtml() {
     const P = R.people;
     const err = R.err.dpiPeople;
-    return `${pageHead('家庭成员', 'Family members',
-      [isHome() ? L('家庭场景', 'Home scenario') : L('企业场景', 'Enterprise scenario'), rangeLabel(), P ? P.people.length + L(' 位成员', ' members') : ''],
+    return `${pageHead('上网行为', 'Internet activity',
+      [rangeLabel(), P ? P.people.length + L(' 位成员', ' members') : ''],
       `${rangeChips()}${liveAction('dpiPeople')}`)}
       ${err ? errCard(err, 'dpi-refresh') : ''}
       <div class="grid align-start">
         <section class="kpis">${peopleKpis(P)}</section>
-        ${peoplePanel(P)}
+        <div class="span8 rail">
+          ${peoplePanel(P)}
+          ${insightSettingsCard()}
+        </div>
         <div class="span4 rail">${unassignedCard(P)}</div>
       </div>`;
   }
@@ -626,14 +1093,17 @@
       const d = await dpiGet('/people/' + id + '/detail?range=' + encodeURIComponent(R.range));
       const t3 = d.totals || {};
       const rt = d.range_total || { up: 0, down: 0, total: 0 };
-      const devRows = (d.devices || []).map((x) => `<div class="dpi-detail-row">
-          <span class="dpi-detail-name">${esc(x.name || x.ip || x.key)}<small>${esc(x.ip || x.key || '')}</small></span>
-          <span class="dpi-detail-online ${x.online ? 'on' : ''}">${esc(x.online ? L('在线', 'Online') : L('离线', 'Offline'))}</span></div>`).join('');
-      const appRows = (d.apps || []).slice(0, 8).map((a) => `<div class="dpi-detail-row">
-          <span class="dpi-detail-name">${esc(a.name || a.id)}</span>
-          <b class="dpi-detail-bytes">${esc(fmtB(a.total))}</b></div>`).join('');
-      const tags = (d.usage && d.usage.tags || []).map((t) => `<span class="chip tiny ${t.level === 'high' ? 'warn' : ''}">${esc(t.id)} ${esc(String(t.value))}${esc(t.unit === 'days' ? L('天', 'd') : L('秒', 's'))}</span>`).join('');
-      const body = `<div class="dpi-detail-head"><div class="dpi-cell"><b>${esc(d.name)}</b><small>${esc(d.dept || '—')}${d.note ? ' · ' + esc(d.note) : ''}</small></div>
+      const devRows = (d.devices || []).map((x) => `<span class="dpi-dev-chip${x.online ? ' on' : ''}" title="${esc([x.name, x.ip || x.key, x.mac].filter(Boolean).join(' · '))}">
+          <span class="dot ${x.online ? 'is-green' : 'is-muted'}"></span>${esc(x.name || x.ip || x.key)}</span>`).join('');
+      const appRows = (d.apps || []).slice(0, 8).map((a) => `<div class="dpi-app-mini" title="${esc(a.name || a.id)}">
+          <span class="dpi-app-mini-name">${esc(a.name || a.id)}</span>
+          <b class="dpi-app-mini-bytes">${esc(fmtB(a.total))}</b></div>`).join('');
+      const tags = tagsHtml(d.usage && d.usage.tags);
+      const avatarBlock = canWrite()
+        ? `<span class="dpi-ava-wrap dpi-detail-ava" data-act="dpi-person-avatar" data-id="${esc(d.id)}" data-name="${esc(d.name)}" role="button" tabindex="0" title="${esc(L('点击上传 / 更换头像', 'Click to upload / change avatar'))}">
+             ${personAvatar({ id: d.id, name: d.name }, false)}<span class="dpi-ava-edit" aria-hidden="true">${ic('plus')}</span></span>`
+        : personAvatar({ id: d.id, name: d.name }, false);
+      const body = `<div class="dpi-detail-head">${avatarBlock}<div class="dpi-cell"><b>${esc(d.name)}</b><small>${esc(d.dept || '—')}${d.note ? ' · ' + esc(d.note) : ''}</small></div>
           <span class="dot ${d.devices && d.devices.some((x) => x.online) ? 'is-green' : 'is-muted'}"></span></div>
         <div class="dpi-kv-cols">
           <div><div class="dpi-kv-title">${esc(rangeLabel())}</div>
@@ -643,15 +1113,18 @@
           <div><div class="dpi-kv-title">${esc(L('历史合计', 'Totals'))}</div>
             ${['today', 'week', 'month'].map((r) => `<div class="kv"><span>${esc(r === 'today' ? L('今天', 'Today') : r === 'week' ? L('本周', 'This week') : L('本月', 'This month'))}</span><b class="mono">${esc(fmtB((t3[r] || {}).total || 0))}</b></div>`).join('')}</div>
         </div>
-        ${tags ? `<div class="dpi-kv-title">${esc(L('行为标签', 'Tags'))}</div><div class="chips">${tags}</div>` : ''}
-        <div class="dpi-kv-title">${esc(L('设备', 'Devices'))}</div><div class="dpi-detail-list">${devRows || `<div class="muted">${esc(L('未绑定设备', 'No devices'))}</div>`}</div>
+        ${(d.usage && d.usage.tags || []).length ? `<div class="dpi-kv-title">${esc(L('行为标签', 'Tags'))}</div><div class="chips">${tags}</div>` : ''}
+        <div class="dpi-kv-title">${esc(L('设备', 'Devices'))}${d.devices && d.devices.length ? ` <em class="dpi-dev-count">${d.devices.length}</em>` : ''}</div>
+        <div class="dpi-dev-chips">${devRows || `<div class="muted">${esc(L('未绑定设备', 'No devices'))}</div>`}</div>
         <div class="dpi-trend">${spark(d.trend || [], 'big')}</div>
-        <div class="dpi-kv-title">${esc(L('应用', 'Apps'))}</div><div class="dpi-detail-list">${appRows || `<div class="muted">${esc(L('暂无数据', 'No data'))}</div>`}</div>`;
-      const foot = (canWrite() ? `<button class="btn" id="dpiPersonEdit">${ic('sliders')}${esc(L('编辑', 'Edit'))}</button>` : '') + `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`;
+        <div class="dpi-kv-title">${esc(L('应用', 'Apps'))}${d.apps && d.apps.length ? ` <em class="dpi-dev-count">${d.apps.length}</em>` : ''}</div><div class="dpi-app-mini-grid">${appRows || `<div class="muted">${esc(L('暂无数据', 'No data'))}</div>`}</div>`;
+      const foot = (canWrite() ? `<button class="btn" id="dpiPersonEdit">${ic('sliders')}${esc(L('编辑', 'Edit'))}</button><button class="btn" id="dpiPersonAvaDel">${ic('trash')}${esc(L('删除头像', 'Remove avatar'))}</button>` : '') + `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`;
       openModal(title, body, foot, (m) => {
         bindModalClose(m);
         const b = m.querySelector('#dpiPersonEdit');
         if (b) b.onclick = () => openPersonEdit(d);
+        const del = m.querySelector('#dpiPersonAvaDel');
+        if (del) del.onclick = async () => { await clearPersonAvatar(d.name); if (typeof closeModal === 'function') closeModal(); };
       });
     } catch (e) {
       openModal(title, `<div class="dpi-modal-load err">${esc(errText(e))}</div>`, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
@@ -770,54 +1243,6 @@
           loadPeople();
         } catch (e) { say(errText(e), 'warn'); }
       };
-    });
-  }
-
-  function openDeptManage() {
-    const P = R.people;
-    if (!P) return;
-    const rows = (P.departments || []).map((d) => `<div class="dpi-dept-row" data-id="${d.id}">
-        <input value="${esc(d.name)}" maxlength="64" data-orig="${esc(d.name)}">
-        <button class="btn tiny" type="button" data-ope="save">${ic('check')}${esc(L('改名', 'Rename'))}</button>
-        <button class="btn tiny danger" type="button" data-ope="del">${ic('trash')}</button>
-      </div>`).join('');
-    const body = `<div class="dpi-dept-manage">
-      <div class="dpi-dept-row dpi-dept-add"><input id="dpNewDept" placeholder="${esc(L('新分组名称', 'New group name'))}" maxlength="64">
-        <button class="btn tiny primary" type="button" data-ope="add">${ic('plus')}${esc(L('添加', 'Add'))}</button></div>
-      ${rows || `<div class="muted" style="padding:8px 0">${esc(L('暂无分组', 'No groups'))}</div>`}
-      <p class="muted dpi-hint">${esc(L('删除分组前需先移走其中的成员', 'Move members out before deleting a group'))}</p></div>`;
-    openModal(L('管理', 'Manage') + deptWord(), body, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, (m) => {
-      bindModalClose(m);
-      // 监听必须绑在每次都会重建的内部节点上：#modal 是常驻节点，
-      // 改名后重开弹窗会在它身上叠加监听，一次点击触发 N 个“已更新”
-      const box = m.querySelector('.dpi-dept-manage');
-      if (!box) return;
-      box.addEventListener('click', async (e) => {
-        const b = e.target.closest('[data-ope]');
-        if (!b) return;
-        const ope = b.dataset.ope;
-        try {
-          if (ope === 'add') {
-            const name = m.querySelector('#dpNewDept').value.trim();
-            if (!name) return;
-            await dpiSend('/departments', 'POST', { name });
-            await loadPeople(); openDeptManage();
-          } else {
-            const row = b.closest('.dpi-dept-row');
-            const id = row.dataset.id;
-            if (ope === 'del') {
-              await dpiSend('/departments/' + id, 'DELETE');
-              await loadPeople(); openDeptManage();
-            } else if (ope === 'save') {
-              const name = row.querySelector('input').value.trim();
-              if (!name) return;
-              await dpiSend('/departments/' + id, 'PUT', { name });
-              await loadPeople(); openDeptManage();
-            }
-          }
-          say(L('已更新', 'Updated'));
-        } catch (err) { say(errText(err), 'warn'); }
-      });
     });
   }
 
@@ -1645,7 +2070,7 @@
       const acts = canWrite()
         ? `<button class="row-more" type="button" data-act="dpi-rule-more" data-id="${r.id}" title="${esc(L('更多', 'More'))}">${ic('more')}</button>`
         : '<span class="muted">—</span>';
-      return `<tr>
+      return `<tr${canWrite() ? ` class="dpi-click" data-act="dpi-rule-row" data-id="${r.id}"` : ''}>
         <td data-label="${esc(L('类型', 'Type'))}"><span class="chip">${esc(L(kl[0], kl[1]))}</span></td>
         <td data-label="${esc(L('匹配内容', 'Pattern'))}"><b class="mono dpi-pat" title="${esc(r.pattern)}">${esc(r.pattern)}</b></td>
         <td data-label="${esc(L('归类到', 'Mapped to'))}"><div class="dpi-cell dpi-app-cell">${appAvatar(r.app_id, r.app_name)}<div class="dpi-app-txt"><b>${esc(r.app_name || r.app_id)}</b><small>${esc(r.app_id)}${r.category ? ' · ' + esc(r.category) : ''}</small></div></div></td>
@@ -2437,6 +2862,41 @@
       loadCurrent();
       return;
     }
+    if (a === 'dpi-set-tab') {
+      const card = el.closest('.pg-set-card');
+      const tabName = el.dataset.tab || 'time';
+      R.setTab = tabName;
+      if (card) {
+        card.querySelectorAll('.panel-tab').forEach((b) => {
+          const on = b === el;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-selected', String(on));
+        });
+        card.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('on', p.dataset.panel === tabName));
+      }
+      return;
+    }
+    if (a === 'dpi-win-edit') { openDayWindowEdit(el.dataset.day); return; }
+    if (a === 'dpi-night-edit') { openNightEdit(); return; }
+    if (a === 'dpi-limit-edit') { openLimitEdit(el.dataset.key); return; }
+    if (a === 'dpi-th-edit') { openThresholdEdit(el.dataset.id); return; }
+    if (a === 'dpi-scenario') {
+      const val = el.dataset.scenario;
+      const cur = isHome() ? 'home' : 'enterprise';
+      if (val === cur) return;
+      (async () => {
+        try {
+          await dpiSend('/admin/settings', 'PUT', { scenario: val });
+          R.settings = null;
+          R.people = null;
+          // 通知类别按场景过滤：让 webUI 设置页下次进入时强制重拉 /api/notify
+          window.__notifySceneDirty = true;
+          say(L('已切换到', 'Switched to') + (val === 'home' ? L('家庭场景', 'Home') : L('企业场景', 'Enterprise')));
+          await loadPeople();
+        } catch (e) { say(errText(e), 'warn'); }
+      })();
+      return;
+    }
     if (a === 'dpi-range') {
       if (R.range === el.dataset.range) return;
       R.range = el.dataset.range;
@@ -2456,10 +2916,26 @@
     if (a === 'dpi-app') { openAppDetail(el.dataset.id); return; }
     if (a === 'dpi-app-icon-clear') { clearAppIcon(el.dataset.app); return; }
     if (a === 'dpi-app-icon') { pickAppIcon(el.dataset.app); return; }
-    if (a === 'dpi-pdept') { R.pdept = el.dataset.id || 'all'; R.ppage = 1; repaint(); return; }
-    if (a === 'dpi-person') { openPersonDetail(el.dataset.id); return; }
+    if (a === 'dpi-person') {
+      if (e.target.closest('[data-act="dpi-person-avatar"]')) return;
+      openPersonDetail(el.dataset.id); return;
+    }
+    if (a === 'dpi-person-avatar') {
+      e.stopPropagation();
+      // 从详情弹窗 data-name 或成员列表按 id 取名字
+      let name = el.dataset.name || '';
+      if (!name) {
+        const P = R.people;
+        const p = P && (P.people || []).find((x) => String(x.id) === String(el.dataset.id));
+        name = p ? p.name : '';
+      }
+      pickPersonAvatar(el.dataset.id, name);
+      return;
+    }
     if (a === 'dpi-person-add') { openPersonEdit(null); return; }
-    if (a === 'dpi-depts') { openDeptManage(); return; }
+    if (a === 'dpi-ptab') { R.ptab = el.dataset.tab === 'group' ? 'group' : 'member'; repaint(); return; }
+    if (a === 'dpi-dept-add') { openDeptEdit(null); return; }
+    if (a === 'dpi-dept-edit') { openDeptEdit(el.dataset.id); return; }
     if (a === 'dpi-bind') { openBind(el.dataset.host, el.dataset.name); return; }
     if (a === 'dpi-dkind') { R.dkind = el.dataset.kind; R.dpage = 1; loadDest(); return; }
     if (a === 'dpi-dest-row') { openDestHosts(el.dataset.dest, el.dataset.merge === '1'); return; }
@@ -2493,6 +2969,11 @@
     if (a === 'dpi-proxy-page') { R.rypage = Math.max(1, Number(el.dataset.page) || 1); repaint(); return; }
     if (a === 'dpi-unk-page') { R.upage = Math.max(1, Number(el.dataset.page) || 1); repaint(); return; }
     if (a === 'dpi-rule-add') { openRuleModal(null); return; }
+    if (a === 'dpi-rule-row') {
+      const r = (R.rules || []).find((x) => String(x.id) === String(el.dataset.id));
+      if (r) openRuleModal(r);
+      return;
+    }
     if (a === 'dpi-rule-more') { openRuleMenu(el.dataset.id, el); return; }
     if (a === 'dpi-reclass') {
       confirmModal(L('重算历史分类', 'Reclassify history'), esc(L('按当前识别库与规则重算历史流量归属，可能需要一些时间。', 'Recalculate historical traffic with current rules. May take a while.')), false, async () => {
@@ -2536,7 +3017,8 @@
   /* 勾选事件（委托）：未识别域名 */
   function onChange(e) {
     if (!onPage()) return;
-    const cb = e.target.closest && e.target.closest('[data-unk]');
+    const t = e.target;
+    const cb = t.closest && t.closest('[data-unk]');
     if (!cb) return;
     if (cb.checked) R.unknownSel.add(cb.dataset.unk); else R.unknownSel.delete(cb.dataset.unk);
     repaint();
