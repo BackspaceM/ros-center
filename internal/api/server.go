@@ -74,6 +74,9 @@ type Server struct {
 	// 审计推送的"已尝试"记忆：渠道失败时避免刷屏，配置变更时清空以立即重推。
 	auditMu        sync.RWMutex
 	auditAttempted map[string]bool
+	// 通知配置的读-改-写串行化：saveNotify 用固定 tmp 文件名，并发写会争用
+	// 同一个临时文件导致 rename 报 no such file or directory。整段 load→改→save 加锁。
+	notifyMu sync.Mutex
 }
 
 func NewServer(cfg Config) *Server {

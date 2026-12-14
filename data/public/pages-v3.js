@@ -320,6 +320,9 @@
         // 等级按钮保存后同步本地 levels 缓存（bindKindLevelButtons 已处理），无需额外动作
         modal.querySelectorAll('.nkb-cfg-sw').forEach((lbl) => {
           lbl.onclick = (e) => {
+            /* label 内嵌 checkbox：必须阻止默认转发，否则点击会触发两次 onclick（真实点击 + input 冒泡），
+               状态切回原值，表现为开关“打不开”，还会制造并发保存。checked 由下方 JS 显式设置。 */
+            e.preventDefault();
             e.stopPropagation();
             const kind = lbl.dataset.kind;
             const N = WEBUI.notify || {};
@@ -332,6 +335,9 @@
             lbl.closest('.nkb-cfg-row').classList.toggle('on', next);
             N.rules = Object.assign({}, N.rules, { bellKinds: Object.assign({}, r.bellKinds) });
             saveNotifyInline(r);
+            /* 即时重绘通知卡：分类行的「N 进入」计数是生成 DOM 时算出来的静态文本，
+               不重绘就要刷新浏览器才更新。弹窗在 body 下、不在 #pgNotifyBody 内，不受影响。 */
+            paintNotifyCardOnly();
           };
         });
       },
@@ -394,6 +400,9 @@
         bindKindLevelButtons(modal);
         modal.querySelectorAll('.nkb-cfg-sw').forEach((lbl) => {
           lbl.onclick = (e) => {
+            /* label 内嵌 checkbox：必须阻止默认转发，否则点击会触发两次 onclick（真实点击 + input 冒泡），
+               状态切回原值，表现为开关“打不开”，还会制造并发保存。checked 由下方 JS 显式设置。 */
+            e.preventDefault();
             e.stopPropagation();
             const kind = lbl.dataset.kind;
             const key = pushKindKey(kind);
@@ -413,6 +422,8 @@
             const X = WEBUI.notify || {};
             X.rules = Object.assign({}, X.rules, { kinds: Object.assign({}, r.kinds) });
             saveNotifyInline(r);
+            /* 即时重绘通知卡：分类行的「N 推送」计数同上，不重绘就要刷新浏览器才更新。 */
+            paintNotifyCardOnly();
           };
         });
       },

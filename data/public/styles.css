@@ -234,8 +234,7 @@
   --on-accent: #0d0f12;
 }
 :root[data-theme="liquid"] .card,
-:root[data-theme="liquid"] .panel,
-:root[data-theme="liquid"] .modal {
+:root[data-theme="liquid"] .panel {
   border-radius: 14px; border-color: var(--glass-edge); box-shadow: var(--glass-shadow);
   background-image: linear-gradient(145deg, var(--glass-hi), transparent 46%);
 }
@@ -777,15 +776,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .badge-demo { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 4px 11px; font-size: 11px; font-weight: 600; background: var(--amber-soft); color: var(--amber); }
 .badge-demo .d { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
-/* ---------- 14. 弹窗 / 表单 ---------- */
-.modal-mask { position: fixed; inset: 0; background: rgba(20, 26, 36, .42); display: grid; place-items: center; z-index: 100; padding: 20px; backdrop-filter: blur(2px); }
-.modal { background: var(--card-base, var(--card)); border-radius: 10px; width: min(580px, 100%); max-height: 88vh; overflow: auto; box-shadow: 0 24px 64px rgba(10, 20, 40, .2); border: 1px solid var(--panel-border); transform: translateZ(0); }
-.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px; border-bottom: 1px solid var(--line); }
-.modal-head h3 { margin: 0; font-size: 16px; font-weight: 600; }
-.modal-head button { border: 0; background: none; font-size: 20px; color: var(--muted); line-height: 1; border-radius: 5px; padding: 2px 6px; }
-.modal-head button:hover { background: var(--soft); color: var(--ink); }
-.modal-body { padding: 20px 22px; }
-.modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--line); background: var(--soft); }
+/* ---------- 14. 表单 ---------- */
+/* 旧式弹窗（.modal-mask/.modal/.modal-head/.modal-body/.modal-foot）已全量迁移到 UI v2，
+   样式与 modalIn 动画一并移除；新式弹窗见 ui-v2.css（.ui-backdrop/.ui-modal）。 */
 .form-row { display: grid; grid-template-columns: 140px 1fr; gap: 14px; align-items: start; margin-bottom: 16px; }
 .form-row label { font-size: 12.5px; color: var(--muted); padding-top: 9px; font-weight: 500; }
 .form-row label .req { color: var(--red); }
@@ -799,8 +792,8 @@ tbody tr:last-child td { border-bottom: 0; }
 .form-check { display: flex; align-items: center; gap: 8px; height: 36px; }
 .form-check input { width: 15px; height: 15px; accent-color: var(--blue); }
 .form-hint { margin: 5px 0 0; font-size: 11px; color: var(--muted); }
-.modal-note { font-size: 12.5px; color: var(--muted); line-height: 1.7; }
-.modal-note b { color: var(--ink); }
+.ui-note { font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+.ui-note b { color: var(--ink); }
 .code { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 11px 13px; font: 11.5px/1.7 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; color: var(--ink); max-height: 170px; overflow: auto; }
 .note-card { border-radius: 6px; padding: 12px 15px; font-size: 12px; line-height: 1.7; margin-bottom: 18px; background: var(--blue-soft); color: var(--ink); }
 .note-card.warn { background: var(--amber-soft); }
@@ -999,13 +992,13 @@ tr.row-fail td { color: var(--red); }
 
 /* 网络设备编辑弹窗：分区卡片式，去掉平铺表单的拥挤感。
    内容较长时只滚动中间区，标题（编辑网络设备）与右上角 X 关闭按钮、底部保存栏保持固定可见。 */
-#modal:has(.topo-editor) {
-  width: min(720px, 100%);
+.ui-modal:has(.topo-editor) {
+  width: min(720px, 100%); max-width: min(720px, 100%);
   display: flex; flex-direction: column; overflow: hidden;
 }
-#modal:has(.topo-editor) .modal-head { flex: none; }
-#modal:has(.topo-editor) .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-#modal:has(.topo-editor) .modal-foot { flex: none; }
+.ui-modal:has(.topo-editor) .ui-modal-head { flex: none; }
+.ui-modal:has(.topo-editor) .ui-modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ui-modal:has(.topo-editor) .ui-modal-foot { flex: none; }
 .topo-editor { display: flex; flex-direction: column; gap: 12px; }
 .te-sec { border: 1px solid var(--line); border-radius: 11px; background: var(--card); overflow: hidden; }
 .te-sec-head { display: flex; align-items: center; gap: 11px; padding: 11px 15px; background: var(--soft); border-bottom: 1px solid var(--line); }
@@ -1178,8 +1171,6 @@ tr.row-fail td { color: var(--red); }
 @media (max-width:560px) { .col-gradio { grid-template-columns:1fr; } }
 .topo-fx-name { color: var(--blue); }
 .btn:active { transform: scale(.97); }
-.modal { animation: modalIn .22s cubic-bezier(.2,.8,.2,1); }
-@keyframes modalIn { from { opacity: 0; transform: translateY(10px) scale(.985); } }
 
 /* ---------- 17. 主题切换过渡：只在切换的 420ms 内启用 ---------- */
 .theme-switching, .theme-switching *, .theme-switching *::before, .theme-switching *::after {

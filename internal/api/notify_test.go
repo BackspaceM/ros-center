@@ -1,7 +1,12 @@
 package api
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -120,5 +125,44 @@ func TestMemberTagDedupKey(t *testing.T) {
 	s2 := memberTagDedupKey("enterprise:stock_work", "张三", 480, "seconds")
 	if s1 != s2 {
 		t.Fatalf("秒数类同一天应聚合为同一 key: %q != %q", s1, s2)
+	}
+}
+
+// TestSaveNotifyConcurrent 验证并发保存不会因共用临时文件而在 rename 时报
+// "no such file or directory"（对应线上速点导致的写入失败）。
+func TestSaveNotifyConcurrent(t *testing.T) {
+	dir := t.TempDir()
+	s := &Server{cfg: Config{DataDir: dir}, auditAttempted: map[string]bool{}}
+	const n = 24
+	errs := make(chan error, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			d := notifyDoc{Rules: defaultNotifyRules()}
+			d.Channels = []notifyChannel{{ID: "c", Type: "bark", Name: "bark", Enabled: true, URL: "https://example.com/" + strconv.Itoa(i)}}
+			errs <- s.saveNotify(d)
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("并发写入不应失败: %v", err)
+		}
+	}
+	// 最终文件必须是可解析的完整 JSON，且没有残留 .tmp 文件。
+	b, err := os.ReadFile(s.notifyFile())
+	if err != nil {
+		t.Fatalf("读取 notify.json 失败: %v", err)
+	}
+	var got notifyDoc
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatalf("notify.json 不是合法 JSON: %v", err)
+	}
+	matches, _ := filepath.Glob(filepath.Join(dir, ".notify-*.tmp"))
+	if len(matches) != 0 {
+		t.Fatalf("不应残留临时文件: %v", matches)
 	}
 }

@@ -226,23 +226,8 @@ body.ui-v2 .content:not(.dash) .scope-note {
 }
 body.ui-v2 .content:not(.dash) .scope-note svg { width: 15px; height: 15px; flex: none; color: var(--v2-accent); }
 
-/* ---------- 弹窗统一设计稿风格 ---------- */
-body.ui-v2 .modal-mask { background: rgba(16, 24, 40, .38); backdrop-filter: blur(2px); }
-body.ui-v2 .modal {
-  background: var(--v2-surface); border: 1px solid var(--v2-line); border-radius: 14px;
-  box-shadow: var(--v2-shadow-pop); color: var(--v2-ink);
-}
-body.ui-v2 .modal-head { padding: 18px 20px 12px; border-bottom: 1px solid var(--v2-line-soft); }
-body.ui-v2 .modal-head h3 { margin: 0; font-size: 15px; font-weight: 650; }
-body.ui-v2 .modal-body { padding: 18px 20px; font-size: 12px; color: var(--v2-ink-2); }
-body.ui-v2 .modal-foot { padding: 12px 20px 18px; display: flex; justify-content: flex-end; gap: 8px; }
-body.ui-v2 .modal input, body.ui-v2 .modal select, body.ui-v2 .modal textarea {
-  border: 1px solid var(--v2-line); border-radius: 7px; background: var(--v2-surface);
-  color: var(--v2-ink); padding: 7px 9px; font-size: 12px; outline: 0;
-}
-body.ui-v2 .modal input:focus, body.ui-v2 .modal select:focus, body.ui-v2 .modal textarea:focus {
-  border-color: var(--v2-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--v2-accent) 12%, transparent);
-}
+/* 旧式弹窗（.modal-*）已全量迁移到 UI v2，原弹窗样式块已移除；
+   新式弹窗样式见 ui-v2.css，字段样式见 .ui-field。 */
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1180px) {

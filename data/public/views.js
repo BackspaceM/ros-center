@@ -162,21 +162,19 @@ function openLinkSettings(d) {
       <span class="ui-row-main"><b>${esc(i.name)}</b><small>${esc(i.comment || i.type)}</small></span>
       <input type="number" min="1" max="100000" step="1" value="${cap}" data-cap="${esc(i.name)}" style="width:92px"> <small>${t('link_capacity')}</small></label>`;
   }).join('');
-  openModal(t('link_settings'), `<div class="ui-intro"><div class="ui-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h16M4 8h10M4 16h10"/></svg></div>
+  UI.openModal({ title: t('link_settings'), body: `<div class="ui-intro"><div class="ui-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h16M4 8h10M4 16h10"/></svg></div>
       <div><b>${esc(L('链路利用率', 'Link utilization'))}</b><p>${esc(L('勾选要显示的链路并填写带宽（最多 4 条），带宽默认取路由器协商速率。', 'Pick up to 4 links and set their capacity (defaults to the negotiated interface speed).'))}</p></div></div>
-    <div class="ui-list">${rows || `<div class="empty">${t('no_data')}</div>`}</div>`,
-    `<span class="ui-summary">${esc(L('最多 ', 'Up to '))}4 ${esc(L('条', 'links'))}</span>
-     <button class="btn" data-close type="button">${t('cancel')}</button><button class="btn primary" data-save type="button">${t('confirm')}</button>`,
-    (m) => {
-      m.querySelector('[data-close]').onclick = closeModal;
+    <div class="ui-list">${rows || `<div class="empty">${t('no_data')}</div>`}</div>`, foot: `<span class="ui-summary">${esc(L('最多 ', 'Up to '))}4 ${esc(L('条', 'links'))}</span>
+     <button class="btn" data-close type="button">${t('cancel')}</button><button class="btn primary" data-save type="button">${t('confirm')}</button>`, onMount: (m) => {
+      m.querySelector('[data-close]').onclick = UI.closeModal;
       m.querySelector('[data-save]').onclick = () => {
         const chosen = [...m.querySelectorAll('[data-link]')].filter((c) => c.checked)
           .slice(0, 4).map((c) => ({ name: c.dataset.link,
             capMbps: Math.max(1, Number(m.querySelector(`[data-cap="${c.dataset.link}"]`)?.value) || 1000) }));
         localStorage.setItem(LINKS_KEY(), JSON.stringify(chosen));
-        closeModal(); renderDashboard();
+        UI.closeModal(); renderDashboard();
       };
-    });
+    } });
 }
 function dashQualityBlock() {
   const rows = (state.quality && state.quality.rows) || [];
@@ -275,21 +273,18 @@ function applyDashboardLayout() {
 function openDashboardBlocks() {
   const prefs = dashPrefs(), hidden = new Set(prefs.hidden);
   const rows = DASH_BLOCKS.map(([id, label]) => `<label class="ui-row"><input type="checkbox" data-block-toggle="${id}" ${hidden.has(id) ? '' : 'checked'}><span class="ui-row-main"><b>${esc(label())}</b><small>${esc(id)}</small></span></label>`).join('');
-  openModal(L('仪表盘块', 'Dashboard blocks'),
-    `<div class="ui-intro"><div class="ui-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
+  UI.openModal({ title: L('仪表盘块', 'Dashboard blocks'), body: `<div class="ui-intro"><div class="ui-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
        <div><b>${esc(L('选择要显示的块', 'Choose dashboard blocks'))}</b><p>${esc(L('勾选要显示的块；拖动画面中的块可调整顺序。设置按设备保存。', 'Pick visible blocks; drag blocks on the dashboard to reorder. Saved per device.'))}</p></div></div>
-     <div class="ui-list">${rows}</div>`,
-    `<span class="ui-summary">${esc(L('共 ', ''))}${DASH_BLOCKS.length}${esc(L(' 个块', ' blocks'))}</span>
-     <button class="btn" data-close type="button">${esc(t('cancel'))}</button><button class="btn primary" data-save type="button">${esc(t('confirm'))}</button>`,
-    (m) => {
-      m.querySelector('[data-close]').onclick = closeModal;
+     <div class="ui-list">${rows}</div>`, foot: `<span class="ui-summary">${esc(L('共 ', ''))}${DASH_BLOCKS.length}${esc(L(' 个块', ' blocks'))}</span>
+     <button class="btn" data-close type="button">${esc(t('cancel'))}</button><button class="btn primary" data-save type="button">${esc(t('confirm'))}</button>`, onMount: (m) => {
+      m.querySelector('[data-close]').onclick = UI.closeModal;
       m.querySelector('[data-save]').onclick = () => {
         const hide = [...m.querySelectorAll('[data-block-toggle]')].filter((c) => !c.checked).map((c) => c.dataset.blockToggle);
         const order = [...document.querySelectorAll('[data-block]')].map((b) => b.dataset.block);
         localStorage.setItem(dashPrefsKey(), JSON.stringify({ order, hidden: hide }));
-        closeModal(); renderDashboard();
+        UI.closeModal(); renderDashboard();
       };
-    });
+    } });
 }
 
 function emptyRow(cols) { return `<tr><td colspan="${cols}" style="text-align:center;padding:36px;color:var(--muted)">${t('no_data')}</td></tr>`; }

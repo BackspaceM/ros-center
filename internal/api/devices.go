@@ -51,6 +51,22 @@ func deviceIDExists(devices []device, id string) bool {
 	return false
 }
 
+// validDeviceID 校验设备 ID 是否合法。规则必须与 deviceIDFromName 保持一致：
+// 设备 ID 是保留中文的可读名称，仅允许 Unicode 字母、数字、_ 和 -。
+// 注意不能用 ASCII 正则（^[a-zA-Z0-9_-]+$），否则中文名设备（如「测试路由1」）会被误判为非法。
+func validDeviceID(id string) bool {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false
+	}
+	for _, r := range id {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
 type device struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -506,6 +522,16 @@ func (s *Server) handleConfigGet(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row)
 	}
+	/* WireGuard peer 在 RouterOS 里的真实字段是 endpoint-address，而前端 schema
+	   历史上用的是 endpoint。这里补一个别名，保证列表与编辑回填能读到对端地址，
+	   同时保留原始 endpoint-address 字段不变，不影响其它 section。 */
+	if section == "wgPeers" {
+		for i := range rows {
+			if v, ok := rows[i]["endpoint-address"]; ok {
+				rows[i]["endpoint"] = v
+			}
+		}
+	}
 	if section == "connections" || section == "connections6" {
 		for i := range rows {
 			rows[i] = normalizeConnectionRow(rows[i])
@@ -637,7 +663,14 @@ func (s *Server) handleConfigPost(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(k) == "" || strings.Contains(k, "=") {
 			continue
 		}
-		words = append(words, "="+k+"="+s.str(values[k]))
+		/* WireGuard peer 的 endpoint 在 RouterOS 里叫 endpoint-address；
+		   前端 schema 沿用历史键名 endpoint，这里在写命令时映射，避免
+		   “unknown parameter endpoint”。空值照常提交以便清空该字段。 */
+		key := k
+		if section == "wgPeers" && k == "endpoint" {
+			key = "endpoint-address"
+		}
+		words = append(words, "="+key+"="+s.str(values[k]))
 	}
 	reply, err := c.Exec(words...)
 	if err != nil {

@@ -121,9 +121,7 @@ function openColumnSettings(sec) {
   const bodyHtml = isLease
     ? intro + toolbar + listHtml
     : `<div class="col-editor"><p class="col-editor-tip">${esc(L('勾选要显示的字段；要调整顺序，请直接在表格上拖动表头。设置按当前设备与分类保存。', 'Pick visible columns; drag the table headers directly to reorder. Saved per device and section.'))}</p>${toolbar}${listHtml}</div>`;
-  openModal(L('表头字段', 'Table columns'), bodyHtml,
-    `<button class="btn" data-reset type="button">${esc(L('恢复默认', 'Reset'))}</button><button class="btn" data-close type="button">${esc(t('cancel'))}</button><button class="btn primary" data-save type="button">${esc(t('confirm'))}</button>`,
-    (m) => {
+  UI.openModal({ title: L('表头字段', 'Table columns'), body: bodyHtml, foot: `<button class="btn" data-reset type="button">${esc(L('恢复默认', 'Reset'))}</button><button class="btn" data-close type="button">${esc(t('cancel'))}</button><button class="btn primary" data-save type="button">${esc(t('confirm'))}</button>`, onMount: (m) => {
       m.querySelectorAll('[data-col]').forEach((c) => {
         c.onchange = () => { c.checked ? checked.add(c.dataset.col) : checked.delete(c.dataset.col); if (isLease) c.closest('.col-gcard').classList.toggle('checked', c.checked); };
       });
@@ -136,16 +134,16 @@ function openColumnSettings(sec) {
       if (ca) ca.onclick = () => { m.querySelectorAll('[data-col]').forEach((c) => { c.checked = true; c.onchange(); }); };
       if (cn) cn.onclick = () => { m.querySelectorAll('[data-col]').forEach((c) => { c.checked = false; c.onchange(); }); };
       m.querySelector('[data-reset]').onclick = () => {
-        localStorage.removeItem(colsKey(sec)); closeModal(); renderConfigPage(sec);
+        localStorage.removeItem(colsKey(sec)); UI.closeModal(); renderConfigPage(sec);
       };
-      m.querySelector('[data-close]').onclick = closeModal;
+      m.querySelector('[data-close]').onclick = UI.closeModal;
       m.querySelector('[data-save]').onclick = () => {
         const keys = order.filter((k) => checked.has(k));
         if (!keys.length) { toast(L('至少保留一列', 'Keep at least one column'), 'err'); return; }
         localStorage.setItem(colsKey(sec), JSON.stringify(keys));
-        closeModal(); renderConfigPage(sec);
+        UI.closeModal(); renderConfigPage(sec);
       };
-    });
+    } });
 }
 
 /* 表头直接拖动排序：所有配置表通用，顺序按设备+分类保存 */
@@ -538,7 +536,7 @@ function openLeaseForm(sec, row) {
     </div>`;
   const foot = `<span class="picker-summary">${esc(L('共 ', ''))}${fields.length}${esc(L(' 个字段', ' fields'))}</span>
     <button class="btn" data-close type="button">${esc(t('cancel'))}</button><button class="btn primary" id="leaseSave" type="button">${esc(t('save'))}</button>`;
-  openModal((isEdit ? t('edit_title') : t('add_title')) + ' · ' + tx(sec.title), body, foot, (m) => {
+  UI.openModal({ title: (isEdit ? t('edit_title') : t('add_title')) + ' · ' + tx(sec.title), body: body, foot: foot, onMount: (m) => {
     /* 服务端下拉：从当前路由读取 DHCP 服务端列表 */
     loadDhcpServers().then((names) => {
       const sel = m.querySelector('[data-dhcp-server-select]');
@@ -570,11 +568,11 @@ function openLeaseForm(sec, row) {
       if (isEdit) payload.ids = [row['.id']];
       try {
         const r = await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        closeModal(); toast(`${t('saved_ok')} (${r.changed || 1})`, 'ok');
+        UI.closeModal(); toast(`${t('saved_ok')} (${r.changed || 1})`, 'ok');
         await loadRows(sec); renderConfigPage(sec);
       } catch (e) { toast(e.message, 'err'); }
     };
-  });
+  } });
 }
 
 /* ================= 新增 / 编辑表单 ================= */
@@ -615,16 +613,14 @@ function openForm(sec, row) {
     <div class="lease-form-wrap"><div class="lease-group"><div class="lease-group-title"><i style="background:var(--blue)"></i>${esc(L('配置字段', 'Configuration fields'))} <small>${esc(L('RouterOS 字段', 'RouterOS fields'))}</small></div>
       <div class="lease-grid" id="formGrid">${fields.map(inputFor).join('')}</div></div></div>`;
   const introHtml = body;
-  openModal((isEdit ? t('edit_title') : t('add_title')) + ' · ' + tx(sec.title), introHtml,
-    `<span class="ui-summary">${esc(L('共 ', ''))}${fields.length}${esc(L(' 个字段', ' fields'))}</span>
-     <button class="btn" data-cancel>${t('cancel')}</button><button class="btn primary" data-save>${t('save')}</button>`,
-    (m) => {
+  UI.openModal({ title: (isEdit ? t('edit_title') : t('add_title')) + ' · ' + tx(sec.title), body: introHtml, foot: `<span class="ui-summary">${esc(L('共 ', ''))}${fields.length}${esc(L(' 个字段', ' fields'))}</span>
+     <button class="btn" data-cancel>${t('cancel')}</button><button class="btn primary" data-save>${t('save')}</button>`, onMount: (m) => {
       const fs = m.querySelector('#formSearch');
       if (fs) fs.oninput = () => {
         const q = fs.value.trim().toLowerCase();
         m.querySelectorAll('#formGrid .lease-card').forEach((c) => { c.style.display = !q || (c.dataset.name || '').includes(q) ? '' : 'none'; });
       };
-      m.querySelector('[data-cancel]').onclick = closeModal;
+      m.querySelector('[data-cancel]').onclick = UI.closeModal;
       m.querySelectorAll('[data-keygen]').forEach((b) => b.onclick = () => {
         if (!window.WGKey) { toast(L('密钥生成器未加载', 'Key generator unavailable'), 'err'); return; }
         const kp = WGKey.keypair();
@@ -649,10 +645,10 @@ function openForm(sec, row) {
         }
         const payload = { section: sec.id, action: isEdit ? 'set' : 'add', values };
         if (isEdit) payload.ids = [row['.id']];
-        try { const r = await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); closeModal(); toast(`${t('saved_ok')} (${r.changed || 1})`, 'ok'); await loadRows(sec); if (sec.singleton) renderSingletonPage(sec); else renderConfigPage(sec); }
+        try { const r = await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); UI.closeModal(); toast(`${t('saved_ok')} (${r.changed || 1})`, 'ok'); await loadRows(sec); if (sec.singleton) renderSingletonPage(sec); else renderConfigPage(sec); }
         catch (e) { toast(e.message, 'err'); }
       };
-    });
+    } });
 }
 function fieldOptions(sec) {
   return { interfaces: (state.latest && state.latest.ifaces || []).map((i) => i.name) };
@@ -728,17 +724,14 @@ async function openWireguardQr(row, sec) {
     ${field(t('wg_psk'), txt('wgPsk', L('可留空 / auto', 'optional / auto')))}
     ${field(t('wg_keepalive'), txt('wgKeepalive', '25'))}
     ${field(t('wg_responder'), `<div class="form-check"><input type="checkbox" id="wgResponder" ${defaults.wgResponder ? 'checked' : ''}></div>`)}`;
-  openModal(t('wg_qr_title'),
-    `<div class="ui-intro"><div class="ui-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM19 19h2v2h-2z"/></svg></div>
+  UI.openModal({ title: t('wg_qr_title'), body: `<div class="ui-intro"><div class="ui-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM19 19h2v2h-2z"/></svg></div>
        <div><b>${esc(t('wg_qr_title'))}</b><p>${esc(t('wg_qr_sub'))}</p></div></div>
      <div class="wg-grid"><div class="wg-form">${form}</div>
        <div class="wg-qr-box"><canvas id="wgQrCanvas" width="220" height="220"></canvas>
          <div class="tag blue" style="margin-top:8px">WireGuard</div></div></div>
-     <div class="modal-note" style="margin-top:8px;font-size:11px">${t('wg_qr_tip')}</div>
-     <textarea id="wgConf" class="code" readonly style="width:100%;min-height:132px;margin-top:10px"></textarea>`,
-    `<span class="ui-summary">${esc(L('扫码导入，或下载配置', 'Scan to import, or download'))}</span>
-     <button class="btn" data-close>${t('cancel')}</button><button class="btn" id="wgSave">${t('wg_save_peer')}</button><button class="btn" id="wgCopy">${t('wg_copy')}</button><button class="btn primary" id="wgDownload">${t('wg_download')}</button>`,
-    (m) => {
+     <div class="ui-note" style="margin-top:8px;font-size:11px">${t('wg_qr_tip')}</div>
+     <textarea id="wgConf" class="code" readonly style="width:100%;min-height:132px;margin-top:10px"></textarea>`, foot: `<span class="ui-summary">${esc(L('扫码导入，或下载配置', 'Scan to import, or download'))}</span>
+     <button class="btn" data-close>${t('cancel')}</button><button class="btn" id="wgSave">${t('wg_save_peer')}</button><button class="btn" id="wgCopy">${t('wg_copy')}</button><button class="btn primary" id="wgDownload">${t('wg_download')}</button>`, onMount: (m) => {
       m.style.width = 'min(900px, 100%)';
       const qr = window.QRCode || window.ROSQR;
       const val = (id) => { const el = m.querySelector('#' + id); return el ? (el.type === 'checkbox' ? el.checked : String(el.value).trim()) : ''; };
@@ -794,7 +787,7 @@ async function openWireguardQr(row, sec) {
           }
         } catch (e) { toast(e.message, 'err'); }
       };
-    });
+    } });
 }
 
 /* ================= 多设备管理 ================= */

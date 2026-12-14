@@ -653,7 +653,19 @@
 
   function html() {
     const r = rateSources();
-    return `<div class="page-head"><div><h1>${esc(L('接口与地址', 'Interfaces & addresses'))}</h1></div></div>
+    /* 页头副标题：与 DHCP 页同款口径，切页时不突兀。 */
+    const ifs = ifaceBase();
+    const online = ifs.filter((x) => { const l = ifaceRaw(x.name); return (x.running === 'true' || (l && l.running === 'true')) && x.disabled !== 'true'; }).length;
+    const v4n = (IV.data.ipAddresses || []).length, v6n = (IV.data.ipv6Addresses || []).length;
+    const meta = [
+      L('主路由', 'Main router'), 'RouterOS',
+      ifs.length + ' ' + L('个接口', 'interfaces') + ' · ' + online + ' ' + L('在线', 'online'),
+      wanNames().length + ' ' + L('个 WAN', 'WANs'),
+      (v4n + v6n) + ' ' + L('个 IP 地址', 'IP addresses'),
+    ];
+    return `<div class="page-head"><div><h1>${esc(L('接口与地址', 'Interfaces & addresses'))}</h1>
+      <div class="meta">${meta.map((m, i) => (i ? '<span class="sep"></span>' : '') + `<span${i >= 2 ? ' class="hide-sm"' : ''}>${esc(m)}</span>`).join('')}</div></div>
+      <div class="actions"><span class="live"><span class="dot"></span>${esc(relTime(IV.loadedAt))}</span></div></div>
     ${IV.err ? `<div class="notice" style="color:var(--v2-red)">${ex(IV.err)}</div>` : ''}
     <div class="grid align-start">
       ${kpisHtml(r)}

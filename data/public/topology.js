@@ -1715,7 +1715,7 @@
     const foot = `<span class="ui-summary" id="rateSummary"></span>
       <button class="btn" data-close type="button">${esc(L('取消', 'Cancel'))}</button>
       <button class="btn primary" id="rateSave" type="button">${esc(L('保存', 'Save'))}</button>`;
-    openModal(L('批量设置按 IP 测速', 'Batch set per-IP monitoring'), body, foot, (m) => {
+    UI.openModal({ title: L('批量设置按 IP 测速', 'Batch set per-IP monitoring'), body: body, foot: foot, onMount: (m) => {
       const boxes = [...m.querySelectorAll('[data-rate-id]')];
       const summary = m.querySelector('#rateSummary');
       const picked = m.querySelector('#ratePicked');
@@ -1737,7 +1737,7 @@
       };
       search.oninput = applyFilter;
       clearBtn.onclick = () => { search.value = ''; applyFilter(); search.focus(); };
-      m.querySelector('[data-close]').onclick = closeModal;
+      m.querySelector('[data-close]').onclick = UI.closeModal;
       m.querySelector('#rateSave').onclick = async () => {
         const chosen = new Set(boxes.filter((b) => b.checked).map((b) => b.dataset.rateId));
         const list = ((data && data.custom) || []).slice();
@@ -1751,10 +1751,10 @@
           item.ipRate = want;
           if (idx >= 0) list[idx] = item; else list.push(item);
         }
-        if (await saveCustom(list)) { closeModal(); toast(L('测速设备已更新', 'Monitoring devices updated'), 'ok'); syncIpAllSwitch(); }
+        if (await saveCustom(list)) { UI.closeModal(); toast(L('测速设备已更新', 'Monitoring devices updated'), 'ok'); syncIpAllSwitch(); }
       };
       setTimeout(() => search.focus(), 50);
-    });
+    } });
   }
 
   function openEditor(node) {
@@ -1783,10 +1783,10 @@
           ${field(L('备注', 'Comment'), roVal(leaseComment, L('未匹配 DHCP 租约', 'No matching DHCP lease')), L('自动读取 DHCP 租约的 comment，不可修改；如需修改请到「DHCP 与 DNS」页', 'Read from the DHCP lease comment and read-only; edit it in DHCP & DNS'))}
         </div>
         <div class="te-grid-2">
-          ${field(L('类型', 'Type'), `<select id="tnType">${TYPES.map((tp) => `<option value="${tp}"${node.type === tp ? ' selected' : ''}>${esc(typeLabel(tp))}</option>`).join('')}</select>`)}
+          ${field(L('MAC 地址', 'MAC address'), roVal(node.mac, L('未发现 MAC', 'No MAC')), L('设备唯一标识，来自 DHCP 租约 / 邻居发现，是租约匹配的锚点，不可编辑', 'Unique device identity from DHCP leases / neighbours; it is the lease match key and read-only'))}
           ${field(L('IP / 地址', 'IP / address'), roVal(node.ip, L('未发现地址', 'No address')), L('以 DHCP 租约为准（按 MAC 匹配），随租约自动变化，不可编辑；如需改地址请到「DHCP 与 DNS」页修改租约', 'Authoritative from the DHCP lease (matched by MAC), auto-updates with the lease and read-only; edit the lease in DHCP & DNS to change the address'))}
         </div>
-        ${field(L('MAC 地址', 'MAC address'), roVal(node.mac, L('未发现 MAC', 'No MAC')), L('设备唯一标识，来自 DHCP 租约 / 邻居发现，是租约匹配的锚点，不可编辑', 'Unique device identity from DHCP leases / neighbours; it is the lease match key and read-only'))}`)}
+        ${field(L('类型', 'Type'), `<select id="tnType">${TYPES.map((tp) => `<option value="${tp}"${node.type === tp ? ' selected' : ''}>${esc(typeLabel(tp))}</option>`).join('')}</select>`)}`)}
       ${section('2', L('层级与连接', 'Hierarchy & links'), L('决定设备在拓扑中的位置与连线', 'Where the device sits and how it connects'), `
         ${field(L('层级关系', 'Hierarchy'), `<select id="tnRelation">
           <option value="child"${relationDefault === 'child' ? ' selected' : ''}>${esc(L('作为目标设备的下级', 'Child of selected device'))}</option>
@@ -1824,7 +1824,7 @@
     </div>`;
     const foot = `<span class="ui-summary">${esc(L('共 ', ''))}4 ${esc(L('个分区', ' sections'))}</span>
       <button class="btn" data-close type="button">${esc(L('取消', 'Cancel'))}</button><button class="btn primary" id="tnSave" type="button">${esc(L('保存', 'Save'))}</button>`;
-    openModal(L('编辑网络设备', 'Edit network device'), body, foot, () => {
+    UI.openModal({ title: L('编辑网络设备', 'Edit network device'), body: body, foot: foot, onMount: () => {
       $('tnIconFile').onchange = (e) => uploadIcon(e.target.files[0]);
       $('tnIconClear').onclick = () => selectIcon('', '');
       $('tnIconRefresh').onclick = () => loadIconLib();
@@ -1876,10 +1876,10 @@
             if (ti >= 0) custom[ti] = { ...custom[ti], parent: item.id }; else custom.push(override);
           }
         }
-        if (await saveCustom(custom)) { closeModal(); selectedId = item.id; toast(L('已保存', 'Saved'), 'ok'); }
+        if (await saveCustom(custom)) { UI.closeModal(); selectedId = item.id; toast(L('已保存', 'Saved'), 'ok'); }
       };
       setTimeout(() => { const el = $('tnType'); if (el) el.focus(); }, 40);
-    });
+    } });
   }
 
 /* 窗口宽度变化后按新画布宽度重排，避免手机/分屏时拓扑被整体压得过小 */

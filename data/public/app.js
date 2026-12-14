@@ -727,33 +727,19 @@ async function doLogout() {
   location.href = '/login.html';
 }
 
-/* ================= 弹窗 ================= */
-function openModal(title, bodyHtml, footHtml, onMount) {
-  $('modal').innerHTML = `<div class="modal-head"><h3>${esc(title)}</h3><button type="button" data-close>×</button></div>
-    <div class="modal-body">${bodyHtml}</div><div class="modal-foot">${footHtml}</div>`;
-  $('modalMask').hidden = false;
-  $('modal').querySelectorAll('[data-close]').forEach((b) => b.onclick = closeModal);
-  if (onMount) onMount($('modal'));
-}
-function closeModal() { $('modalMask').hidden = true; $('modal').innerHTML = ''; }
-/* 点弹窗外（遮罩空白处）关闭；点弹窗内容不关闭；ESC 亦可关闭 */
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('modalMask').hidden) closeModal(); });
-document.addEventListener('click', (e) => {
-  const mask = $('modalMask');
-  if (mask && !mask.hidden && e.target === mask) closeModal();
-});
+/* ================= 弹窗 =================
+   全量走 UI v2 新式弹窗（.ui-backdrop/.ui-modal），无老式兼容层。
+   ESC / 点遮罩 / [data-close] 关闭由 ui-v2.js 内部统一处理。 */
 
 function confirmModal(title, msg, danger, onConfirm) {
   const icon = danger
     ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>`
     : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>`;
-  openModal(title, `<div class="ui-intro${danger ? ' danger' : ''}"><div class="ui-intro-icon">${icon}</div>
-      <div><b>${esc(title)}</b><div class="ui-intro-msg">${msg}</div></div></div>`,
-    `<button class="btn" data-close>${t('cancel')}</button><button class="btn ${danger ? 'danger' : 'primary'}" data-ok>${t('confirm')}</button>`,
-    (m) => {
-      m.querySelector('[data-close]').onclick = closeModal;
-      m.querySelector('[data-ok]').onclick = async () => { closeModal(); await onConfirm(); };
-    });
+  UI.openModal({ title: title, body: `<div class="ui-intro${danger ? ' danger' : ''}"><div class="ui-intro-icon">${icon}</div>
+      <div><b>${esc(title)}</b><div class="ui-intro-msg">${msg}</div></div></div>`, foot: `<button class="btn" data-close>${t('cancel')}</button><button class="btn ${danger ? 'danger' : 'primary'}" data-ok>${t('confirm')}</button>`, onMount: (m) => {
+      m.querySelector('[data-close]').onclick = UI.closeModal;
+      m.querySelector('[data-ok]').onclick = async () => { UI.closeModal(); await onConfirm(); };
+    } });
 }
 
 /* ================= 导航 ================= */
@@ -1561,10 +1547,9 @@ async function boot() {
     try {
       const d = await api('/api/status');
       const statusText = d.mode === 'demo' ? t('demo_only') : (d.mode === 'live' ? t('device_online') : t('device_offline'));
-      openModal(t('export_hint'), `<div class="ui-intro"><div class="ui-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg></div>
+      UI.openModal({ title: t('export_hint'), body: `<div class="ui-intro"><div class="ui-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg></div>
           <div><b>${esc(t('export_hint'))}</b><p><b>RouterOS:</b> ${esc(d.host)}:${esc(d.port)} · <b>${L('状态', 'Status')}:</b> ${esc(statusText)}</p></div></div>
-        <pre class="code">${esc(JSON.stringify({ host: d.host, port: d.port, mode: d.mode, interval: d.interval, uptime: d.uptime }, null, 2))}</pre>`,
-        `<button class="btn" data-close>${t('close')}</button>`, (m) => { m.querySelector('[data-close]').onclick = closeModal; });
+        <pre class="code">${esc(JSON.stringify({ host: d.host, port: d.port, mode: d.mode, interval: d.interval, uptime: d.uptime }, null, 2))}</pre>`, foot: `<button class="btn" data-close>${t('close')}</button>`, onMount: (m) => { m.querySelector('[data-close]').onclick = UI.closeModal; } });
     } catch (e) { toast(e.message, 'err'); }
   };
   const authLogout = $('authLogoutBtn');

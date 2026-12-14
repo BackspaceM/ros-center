@@ -34,7 +34,7 @@
   const R = {
     section: 'dpiApps', range: 'today',
     loading: {}, err: {}, loadedAt: {}, inflight: {},
-    busy: false, suspendRepaint: false,
+    busy: false, suspendRepaint: false, pendingRepaint: false,
     apps: null, aq: '', acat: 'all', apage: 1,
     people: null, ppage: 1, ptab: 'member',
     dest: null, dkind: 'all', dmerge: false, dq: '', dqTimer: null, focus: '', dpage: 1,
@@ -284,12 +284,13 @@
   function errText(e) { return String((e && e.message) || e || L('未知错误', 'Unknown error')); }
   function isNotConfigured(msg) { return /未启动|未配置|not configured|DPI_PASSWORD|dpi\.db/i.test(String(msg || '')); }
   function onPage() { return SECTIONS.indexOf(state.section) >= 0; }
+  // 新式弹窗（UI v2）打开时 body 带 ui-modal-open，据此判断是否有弹窗处于打开状态。
+  function modalOpen() { return document.body.classList.contains('ui-modal-open'); }
   // 弹窗打开时暂停页面重绘：滚轮滚动 / 后台轮询都不应重建 #content，
   // 否则编辑家庭成员等设备选择弹窗会随滚动“闪一下”。
   function mayRepaint() {
     if (!onPage() || R.suspendRepaint) return false;
-    const mm = document.getElementById('modalMask');
-    if (mm && !mm.hidden) return false;
+    if (modalOpen()) return false;
     return true;
   }
 
@@ -364,7 +365,7 @@
     }
     R.inflight.dpiApps = false;
     R.loading.dpiApps = false;
-    if (mayRepaint()) repaint();
+    maybeRepaint();
   }
 
   function appsKpis(A) {
@@ -464,8 +465,7 @@
 
   async function openAppDetail(id) {
     const title = L('应用详情', 'App detail');
-    openModal(title, `<div class="dpi-modal-load">${esc(L('正在加载…', 'Loading…'))}</div>`,
-      `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    UI.openModal({ title: title, body: `<div class="dpi-modal-load">${esc(L('正在加载…', 'Loading…'))}</div>`, foot: `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>` });
     try {
       const d = await dpiGet('/stats/apps/' + encodeURIComponent(id) + '/detail?range=' + encodeURIComponent(R.range));
       const t3 = d.totals || {};
@@ -494,8 +494,7 @@
         ${hosts || `<div class="muted" style="padding:6px 0">${esc(L('暂无终端数据', 'No host data'))}</div>`}</div>`;
       const foot = (canWrite() ? `<button class="btn" type="button" id="dpiAppRename">${ic('gear')}${esc(L('改名', 'Rename'))}</button>` : '')
         + `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`;
-      openModal(title, body, foot, (m) => {
-        bindModalClose(m);
+      UI.openModal({ title: title, body: body, foot: foot, onMount: (m) => {
         const btn = m.querySelector('#dpiAppRename');
         if (!btn) return;
         btn.onclick = () => {
@@ -504,25 +503,24 @@
             <p class="muted dpi-hint">${esc(L('修改后所有页面都会显示新名称（支持中文），不影响识别规则。', 'The new name shows everywhere (Chinese supported) without changing match rules.'))}</p>
             <label class="field"><span>${esc(L('应用名称', 'App name'))}</span><input id="dpiAppNewName" class="dpi-input" value="${esc(name)}"></label>
           </div>`;
-          openModal(L('修改应用名称', 'Rename app'), rb,
-            `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
-             <button class="btn primary" id="dpiAppRenameSave">${esc(L('保存', 'Save'))}</button>`, (m2) => {
-              bindModalClose(m2);
+          UI.openModal({ title: L('修改应用名称', 'Rename app'), body: rb,
+            foot: `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+             <button class="btn primary" id="dpiAppRenameSave">${esc(L('保存', 'Save'))}</button>`, onMount: (m2) => {
               m2.querySelector('#dpiAppRenameSave').onclick = async () => {
                 const nn = m2.querySelector('#dpiAppNewName').value.trim();
                 if (!nn) { say(L('名称不能为空', 'Name required'), 'warn'); return; }
                 try {
                   await dpiSend('/admin/app/rename', 'PUT', { id: d.id, name: nn });
-                  closeModal(); say(L('应用名称已更新', 'App name updated'), 'ok');
+                  UI.closeModal(); say(L('应用名称已更新', 'App name updated'), 'ok');
                   R.meta = null; R.apps = null;
                   await Promise.all([loadApps(), loadLibrary()]);
                 } catch (e) { say(errText(e), 'warn'); }
               };
-            });
+            } });
         };
-      });
+      } });
     } catch (e) {
-      openModal(title, `<div class="dpi-modal-load err">${esc(errText(e))}</div>`, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+      UI.openModal({ title: title, body: `<div class="dpi-modal-load err">${esc(errText(e))}</div>`, foot: `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>` });
     }
   }
 
@@ -545,7 +543,7 @@
     } catch (e) { R.err.dpiPeople = errText(e); }
     R.inflight.dpiPeople = false;
     R.loading.dpiPeople = false;
-    if (mayRepaint()) repaint();
+    maybeRepaint();
   }
   function peopleKpis(P) {
     const nDept = P ? P.departments.length : 0;
@@ -722,9 +720,7 @@
     </div>`;
     const delBtn = !isNew && canWrite()
       ? `<button class="btn danger" type="button" id="dpDeptDel">${ic('trash')}${esc(L('删除', 'Delete'))}</button>` : '';
-    openModal(title, body,
-      `${delBtn}<button class="btn primary" id="dpDeptSave">${esc(L('保存', 'Save'))}</button>`, (m) => {
-        bindModalClose(m);
+    UI.openModal({ title: title, body: body, foot: `${delBtn}<button class="btn primary" id="dpDeptSave">${esc(L('保存', 'Save'))}</button>`, onMount: (m) => {
         const input = m.querySelector('#dpDeptName');
         if (input) { input.focus(); input.select(); }
         m.querySelector('#dpDeptSave').onclick = async () => {
@@ -733,7 +729,7 @@
           try {
             if (isNew) await dpiSend('/departments', 'POST', { name });
             else await dpiSend('/departments/' + id, 'PUT', { name });
-            closeModal(); await loadPeople(); repaint();
+            UI.closeModal(); await loadPeople(); repaint();
             say(isNew ? L('已添加', 'Added') : L('已更新', 'Updated'));
           } catch (err) { say(errText(err), 'warn'); }
         };
@@ -741,11 +737,11 @@
         if (del) del.onclick = async () => {
           try {
             await dpiSend('/departments/' + id, 'DELETE');
-            closeModal(); await loadPeople(); repaint();
+            UI.closeModal(); await loadPeople(); repaint();
             say(L('已删除', 'Deleted'));
           } catch (err) { say(errText(err), 'warn'); }
         };
-      });
+      } });
   }
 
   function unassignedCard(P) {
@@ -870,10 +866,7 @@
     const body = `<div class="dpi-win-edit"><p class="muted dpi-win-sub">${esc(sub)}</p>
       <div class="dpi-win-edit-list">${renderRows()}</div>
       <button class="btn tiny" type="button" data-add>${ic('plus')}${esc(L('添加时段', 'Add window'))}</button></div>`;
-    openModal(title, body, `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
-      <button class="btn primary" data-ok>${ic('check')}${esc(L('确定', 'OK'))}</button>`, (m) => {
-      bindModalClose(m);
-      const mClose = m.querySelector('[data-close]'); if (mClose) mClose.onclick = closeModal;
+    UI.openModal({ title: title, body: body, foot: `<button class="btn primary" data-ok>${ic('check')}${esc(L('确定', 'OK'))}</button>`, onMount: (m) => {
       const list = m.querySelector('.dpi-win-edit-list');
       const clearPicker = () => { closeTimeInline(); };
       const syncModel = () => {
@@ -906,10 +899,10 @@
         syncModel();
         const clean = segs.filter((r) => r[0] && r[1]).map((r) => [r[0], r[1]]);
         onSave(clean);
-        closeModal();
+        UI.closeModal();
         repaint();  /* 关窗后再重绘，弹窗打开期间 repaint 会被跳过 */
       };
-    });
+    } });
   }
   /* 时段行内时间选择器：点击时 / 分即时回填上方按钮，点面板外围收起 */
   let dpiTimeOutsideHandler = null;
@@ -960,20 +953,17 @@
       ${fields.map((f) => `<label class="dpi-num-row"><span>${esc(f.label)}</span><span class="dpi-unit">
         <input type="number" data-key="${esc(f.key)}" min="${f.min}" max="${f.max}" step="${f.step}" value="${esc(String(f.value))}">
         <em>${esc(f.unit)}</em></span></label>`).join('')}</div>`;
-    openModal(title, body, `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
-      <button class="btn primary" data-ok>${esc(L('确定', 'OK'))}</button>`, (m) => {
-      bindModalClose(m);
-      const mClose = m.querySelector('[data-close]'); if (mClose) mClose.onclick = closeModal;
+    UI.openModal({ title: title, body: body, foot: `<button class="btn primary" data-ok>${esc(L('确定', 'OK'))}</button>`, onMount: (m) => {
       m.querySelector('[data-ok]').onclick = () => {
         const out = {};
         m.querySelectorAll('[data-key]').forEach((el) => {
           out[el.dataset.key] = Math.min(num(el.max), Math.max(num(el.min), num(el.value)));
         });
         if (onSave(out) === false) return;  /* 校验未通过：保持弹窗，供用户修正 */
-        closeModal();
+        UI.closeModal();
         repaint();
       };
-    });
+    } });
   }
   /* 点击每日上限行：编辑该项目上限（草稿存秒，界面显示分钟） */
   function openLimitEdit(key) {
@@ -1087,8 +1077,7 @@
 
   async function openPersonDetail(id) {
     const title = L('成员详情', 'Member detail');
-    openModal(title, `<div class="dpi-modal-load">${esc(L('正在加载…', 'Loading…'))}</div>`,
-      `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    UI.openModal({ title: title, body: `<div class="dpi-modal-load">${esc(L('正在加载…', 'Loading…'))}</div>`, foot: `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>` });
     try {
       const d = await dpiGet('/people/' + id + '/detail?range=' + encodeURIComponent(R.range));
       const t3 = d.totals || {};
@@ -1119,15 +1108,14 @@
         <div class="dpi-trend">${spark(d.trend || [], 'big')}</div>
         <div class="dpi-kv-title">${esc(L('应用', 'Apps'))}${d.apps && d.apps.length ? ` <em class="dpi-dev-count">${d.apps.length}</em>` : ''}</div><div class="dpi-app-mini-grid">${appRows || `<div class="muted">${esc(L('暂无数据', 'No data'))}</div>`}</div>`;
       const foot = (canWrite() ? `<button class="btn" id="dpiPersonEdit">${ic('sliders')}${esc(L('编辑', 'Edit'))}</button><button class="btn" id="dpiPersonAvaDel">${ic('trash')}${esc(L('删除头像', 'Remove avatar'))}</button>` : '') + `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`;
-      openModal(title, body, foot, (m) => {
-        bindModalClose(m);
+      UI.openModal({ title: title, body: body, foot: foot, onMount: (m) => {
         const b = m.querySelector('#dpiPersonEdit');
         if (b) b.onclick = () => openPersonEdit(d);
         const del = m.querySelector('#dpiPersonAvaDel');
-        if (del) del.onclick = async () => { await clearPersonAvatar(d.name); if (typeof closeModal === 'function') closeModal(); };
-      });
+        if (del) del.onclick = async () => { await clearPersonAvatar(d.name); UI.closeModal(); };
+      } });
     } catch (e) {
-      openModal(title, `<div class="dpi-modal-load err">${esc(errText(e))}</div>`, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+      UI.openModal({ title: title, body: `<div class="dpi-modal-load err">${esc(errText(e))}</div>`, foot: `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>` });
     }
   }
 
@@ -1207,8 +1195,7 @@
     </div>`;
     const foot = `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
       <button class="btn primary" id="dpSave">${esc(L('保存', 'Save'))}</button>`;
-    openModal(person ? L('编辑', 'Edit') + memberWord() : L('新增', 'Add') + memberWord(), body, foot, (m) => {
-      bindModalClose(m);
+    UI.openModal({ title: person ? L('编辑', 'Edit') + memberWord() : L('新增', 'Add') + memberWord(), body: body, foot: foot, onMount: (m) => {
       const list = m.querySelector('#dpHostList');
       const count = m.querySelector('.dpi-pick-count');
       const search = m.querySelector('#dpHostSearch');
@@ -1239,11 +1226,11 @@
         try {
           if (person) await dpiSend('/people/' + person.id, 'PUT', payload);
           else await dpiSend('/people', 'POST', payload);
-          closeModal(); say(L('已保存', 'Saved'));
+          UI.closeModal(); say(L('已保存', 'Saved'));
           loadPeople();
         } catch (e) { say(errText(e), 'warn'); }
       };
-    });
+    } });
   }
 
   function openBind(hostKey, hostName) {
@@ -1254,16 +1241,14 @@
       <label class="dpi-fld"><span>${esc(L('绑定到', 'Bind to'))}</span><select id="dpBindTo">
         ${P.people.map((p) => `<option value="${p.id}">${esc(p.name + ' · ' + (p.dept || ''))}</option>`).join('')}
       </select></label></div>`;
-    openModal(L('绑定设备', 'Bind device'), body,
-      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button><button class="btn primary" id="dpBindSave">${esc(L('绑定', 'Bind'))}</button>`, (m) => {
-        bindModalClose(m);
+    UI.openModal({ title: L('绑定设备', 'Bind device'), body: body, foot: `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button><button class="btn primary" id="dpBindSave">${esc(L('绑定', 'Bind'))}</button>`, onMount: (m) => {
         m.querySelector('#dpBindSave').onclick = async () => {
           try {
             await dpiSend('/devices/bind', 'PUT', { host: hostKey, person_id: Number(m.querySelector('#dpBindTo').value) });
-            closeModal(); say(L('已绑定', 'Bound')); loadPeople();
+            UI.closeModal(); say(L('已绑定', 'Bound')); loadPeople();
           } catch (e) { say(errText(e), 'warn'); }
         };
-      });
+      } });
   }
 
   /* ============================================================
@@ -1282,7 +1267,7 @@
     } catch (e) { R.err.dpiDestinations = errText(e); }
     R.inflight.dpiDestinations = false;
     R.loading.dpiDestinations = false;
-    if (mayRepaint()) repaint();
+    maybeRepaint();
   }
 
   function destKpis(D) {
@@ -1349,7 +1334,7 @@
       .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then((g) => { R.world = g; R.worldRings = null; R.mapStruct = ''; R.mapCache = null; R.worldErr = false; })
       .catch(() => { R.world = null; R.worldErr = true; })
-      .then(() => { if (mayRepaint()) repaint(); });
+      .then(() => { maybeRepaint(); });
   }
 
   function ringCentroid(ring) {
@@ -1621,8 +1606,7 @@
 
   async function openDestHosts(dest, merge) {
     const title = L('访问终端', 'Visiting hosts') + ' · ' + dest;
-    openModal(title, `<div class="dpi-modal-load">${esc(L('正在加载…', 'Loading…'))}</div>`,
-      `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    UI.openModal({ title: title, body: `<div class="dpi-modal-load">${esc(L('正在加载…', 'Loading…'))}</div>`, foot: `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>` });
     try {
       const rows = await dpiGet('/stats/destinations/hosts?dest=' + encodeURIComponent(dest) + '&range=' + encodeURIComponent(R.range) + '&merge=' + (merge ? 1 : 0));
       const ipChips = (list) => (list || []).map((ip) => `<span class="chip tiny mono dpi-ipchip" title="${esc(ip)}">${esc(ip)}</span>`).join('');
@@ -1645,10 +1629,9 @@
       const head = (rows && rows.length)
         ? `<div class="dpi-dhost-sum">${esc(L('共', 'Total') + ' ' + rows.length + ' ' + L('台设备访问过该目标', 'devices accessed this target'))}</div>`
         : '';
-      openModal(title, head + (body || `<div class="muted">${esc(L('暂无数据', 'No data'))}</div>`),
-        `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+      UI.openModal({ title: title, body: head + (body || `<div class="muted">${esc(L('暂无数据', 'No data'))}</div>`), foot: `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>` });
     } catch (e) {
-      openModal(title, `<div class="dpi-modal-load err">${esc(errText(e))}</div>`, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+      UI.openModal({ title: title, body: `<div class="dpi-modal-load err">${esc(errText(e))}</div>`, foot: `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>` });
     }
   }
 
@@ -1671,7 +1654,7 @@
     } catch (e) { R.err.dpiProxy = errText(e); }
     R.inflight.dpiProxy = false;
     R.loading.dpiProxy = false;
-    if (mayRepaint()) repaint();
+    maybeRepaint();
   }
 
   function proxyKpis(P) {
@@ -1785,7 +1768,7 @@
       <div class="kv"><span>${esc(L('控制器地址填写示例', 'Example URL'))}</span><b class="mono">http://${host}:9090</b></div>
       <p class="muted dpi-hint">${esc(L('提示：若 mihomo 与 ros-center 不在同一主机，确保 9090 端口可从本机访问；密钥与 external-controller 对应。', 'Tip: ensure port 9090 is reachable from this host and the secret matches.'))}</p>
     </div>`;
-    openModal(L('mihomo 接入指引', 'mihomo setup'), body, `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    UI.openModal({ title: L('mihomo 接入指引', 'mihomo setup'), body: body, foot: `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>` });
   }
 
   /* 数据保留已并入 WebUI 设置里的「采集策略」，识别规则页只保留规则相关卡片。 */
@@ -1838,7 +1821,7 @@
     } catch (e) { R.err.dpiRules = errText(e); }
     R.inflight.dpiRules = false;
     R.loading.dpiRules = false;
-    if (mayRepaint()) repaint();
+    maybeRepaint();
   }
 
   async function loadLibrary() {
@@ -1850,7 +1833,7 @@
       R.loadedAt.dpiLib = Date.now();
     } catch (e) { R.err.dpiLib = errText(e); }
     R.inflight.dpiLib = false;
-    if (mayRepaint()) repaint();
+    maybeRepaint();
   }
 
   /* ---------- 识别库分组行 ---------- */
@@ -1951,8 +1934,7 @@
     if (a.error) kv.push([L('加载错误', 'Load error'), `<span class="badge warn">${esc(a.error)}</span>`]);
     if (a.update_error) kv.push([L('更新错误', 'Update error'), `<span class="badge warn">${esc(a.update_error)}</span>`]);
     const body = `<div class="dpi-form">${kv.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${v}</b></div>`).join('')}</div>`;
-    openModal(L('IP 归属库详情', 'IP ownership details'), body,
-      `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`, bindModalClose);
+    UI.openModal({ title: L('IP 归属库详情', 'IP ownership details'), body: body, foot: `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>` });
   }
   function openAsnSource() {
     const cur = String((R.lib && R.lib.asn_url) || '');
@@ -1960,16 +1942,14 @@
       <p class="muted dpi-hint">${esc(L('默认从 iptoasn.com 下载 ip2asn-combined.tsv.gz。若不可达，可在此填入任意可访问的下载地址（.tsv.gz）；留空恢复默认。保存后自动更新也会使用该地址。', 'By default it downloads ip2asn-combined.tsv.gz from iptoasn.com. If unreachable, set any accessible .tsv.gz URL here; leave empty to restore default. Auto-update will use it too.'))}</p>
       <label class="dpi-fld"><span>${esc(L('下载源地址', 'Source URL'))}</span><input id="dpiAsnUrl" type="url" spellcheck="false" placeholder="https://iptoasn.com/data/ip2asn-combined.tsv.gz" value="${esc(cur)}"></label>
     </div>`;
-    openModal(L('IP 归属库下载源', 'IP ownership source'), body,
-      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+    UI.openModal({ title: L('IP 归属库下载源', 'IP ownership source'), body: body, foot: `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
        <button class="btn" id="dpiAsnSave">${esc(L('保存', 'Save'))}</button>
-       <button class="btn primary" id="dpiAsnSaveDownload">${esc(L('保存并下载', 'Save & download'))}</button>`, (m) => {
-        bindModalClose(m);
+       <button class="btn primary" id="dpiAsnSaveDownload">${esc(L('保存并下载', 'Save & download'))}</button>`, onMount: (m) => {
         const url = () => m.querySelector('#dpiAsnUrl').value.trim();
         const save = async (thenDownload) => {
           try {
             await dpiSend('/admin/asn/source', 'PUT', { url: url() });
-            closeModal();
+            UI.closeModal();
             R.lib = null; await loadLibrary();
             if (thenDownload) downloadAsn(url());
             else say(L('下载源已保存', 'Source saved'), 'ok');
@@ -1977,7 +1957,7 @@
         };
         m.querySelector('#dpiAsnSave').onclick = () => save(false);
         m.querySelector('#dpiAsnSaveDownload').onclick = () => save(true);
-      });
+      } });
   }
   function stopAsnPolling() {
     if (asnPollTimer) { clearInterval(asnPollTimer); asnPollTimer = null; }
@@ -2172,10 +2152,8 @@
       <p class="muted dpi-hint">${esc(L('越靠前越优先；按住左侧 ⠿ 拖动即可调整自定义规则和各识别库的先后。', 'Earlier wins; drag the ⠿ handle to reorder custom rules and all libraries.'))}</p>
       <div id="dpiPrioList" class="dpi-prio-rows"></div>
     </div>`;
-    openModal(L('规则优先级', 'Rule priority'), body,
-      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
-       <button class="btn primary" id="dpiPrioSave">${esc(L('保存', 'Save'))}</button>`, (m) => {
-        bindModalClose(m);
+    UI.openModal({ title: L('规则优先级', 'Rule priority'), body: body, foot: `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+       <button class="btn primary" id="dpiPrioSave">${esc(L('保存', 'Save'))}</button>`, onMount: (m) => {
         const host = m.querySelector('#dpiPrioList');
         function renderRows() {
           host.innerHTML = order.map((tok, i) => {
@@ -2226,7 +2204,7 @@
           try {
             await dpiSend('/admin/library/priority', 'PUT', { order });
             R.lib = null;
-            closeModal();
+            UI.closeModal();
             say(L('优先级已保存，后台正在重算今天的流量', 'Priority saved; re-classifying today\'s traffic'));
             await Promise.all([loadLibrary(), loadRules()]);
             loadApps();
@@ -2236,7 +2214,7 @@
             say(errText(e), 'warn');
           }
         };
-      });
+      } });
   }
 
   async function checkLibUpdates() {
@@ -2494,8 +2472,7 @@
     </div>`;
     const foot = `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
       <button class="btn primary" id="dpiRuleSave">${esc(L('保存', 'Save'))}</button>`;
-    openModal(rule ? L('编辑识别规则', 'Edit rule') : L('新增识别规则', 'Add rule'), body, foot, (m) => {
-      bindModalClose(m);
+    UI.openModal({ title: rule ? L('编辑识别规则', 'Edit rule') : L('新增识别规则', 'Add rule'), body: body, foot: foot, onMount: (m) => {
       const shareRow = m.querySelector('#dpiShareRow');
       const shareBox = m.querySelector('#dpiShare');
       const refreshShare = () => {
@@ -2518,7 +2495,7 @@
             body2.kind = kind; body2.pattern = pattern;
             await dpiSend('/admin/rules', 'POST', body2);
           }
-          closeModal(); say(L('规则已保存，立即生效', 'Rule saved & active'));
+          UI.closeModal(); say(L('规则已保存，立即生效', 'Rule saved & active'));
           R.lib = null;
           loadRules();
           await loadLibrary();
@@ -2526,7 +2503,7 @@
           loadDest();
         } catch (e) { say(errText(e), 'warn'); }
       };
-    });
+    } });
   }
 
   async function openClassifyModal(patterns) {
@@ -2538,9 +2515,7 @@
       ${pickerHtml()}
       <label class="dpi-check" id="dpiShareRow"><input type="checkbox" id="dpiShare">${esc(L('命中域名贡献给社区共享库（仅内置应用）', 'Share matched domains with the community (built-in apps only)'))}</label>
     </div>`;
-    openModal(L('归类未识别域名', 'Classify unknown domains'), body,
-      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button><button class="btn primary" id="dpiClassifySave">${esc(L('归类', 'Classify'))}</button>`, (m) => {
-        bindModalClose(m);
+    UI.openModal({ title: L('归类未识别域名', 'Classify unknown domains'), body: body, foot: `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button><button class="btn primary" id="dpiClassifySave">${esc(L('归类', 'Classify'))}</button>`, onMount: (m) => {
         const shareRow = m.querySelector('#dpiShareRow');
         const shareBox = m.querySelector('#dpiShare');
         const refreshShare = () => {
@@ -2555,14 +2530,14 @@
             const payload = pickerPayload(st, m);
             payload.patterns = patterns;
             await dpiSend('/admin/rules/classify', 'POST', payload);
-            closeModal(); say(L('已归类，历史流量将在后台重算', 'Classified; history recalculated in background'));
+            UI.closeModal(); say(L('已归类，历史流量将在后台重算', 'Classified; history recalculated in background'));
             R.unknownSel.clear(); R.lib = null; loadRules();
             await loadLibrary();
             loadApps();
             loadDest();
           } catch (e) { say(errText(e), 'warn'); }
         };
-      });
+      } });
   }
 
   /* ---------- 识别库：新建 / 详情 / 启用 / 删除 ---------- */
@@ -2582,10 +2557,8 @@
       </div>
       <div id="dpiLibAddMsg" class="muted dpi-hint"></div>
     </div>`;
-    openModal(L('新建识别库', 'New library'), body,
-      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
-       <button class="btn primary" id="dpiLibCreate">${esc(L('下载并应用', 'Download & apply'))}</button>`, (m) => {
-        bindModalClose(m);
+    UI.openModal({ title: L('新建识别库', 'New library'), body: body, foot: `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+       <button class="btn primary" id="dpiLibCreate">${esc(L('下载并应用', 'Download & apply'))}</button>`, onMount: (m) => {
         const urlIn = m.querySelector('#dpiLibUrl');
         const msg = m.querySelector('#dpiLibAddMsg');
         const btn = m.querySelector('#dpiLibCreate');
@@ -2599,7 +2572,7 @@
           try {
             const res = await dpiSend('/admin/library', 'POST', { url, name });
             if (res && res.ok) {
-              closeModal();
+              UI.closeModal();
               say(res.message || L('识别库已创建并生效', 'Library created & active'));
               R.lib = null;
               await loadLibrary();
@@ -2621,7 +2594,7 @@
           }
         };
         urlIn.focus();
-      });
+      } });
   }
 
   function openLibMenu(id, anchor) {
@@ -2646,24 +2619,22 @@
       <label class="dpi-fld"><span>${esc(L('下载源地址', 'Source URL'))}</span><input id="dpiLibSrcUrl" type="url" spellcheck="false" placeholder="https://github.com/owner/repo" value="${esc(s.url || '')}"></label>
       <label class="dpi-fld"><span>${esc(L('名称', 'Name'))}</span><input id="dpiLibSrcName" value="${esc(s.name || '')}"></label>
     </div>`;
-    openModal(L('识别库下载源', 'Library source') + ' · ' + s.name, body,
-      `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
-       <button class="btn primary" id="dpiLibSrcSave">${esc(L('保存并下载', 'Save & download'))}</button>`, (m) => {
-        bindModalClose(m);
+    UI.openModal({ title: L('识别库下载源', 'Library source') + ' · ' + s.name, body: body, foot: `<button class="btn" data-close>${esc(L('取消', 'Cancel'))}</button>
+       <button class="btn primary" id="dpiLibSrcSave">${esc(L('保存并下载', 'Save & download'))}</button>`, onMount: (m) => {
         m.querySelector('#dpiLibSrcSave').onclick = async () => {
           const url = m.querySelector('#dpiLibSrcUrl').value.trim();
           const name = m.querySelector('#dpiLibSrcName').value.trim();
           if (!/^https?:\/\//i.test(url)) { say(L('请粘贴 http(s) 链接', 'Paste an http(s) URL'), 'warn'); return; }
           try {
             const res = await dpiSend('/admin/library/' + id, 'PUT', { url, name });
-            closeModal();
+            UI.closeModal();
             say(res && res.message ? res.message : L('下载源已保存', 'Source saved'), 'ok');
             R.lib = null;
             await loadLibrary();
             refreshLib(id);
           } catch (e) { say(errText(e), 'warn'); }
         };
-      });
+      } });
   }
 
   function openLibDetail(id) {
@@ -2692,18 +2663,17 @@
       canWrite() ? `<button class="btn danger" data-ope="del">${ic('trash')}${esc(L('删除', 'Delete'))}</button>` : '',
       `<button class="btn" data-close>${esc(L('关闭', 'Close'))}</button>`,
     ].join('');
-    openModal(L('识别库详情', 'Library details') + ' · ' + s.name, body, foot, (m) => {
-      bindModalClose(m);
+    UI.openModal({ title: L('识别库详情', 'Library details') + ' · ' + s.name, body: body, foot: foot, onMount: (m) => {
       const rf = m.querySelector('[data-ope="refresh"]');
-      if (rf) rf.onclick = () => { closeModal(); refreshLib(s.id); };
+      if (rf) rf.onclick = () => { UI.closeModal(); refreshLib(s.id); };
       const dl = m.querySelector('[data-ope="del"]');
-      if (dl) dl.onclick = () => { closeModal(); deleteLib(s.id); };
-    });
+      if (dl) dl.onclick = () => { UI.closeModal(); deleteLib(s.id); };
+    } });
   }
 
   async function refreshLib(id) {
     R.libBusy[id] = L('下载中', 'Downloading');
-    if (mayRepaint()) repaint();
+    maybeRepaint();
     try {
       const res = await dpiSend('/admin/library/' + id + '/refresh', 'POST');
       R.lib = null;
@@ -2723,7 +2693,7 @@
   async function toggleLib(id, on) {
     const s = libSourceById(id);
     if (s) s.enabled = on;
-    if (mayRepaint()) repaint();
+    maybeRepaint();
     try {
       await dpiSend('/admin/library/' + id, 'PUT', { enabled: on });
       say(on ? L('识别库已启用', 'Library enabled') : L('识别库已停用', 'Library disabled'));
@@ -2757,9 +2727,6 @@
   }
 
   /* ---------- 重绘 ---------- */
-  function bindModalClose(m) {
-    if (m) m.querySelectorAll('[data-close]').forEach((b) => { b.onclick = closeModal; });
-  }
   function paint() {
     const c = $('content');
     if (!c) return;
@@ -2784,9 +2751,18 @@
   }
   function repaint() {
     // 弹窗交互期间禁止重建页面 DOM（避免滚轮/轮询导致弹窗背后闪一下）。
-    const mm = document.getElementById('modalMask');
-    if (mm && !mm.hidden) return;
+    if (modalOpen()) return;
     if (onPage()) paint();
+  }
+  /* 数据加载完成后的重绘入口：能立即重绘就重绘；被弹窗/suspendRepaint 挡住时
+     记下 pending，等下一次可重绘时机（轮询 / 页面重新可见 / 切页）补上，
+     避免"数据已到却停在加载中，要等手动刷新才显示"。 */
+  function maybeRepaint() {
+    if (mayRepaint()) { repaint(); R.pendingRepaint = false; }
+    else if (onPage()) R.pendingRepaint = true;
+  }
+  function flushRepaint() {
+    if (R.pendingRepaint && mayRepaint()) { R.pendingRepaint = false; repaint(); }
   }
 
   function bindInputs() {
@@ -3032,7 +3008,7 @@
     } finally {
       R.suspendRepaint = false;
     }
-    if (mayRepaint()) repaint();
+    maybeRepaint();
   }
 
   function loadCurrent() {
@@ -3050,11 +3026,12 @@
 
   function enter() {
     R.section = state.section;
+    R.pendingRepaint = false; // 立即 paint 一次，之前的 pending 已无意义
     paint();
     loadCurrent();
     ensureRouterSetup();
     // 应用图标映射单独拉取，加载完成后原地重绘让头像切到图片
-    ensureAppIcons().then(() => { if (onPage() && SECTIONS.indexOf(state.section) >= 0) repaint(); });
+    ensureAppIcons().then(() => { if (onPage() && SECTIONS.indexOf(state.section) >= 0) maybeRepaint(); });
   }
 
   function install() {
@@ -3079,11 +3056,16 @@
        实时速率另走 /api/ip-rates（1.5s），不受此处影响。 */
     setInterval(() => {
       if (!onPage() || document.hidden) return;
-      const mm = $('modalMask');
-      if (mm && !mm.hidden) return;
+      // 先把之前被弹窗/焦点挡住的数据更新补绘出来，不受下面的 activeElement 守卫影响。
+      flushRepaint();
+      if (modalOpen()) return;
       if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.pg-dpi')) return;
       loadCurrent();
     }, 3000);
+    // 页面从后台切回可见时补一次：后台期间到达的数据常被 document.hidden 挡住未重绘。
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) flushRepaint();
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
 })();

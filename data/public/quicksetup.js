@@ -820,7 +820,7 @@
         lines.push(add);
         lines.push('/ip/address/add address=' + rq(tunnel) + ' interface=' + rq(ifName) + ' comment="' + TAG_WG + ' tunnel"');
         let peer = '/interface/wireguard/peers/add interface=' + rq(ifName) + ' public-key=' + rq(pub) + ' allowed-address=' + rq(allowed.join(','));
-        if (String(v('wgEndpoint') || '').trim()) peer += ' endpoint=' + rq(v('wgEndpoint').trim());
+        if (String(v('wgEndpoint') || '').trim()) peer += ' endpoint-address=' + rq(v('wgEndpoint').trim());
         if (ka > 0) peer += ' persistent-keepalive=' + ka + 's';
         peer += ' comment="' + TAG_WG + ' peer"';
         lines.push(peer);

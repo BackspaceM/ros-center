@@ -377,8 +377,21 @@ func (s *Server) saveNotify(d notifyDoc) error {
 		return err
 	}
 	// 原子写：先写临时文件再 rename，避免读者读到半截 JSON。
-	tmp := s.notifyFile() + ".tmp"
-	if err := os.WriteFile(tmp, b, 0600); err != nil {
+	// 临时文件必须用 os.CreateTemp 生成随机后缀，保证任何并发调用都不会争用同一路径。
+	// 曾用 PID+纳秒拼名，但时钟分辨率不足时并发会拿到相同时间戳、互相删掉临时文件，
+	// 导致 "rename ... no such file or directory"（对应前端速点报错）。
+	tmpFile, err := os.CreateTemp(filepath.Dir(s.notifyFile()), ".notify-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := tmpFile.Name()
+	if _, err := tmpFile.Write(b); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, s.notifyFile()); err != nil {
@@ -492,66 +505,13 @@ func (s *Server) handleNotify(w http.ResponseWriter, r *http.Request) {
 	case "POST":
 		b, _ := s.readBody(r, 1<<20)
 		action := s.str(b["action"])
-		d := s.loadNotify()
 		switch action {
 		case "save":
-			// 整体保存规则 + 渠道（前端编辑单个渠道后回传完整 channels）。
-			if rulesRaw, ok := b["rules"]; ok {
-				if m, ok := rulesRaw.(map[string]any); ok {
-					nr := defaultNotifyRules()
-					if v, ok := m["enabled"].(bool); ok {
-						nr.Enabled = v
-					}
-					if v, ok := m["minLevel"].(string); ok && v != "" {
-						nr.MinLevel = v
-					}
-					if km, ok := m["kinds"].(map[string]any); ok {
-						for k, vv := range km {
-							if bv, ok := vv.(bool); ok {
-								nr.Kinds[k] = bv
-							}
-						}
-					}
-					// 每类等级：只接受合法取值，避免脏数据影响过滤。
-					if lm, ok := m["levels"].(map[string]any); ok {
-						for k, vv := range lm {
-							if sv, ok := vv.(string); ok {
-								if _, valid := notifyLevelRank[sv]; valid {
-									nr.Levels[k] = sv
-								}
-							}
-						}
-					}
-					// 通知中心（铃铛）：类别开关整体以回传为准（先清空默认，再写入回传值）。
-					if bm, ok := m["bellKinds"].(map[string]any); ok {
-						nr.BellKinds = map[string]bool{}
-						for k, vv := range bm {
-							if bv, ok := vv.(bool); ok {
-								nr.BellKinds[k] = bv
-							}
-						}
-					}
-					if v, ok := m["bellMinLevel"].(string); ok {
-						if _, valid := notifyLevelRank[v]; valid {
-							nr.BellMinLevel = v
-						}
-					}
-					d.Rules = nr
-				}
-			}
-			if arr, ok := b["channels"].([]any); ok {
-				merged, err := s.mergeChannelsChecked(d.Channels, arr)
-				if err != nil {
-					s.err(w, 400, err.Error())
-					return
-				}
-				d.Channels = merged
-			}
-			if err := s.saveNotify(d); err != nil {
-				s.err(w, 400, "通知配置写入失败: "+err.Error())
-				return
-			}
-			s.json(w, 200, map[string]any{"ok": true, "saved": len(d.Channels)})
+			// 串行化整段 load→改→save：多个并发保存（含前端速点）曾因共用
+			// notify.json.tmp 而在 rename 时报 no such file or directory。
+			s.notifyMu.Lock()
+			s.saveNotifyLocked(w, b)
+			s.notifyMu.Unlock()
 		case "clear-sent":
 			if s.cfg.DB != nil {
 				if err := s.cfg.DB.NotifySentClear(); err != nil {
@@ -566,6 +526,68 @@ func (s *Server) handleNotify(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.err(w, 405, "method not allowed")
 	}
+}
+
+// saveNotifyLocked 完成"读取当前配置→合并回传→落盘"。调用方须持有 s.notifyMu。
+func (s *Server) saveNotifyLocked(w http.ResponseWriter, b map[string]any) {
+	d := s.loadNotify()
+	// 整体保存规则 + 渠道（前端编辑单个渠道后回传完整 channels）。
+	if rulesRaw, ok := b["rules"]; ok {
+		if m, ok := rulesRaw.(map[string]any); ok {
+			nr := defaultNotifyRules()
+			if v, ok := m["enabled"].(bool); ok {
+				nr.Enabled = v
+			}
+			if v, ok := m["minLevel"].(string); ok && v != "" {
+				nr.MinLevel = v
+			}
+			if km, ok := m["kinds"].(map[string]any); ok {
+				for k, vv := range km {
+					if bv, ok := vv.(bool); ok {
+						nr.Kinds[k] = bv
+					}
+				}
+			}
+			// 每类等级：只接受合法取值，避免脏数据影响过滤。
+			if lm, ok := m["levels"].(map[string]any); ok {
+				for k, vv := range lm {
+					if sv, ok := vv.(string); ok {
+						if _, valid := notifyLevelRank[sv]; valid {
+							nr.Levels[k] = sv
+						}
+					}
+				}
+			}
+			// 通知中心（铃铛）：类别开关整体以回传为准（先清空默认，再写入回传值）。
+			if bm, ok := m["bellKinds"].(map[string]any); ok {
+				nr.BellKinds = map[string]bool{}
+				for k, vv := range bm {
+					if bv, ok := vv.(bool); ok {
+						nr.BellKinds[k] = bv
+					}
+				}
+			}
+			if v, ok := m["bellMinLevel"].(string); ok {
+				if _, valid := notifyLevelRank[v]; valid {
+					nr.BellMinLevel = v
+				}
+			}
+			d.Rules = nr
+		}
+	}
+	if arr, ok := b["channels"].([]any); ok {
+		merged, err := s.mergeChannelsChecked(d.Channels, arr)
+		if err != nil {
+			s.err(w, 400, err.Error())
+			return
+		}
+		d.Channels = merged
+	}
+	if err := s.saveNotify(d); err != nil {
+		s.err(w, 400, "通知配置写入失败: "+err.Error())
+		return
+	}
+	s.json(w, 200, map[string]any{"ok": true, "saved": len(d.Channels)})
 }
 
 // mergeChannelsChecked 用前端回传的渠道覆盖本地；遇到掩码凭据保留原密文，避免编辑时被清空。

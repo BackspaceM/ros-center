@@ -188,7 +188,7 @@ func (s *Server) handleDataPolicy(w http.ResponseWriter, r *http.Request) {
 	// 按设备删除全部采集数据：body.action=clear-data + deviceId。
 	if s.str(b["action"]) == "clear-data" {
 		deviceID := strings.TrimSpace(s.str(b["deviceId"]))
-		if deviceID == "" || !regexp.MustCompile(`^[a-zA-Z0-9_-]+$`).MatchString(deviceID) {
+		if !validDeviceID(deviceID) {
 			s.err(w, 400, "设备 ID 不合法")
 			return
 		}

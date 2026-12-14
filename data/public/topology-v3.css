@@ -4,7 +4,20 @@
    保留原有 SVG 渲染、DHCP 租约状态点、图标上传与链路流量动画。
    ============================================================ */
 
-/* ---------- 页面骨架：覆盖旧的整页画布布局 ---------- */
+/* ---------- 页面骨架：覆盖旧的整页画布布局 ----------
+   项目在原 body.ui-v2 上写了 scrollbar-width:none，但视口滚动条属于根元素 html，
+   写在 body 上无效；design.css 那条 html::-webkit-scrollbar 又套在 .content.dash
+   后代选择器里（html 不可能匹配）同样失效。拓扑页内容略高于视口时，右侧就会露出
+   一条整页滚动条，与其他页面观感不一致。这里仅在拓扑页作用域对根元素隐藏，
+   页面仍可正常滚动，不影响其他页面。 */
+html:has(body.ui-v2.topology-page),
+html:has(body.ui-v2.topology-page) body {
+  scrollbar-width: none;
+}
+html:has(body.ui-v2.topology-page)::-webkit-scrollbar,
+html:has(body.ui-v2.topology-page) body::-webkit-scrollbar {
+  display: none;
+}
 body.ui-v2.topology-page .content {
   display: block;
   padding: 24px 28px 40px;
@@ -68,13 +81,17 @@ body.ui-v2.topology-page .topo-ipall-count {
 }
 body.ui-v2.topology-page .topo-ipall-count.zero { background: var(--v2-surface-3); color: var(--v2-faint); }
 
-/* ---------- 主网格：拓扑卡 + 右侧状态栏 ---------- */
+/* ---------- 主网格：拓扑卡 + 右侧状态栏 ----------
+   与仪表盘 .content.dash .grid 同为 12 栅格，主卡 span8 / 右栏 span4，
+   保证切页时卡片宽度节奏一致（原先右栏写死 336px，宽屏偏窄、窄屏偏宽）。 */
 body.ui-v2.topology-page .topo-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 336px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 16px;
   align-items: start;
 }
+body.ui-v2.topology-page .topo-grid > .topo-card { grid-column: span 8; }
+body.ui-v2.topology-page .topo-grid > .topo-rail { grid-column: span 4; }
 body.ui-v2.topology-page .topo-card {
   min-width: 0;
   overflow: visible;
@@ -679,12 +696,10 @@ body.ui-v2.topology-page .topo-rail-actions {
 body.ui-v2.topology-page .topo-rail-actions .btn { flex: 1; height: 28px; }
 
 /* ---------- 响应式 ---------- */
-@media (max-width: 1280px) {
-  body.ui-v2.topology-page .topo-grid { grid-template-columns: minmax(0, 1fr) 316px; }
-}
 @media (max-width: 1180px) {
   body.ui-v2.topology-page .content { padding: 22px 22px 36px; }
-  body.ui-v2.topology-page .topo-grid { grid-template-columns: minmax(0, 1fr); }
+  body.ui-v2.topology-page .topo-grid > .topo-card,
+  body.ui-v2.topology-page .topo-grid > .topo-rail { grid-column: 1 / -1; }
   body.ui-v2.topology-page .topo-rail {
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px; align-items: start;
@@ -738,10 +753,28 @@ body.ui-v2.topology-page .topo-rail-actions .btn { flex: 1; height: 28px; }
   body.ui-v2.topology-page .topo-stat { padding: 8px 9px; }
   body.ui-v2.topology-page .topo-stat b { font-size: 18px; }
 }
-/* ---------- 顶栏 KPI（设计稿四卡） ---------- */
+/* ---------- 顶栏 KPI（设计稿四卡） ----------
+   topo-kpis 复用了 v2-vkpis 类，会被 design.css 的「虚拟页紧凑 KPI」规则命中
+   （22px 数字 / 116px 高 / 23px 图标）。这里按标准 .content.dash .kpi 尺寸还原，
+   保证与 IP 流量监控等页切页时卡片尺寸一致、不跳变。仅作用于拓扑页，不影响虚拟页机制。 */
 body.ui-v2.topology-page .content > .topo-kpis {
   margin: 0 0 16px;
+  gap: 16px;
 }
+body.ui-v2.topology-page .topo-kpis .kpi {
+  padding: 15px 16px 13px;
+  gap: 9px;
+  min-height: 126px;
+}
+body.ui-v2.topology-page .topo-kpis .kpi-top { font-size: 11.5px; gap: 8px; }
+body.ui-v2.topology-page .topo-kpis .kpi-ico { width: 26px; height: 26px; border-radius: 7px; }
+body.ui-v2.topology-page .topo-kpis .kpi-ico .i { width: 14px; height: 14px; }
+body.ui-v2.topology-page .topo-kpis .kpi-main { flex: 0 1 auto; align-items: flex-end; gap: 8px; }
+body.ui-v2.topology-page .topo-kpis .kpi-num { font-size: 30px; line-height: 1; letter-spacing: -1.1px; }
+body.ui-v2.topology-page .topo-kpis .kpi-num .u { font-size: 12px; margin-left: 5px; }
+body.ui-v2.topology-page .topo-kpis .kpi .status { align-self: auto; margin-bottom: 0; }
+body.ui-v2.topology-page .topo-kpis .kpi-foot { font-size: 11px; min-height: 16px; }
+body.ui-v2.topology-page .topo-kpis .kpi-foot .mini-bar { display: flex; }
 body.ui-v2.topology-page .topo-kpis .kpi-foot span:first-child {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -970,9 +1003,7 @@ body.ui-v2.topology-page .topo-tabs .panel-tab.on::after {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v2-accent) 46%, var(--v2-line));
 }
 .rate-search-ic { flex: none; transition: color .15s; }
-/* 覆盖旧 modal 输入框焦点框：搜索框只保留胶囊整体的内侧描边 */
-body.ui-v2 .modal .rate-search input,
-body.ui-v2 .modal .rate-search input:focus,
+/* 覆盖弹窗输入框焦点框：搜索框只保留胶囊整体的内侧描边 */
 body.ui-v2 .ui-modal .rate-search input,
 body.ui-v2 .ui-modal .rate-search input:focus {
   flex: 1; min-width: 0; width: auto; height: auto; padding: 0;
