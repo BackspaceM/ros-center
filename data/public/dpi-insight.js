@@ -38,7 +38,7 @@
     apps: null, aq: '', acat: 'all', apage: 1,
     people: null, ppage: 1, ptab: 'member',
     dest: null, dkind: 'all', dmerge: false, dq: '', dqTimer: null, focus: '', dpage: 1,
-    dcc: '', world: undefined, worldErr: false, worldRings: null, mapStruct: '', mapCache: '',
+    dcc: '', world: undefined, worldErr: false, worldInflight: false, worldRings: null, mapStruct: '', mapCache: '',
     proxy: null, proxyTest: null, rypage: 1,
     rules: null, ruleStats: null, rq: '', rq2: '', rpage: 1, rkind: 'all', rqTimer: null, unknown: null, unknownSel: new Set(), upage: 1, testRes: null,
     lib: null, libBusy: {}, libBusyAll: false, libBusyAsn: false, asnProgress: null, libCheckResult: null,
@@ -746,10 +746,23 @@
 
   function unassignedCard(P) {
     if (!P) return '';
-    const rows = P.unassigned.slice(0, 12).map((h) => `<div class="dpi-un-row">
-        <div class="dpi-cell"><b>${esc(h.name || h.ip || h.key)}</b><small>${esc(h.ip || '')}${h.ipv6 ? `<br><span class="dpi-un-v6">${esc(String(h.ipv6).split(/\s+/)[0])}</span>` : ''}${h.mac ? ' · ' + esc(String(h.mac).slice(0, 17)) : ''}</small></div>
+    const SRC = {
+      dpi:  { label: L('流量', 'Traffic'),  tip: L('仅 DPI 见过的流量主机，可能已离开网络', 'Seen only by DPI traffic; may have left the network') },
+      dhcp: { label: L('租约', 'Lease'),    tip: L('仅来自 RouterOS DHCP/邻居同步，暂无 DPI 流量', 'Only from RouterOS DHCP/neighbor sync; no DPI traffic yet') },
+      both: { label: L('流量+租约', 'Both'), tip: L('既有 DPI 流量，也有 DHCP 租约', 'Has both DPI traffic and a DHCP lease') },
+    };
+    const rows = P.unassigned.slice(0, 12).map((h) => {
+      const src = SRC[h.src] ? h.src : 'dpi';
+      const ts = Number(h.last_seen) || 0;
+      const rt = relTime(ts * 1000); // 后端时间戳为秒，relTime 收毫秒
+      const when = rt === '—' ? '—' : (src === 'dhcp' ? L('同步于 ', 'synced ') : L('活跃 ', 'active ')) + rt;
+      const whenTip = (src === 'dhcp' ? L('租约最后同步：', 'Lease last synced: ') : L('最后活跃：', 'Last active: ')) + fmtDate(ts);
+      return `<div class="dpi-un-row">
+        <div class="dpi-cell"><b>${esc(h.name || h.ip || h.key)}</b><small>${esc(h.ip || '')}${h.ipv6 ? `<br><span class="dpi-un-v6">${esc(String(h.ipv6).split(/\s+/)[0])}</span>` : ''}${h.mac ? ' · ' + esc(String(h.mac).slice(0, 17)) : ''}</small>
+          <small class="dpi-un-meta"><span class="dpi-un-src${src === 'dpi' ? ' only-traffic' : ''}" title="${esc(SRC[src].tip)}">${esc(SRC[src].label)}</span><span class="dpi-un-last" title="${esc(whenTip)}">${esc(when)}</span></small></div>
         ${canWrite() ? `<button class="btn tiny" type="button" data-act="dpi-bind" data-host="${esc(h.key)}" data-name="${esc(h.name || h.ip || h.key)}">${esc(L('绑定', 'Bind'))}</button>` : ''}
-      </div>`).join('');
+      </div>`;
+    }).join('');
     return `<section class="card"><div class="card-head"><div><h2 class="card-title">${esc(L('未分配设备', 'Unassigned devices'))}</h2>
       <div class="card-sub">${esc(P.unassigned.length + L(' 台设备尚未绑定成员', ' devices not bound yet'))}</div></div></div>
       <div class="rail-body">${rows || `<div class="muted" style="padding:8px 0">${esc(L('全部设备已绑定', 'All devices bound'))}</div>`}
@@ -1255,6 +1268,7 @@
      页面 3 · 访问目标排行（流量地图 + 目标排行）
      ============================================================ */
   async function loadDest() {
+    if (R.inflight.dpiDestinations) return;
     ensureWorld();
     R.inflight.dpiDestinations = true;
     R.loading.dpiDestinations = true;
@@ -1329,12 +1343,17 @@
     IT: [12.5, 42.8], GR: [22, 39.3], PH: [122, 12], SE: [16, 62.5], FI: [26, 63.5], IN: [79, 22], VN: [106, 16], KR: [127.8, 36.3] };
 
   function ensureWorld() {
-    if (R.world !== undefined) return;
-    fetch('/world.json', { cache: 'no-cache' })
+    if (R.world !== undefined || R.worldInflight) return;
+    R.worldInflight = true; // 独立的在途标志，不改 R.world 三态语义(undefined=加载中/null=失败/对象=成功)
+    // world.json 是静态 GeoJSON 且服务端已免登录，走默认缓存避免每次 no-cache 重下 155KB；
+    // 加 8s 超时，避免该文件请求挂起时地图永久停在"正在加载…"。
+    const ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 8000) : null;
+    fetch('/world.json', { cache: 'default', signal: ctrl ? ctrl.signal : undefined })
       .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then((g) => { R.world = g; R.worldRings = null; R.mapStruct = ''; R.mapCache = null; R.worldErr = false; })
       .catch(() => { R.world = null; R.worldErr = true; })
-      .then(() => { maybeRepaint(); });
+      .then(() => { if (timer) clearTimeout(timer); R.worldInflight = false; maybeRepaint(); });
   }
 
   function ringCentroid(ring) {

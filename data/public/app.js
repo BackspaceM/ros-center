@@ -435,6 +435,11 @@ function applyWsRateData(d) {
    force=true 用于用户主动刷新 / 写操作后刷新，绕过 TTL。 */
 function createSharedLoader(name, urlOf, ttl) {
   const buckets = new Map();
+  /* 读请求超时兜底：后端偶发慢（RouterOS 聚合 / SQLite 锁 / 首次冷查询）时，
+     裸 fetch 永不超时，pending 会永久挂起，后续轮询全部 await 它 → 页面卡在"正在加载"。
+     这里用 AbortController 在 LOAD_TIMEOUT 后中断；看门狗再兜一层，
+     保证 pending 一定在有限时间内释放，下一轮轮询能重新发起请求。 */
+  const LOAD_TIMEOUT = 8000;
   const bucket = (arg) => {
     const url = urlOf(arg);
     let b = buckets.get(url);
@@ -445,17 +450,26 @@ function createSharedLoader(name, urlOf, ttl) {
     async load(force, arg) {
       const { url, b } = bucket(arg);
       if (!force && b.data && Date.now() - b.at < ttl) return b.data;
-      if (b.pending) { await b.pending; return b.data; }
+      if (b.pending) {
+        // 看门狗：等待中的请求超过 2×超时仍没释放，强制解绑，避免永久排队
+        const waited = Date.now() - (b.pendingAt || 0);
+        if (waited > LOAD_TIMEOUT * 2 + 1000) b.pending = null;
+        else { await b.pending; return b.data; }
+      }
+      const ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, LOAD_TIMEOUT) : null;
       const task = (async () => {
         try {
-          const d = await api(url);
+          const d = await api(url, ctrl ? { signal: ctrl.signal } : undefined);
           b.data = d; b.at = Date.now(); b.err = (d && d.error) || '';
           window.dispatchEvent(new CustomEvent(name, { detail: { source: 'http', url } }));
           return d;
         } catch (e) { b.err = (e && e.message) || '加载失败'; return b.data; }
+        finally { if (timer) clearTimeout(timer); }
       })();
       b.pending = task;
-      try { return await task; } finally { if (b.pending === task) b.pending = null; }
+      b.pendingAt = Date.now();
+      try { return await task; } finally { if (b.pending === task) { b.pending = null; b.pendingAt = 0; } }
     },
     peek(arg) { return bucket(arg).b.data; },
     at(arg) { return bucket(arg).b.at; },

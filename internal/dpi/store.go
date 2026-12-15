@@ -478,6 +478,7 @@ type RouterHost struct {
 	Host     string   `json:"host"`
 	Hostname string   `json:"hostname"`
 	Addrs    []string `json:"addrs"`
+	Updated  int64    `json:"updated"` // 租约/邻居最后一次从 RouterOS 同步的时间（Unix 秒）
 }
 
 func (s *Store) ReplaceRouterHosts(list []RouterHost) error {
@@ -516,7 +517,7 @@ func (s *Store) ReplaceRouterHosts(list []RouterHost) error {
 }
 
 func (s *Store) LoadRouterHosts() []RouterHost {
-	rows, err := s.db.Query(`SELECT host, COALESCE(hostname,''), COALESCE(addrs,'') FROM router_hosts`)
+	rows, err := s.db.Query(`SELECT host, COALESCE(hostname,''), COALESCE(addrs,''), COALESCE(updated,0) FROM router_hosts`)
 	if err != nil {
 		return nil
 	}
@@ -525,7 +526,7 @@ func (s *Store) LoadRouterHosts() []RouterHost {
 	for rows.Next() {
 		var h RouterHost
 		var addrs string
-		if rows.Scan(&h.Host, &h.Hostname, &addrs) != nil {
+		if rows.Scan(&h.Host, &h.Hostname, &addrs, &h.Updated) != nil {
 			continue
 		}
 		if addrs != "" {

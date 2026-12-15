@@ -49,9 +49,12 @@ func cacheableGET(p string) bool {
 	switch p {
 	case "/stats/apps", "/stats/hosts", "/stats/destinations",
 		"/stats/destinations/hosts", "/stats/proxy/routes",
-		// 洞察下三页首次打开慢：这两条此前既不在白名单也没走 cached 包装，
+		// 洞察下三页首次打开慢：这几条此前既不在白名单也没走 cached 包装，
 		// 每次进入都全量重算（LoadInsightRowsMulti + AnalyzeMany）。纳入快照缓存。
-		"/people", "/admin/rules/stats", "/admin/rules/unknown-domains":
+		"/people", "/admin/rules/stats", "/admin/rules/unknown-domains",
+		// 识别规则页每次进入都要 ListRules + 逐条 ruleDict，规则量较大时是慢源；
+		// 规则写操作已走 InvalidateRespCache 立即失效，缓存安全。
+		"/admin/rules":
 		return true
 	}
 	// 应用详情 /stats/apps/<id>/detail、人员详情 /people/<id>/detail

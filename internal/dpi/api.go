@@ -107,7 +107,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/admin/router/setup" && r.Method == http.MethodPost:
 		s.apiRouterSetup(w, r)
 	case p == "/admin/rules" && r.Method == http.MethodGet:
-		s.apiRulesList(w)
+		s.cached(w, r, p, func(ww http.ResponseWriter, rr *http.Request) { s.apiRulesList(ww) })
 	case p == "/admin/rules/all" && r.Method == http.MethodGet:
 		s.apiRulesAll(w, r)
 	case p == "/admin/rules" && r.Method == http.MethodPost:
@@ -1533,10 +1533,19 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 		if rh == nil && (isOrphanIPKey(key) || looksLikeMAC(key)) {
 			continue
 		}
+		src := "dpi"
 		if rh != nil {
 			h = enrichHostFromRouter(h, rh)
+			src = "both"
 		}
-		unassigned = append(unassigned, h)
+		// 附来源标识：dpi=仅 DPI 流量历史、both=流量+租约、dhcp=仅 DHCP/邻居同步。
+		// 复制一份再写，避免污染 dpiByKey 中被引用的原始 host map。
+		out := make(map[string]interface{}, len(h)+1)
+		for k, v := range h {
+			out[k] = v
+		}
+		out["src"] = src
+		unassigned = append(unassigned, out)
 		if len(unassigned) >= 500 {
 			break
 		}
@@ -1573,6 +1582,7 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 				"key": key, "name": name, "hostname": nullStrOf(rh.Hostname),
 				"ip": nullStrOf(ip), "ipv6": nullStrOf(v6), "mac": nullStrOf(key),
 				"online": false, "dtype": "unknown",
+				"src": "dhcp", "last_seen": rh.Updated,
 				"today": map[string]interface{}{"up": int64(0), "down": int64(0), "total": int64(0)},
 				"week":  map[string]interface{}{"up": int64(0), "down": int64(0), "total": int64(0)},
 				"month": map[string]interface{}{"up": int64(0), "down": int64(0), "total": int64(0)},
