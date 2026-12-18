@@ -38,6 +38,15 @@
   }
 
   /* ---------- C) KPI 口径标 ---------- */
+  /* 当前数据源：live=真实 RouterOS / demo=演示 / 其它=离线或未连接。
+     优先读 app.js 暴露的 __rosMode，读不到时保持中性，绝不默认 DEMO。 */
+  function modeLabel() {
+    const m = (typeof window.__rosMode === 'string' ? window.__rosMode : '').toLowerCase();
+    if (m === 'live') return '当前设备实时数据 · LIVE';
+    if (m === 'demo') return '当前设备快照';
+    if (m === 'offline' || m === 'reconnect' || m === 'connecting') return '设备离线 / 连接中';
+    return '当前设备快照';
+  }
   function sourceOf(title) {
     const t = String(title || '').toLowerCase();
     const map = [
@@ -53,20 +62,31 @@
       [/实时速率|live rate/, '/interface · 实时计数'],
       [/累计流量|total traffic/, '/interface · traffic'],
       [/ip ?地址|ip addresses/, '/ip/address'],
-      [/采样数据|sample data/, '本地采样 · 非 RouterOS'],
-      [/api ?令牌|api token/, '本地配置'],
-      [/^用户|users$/, '/user'],
+      [/路由表|routes$/, '/ip/route'],
+      [/默认路由|default routes|活动默认路由/, '/ip/route'],
+      [/下一跳|next hops/, '/ip/route'],
+      [/过滤规则|filter rules/, '/ip/firewall/filter'],
+      [/nat ?规则|nat rules/, '/ip/firewall/nat'],
+      [/连接跟踪|connection tracking/, '/ip/firewall/connection'],
       [/活跃连接|active connection/, '/ip/firewall/connection'],
-      [/ipv4|ipv6/, '/ip/firewall/connection'],
+      [/ipv4 ?\/ ?ipv6|ipv4|ipv6/, '/ip/firewall/connection'],
+      [/接入点|access points|无线客户端|wireless clients|平均信号|协商速率/, '/interface/wireless'],
+      [/隧道接口|tunnels|对端|peers/, '/interface/wireguard'],
+      [/采样数据|sample data|峰值速率|peak rate/, '本地采样 · 非 RouterOS'],
+      [/api ?令牌|api token/, '本地配置'],
+      [/^用户|users$|账户|accounts|管理员|administrators|用户组|groups/, '/user'],
       [/总速率|total rate/, '/interface · traffic'],
       [/测速主机|speed test/, '/tool/speed-test'],
-      [/拓扑设备|拓扑|topology/, '拓扑发现'],
-      [/链路/, '拓扑发现'],
-      [/数据来源/, 'DEMO / LIVE 数据源'],
+      [/拓扑设备|拓扑|topology|链路总数/, '拓扑发现'],
+      [/dhcp ?在线/, '/ip/dhcp-server/lease'],
+      [/设备总数|devices|系统版本|routeros|可用更新|updates|配置备份|backups/, '设备管理'],
+      [/近 1 小时|last hour|错误|errors|警告|warnings|缓冲区|buffer/, '本地日志'],
+      [/今日登录|logins today/, '本地会话'],
       [/已启用|enabled|动态条目|dynamic/, '当前列表统计']
     ];
     for (const [re, src] of map) { if (re.test(t)) return src; }
-    return '当前设备快照 / DEMO 数据';
+    /* 未匹配到具体路径：按真实运行模式给口径，不再写死 DEMO */
+    return modeLabel();
   }
   function decorateKpi(c) {
     c.querySelectorAll('.card.kpi').forEach((card) => {
@@ -77,13 +97,57 @@
       const src = sourceOf(title);
       const badge = document.createElement('span');
       badge.className = 'kpi-src';
-      badge.setAttribute('title', '数据来源：' + src);
+      badge.setAttribute('data-title', title);
+      badge.setAttribute('data-src', src);
       badge.setAttribute('aria-label', '数据来源：' + src);
       badge.textContent = 'ⓘ';
       top.appendChild(badge);
       card.dataset.kpiSrcDone = '1';
     });
   }
+
+  /* ---------- C2) KPI 口径浮层：替代原生 title，hover 立即显示、可截图 ----------
+     原生 title 需悬停 1~2s 且录屏/截图或某些浏览器设置下不弹，
+     改为挂在 body 的浮层 + 捕获阶段委托，稳定即时；不受卡片 overflow 影响。 */
+  let tipEl = null;
+  function ensureTip() {
+    if (tipEl) return tipEl;
+    tipEl = document.createElement('div');
+    tipEl.className = 'kpi-tip';
+    tipEl.setAttribute('role', 'tooltip');
+    document.body.appendChild(tipEl);
+    return tipEl;
+  }
+  function showTip(badge) {
+    const tip = ensureTip();
+    /* hover 时实时计算：数据源模式可能在卡片装饰后才由 snapshot 帧确定 */
+    const src = badge.hasAttribute('data-title')
+      ? sourceOf(badge.getAttribute('data-title'))
+      : (badge.getAttribute('data-src') || modeLabel());
+    badge.setAttribute('data-src', src);
+    badge.setAttribute('aria-label', '数据来源：' + src);
+    tip.textContent = '数据来源 · ' + src;
+    tip.classList.add('on');
+    const r = badge.getBoundingClientRect();
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let left = r.left + r.width / 2 - tw / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - tw - 8));
+    let top = r.top - th - 8;
+    let below = false;
+    if (top < 8) { top = r.bottom + 8; below = true; }
+    tip.classList.toggle('below', below);
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  }
+  function hideTip() { if (tipEl) tipEl.classList.remove('on'); }
+  document.addEventListener('mouseover', (e) => {
+    const b = e.target && e.target.closest ? e.target.closest('.kpi-src') : null;
+    if (b) showTip(b);
+  }, true);
+  document.addEventListener('mouseout', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.kpi-src')) hideTip();
+  }, true);
+  window.addEventListener('scroll', hideTip, { passive: true });
 
   /* ---------- A) 横向滚动提示 ---------- */
   function placeHint(ts) {

@@ -1506,7 +1506,7 @@
     const ver = rosVersion() || '—';
     const events = [];
     if (bk) events.push({ dot: '', title: L('配置备份成功', 'Configuration backed up'), sub: `${bk.name || ''} · ${fmtTs(bk.at)}` });
-    events.push({ dot: 'teal', title: L('当前设备', 'Active device'), sub: `${dev ? dev.name : '—'} · ${as.mode === 'demo' ? 'DEMO' : (isLive(as) ? L('在线', 'online') : L('离线', 'offline'))}` });
+    events.push({ dot: 'teal', title: L('当前设备', 'Active device'), sub: `${dev ? dev.name : '—'} · ${isLive(as) ? L('在线', 'online') : L('离线', 'offline')}` });
     events.push({ dot: 'violet', title: L('RouterOS 版本', 'RouterOS version'), sub: ver });
     return `
       <section class="card">
@@ -1835,7 +1835,6 @@
   function openDeviceForm(id) {
     const d = id ? (state.devices || []).find((x) => x.id === id) : null;
     const s = d ? (d.status || {}) : {};
-    const isDemoDev = isDemo(s);
     const f = (key, label, val, ph, type) => `<label class="ui-field"><span>${esc(label)}</span><input data-f="${key}" type="${type || 'text'}" value="${ex(val == null ? '' : val)}" placeholder="${esc(ph || '')}" autocomplete="off"></label>`;
     UI.openModal({
       title: d ? L('编辑设备', 'Edit device') : L('添加设备', 'Add device'),
@@ -1848,7 +1847,6 @@
         ${d ? `<label class="ui-field"><span>${esc(L('密码', 'Password'))}<em>*</em></span><input data-f="password" type="password" autocomplete="new-password" placeholder="${esc(d.hasPassword ? '•'.repeat(Math.min(Math.max(Number(d.passwordLength) || 8, 1), 64)) : L('未设置', 'Not set'))}"><small>${esc(L('仅用于连接认证，不会修改路由器账户密码', 'Connection credential only; does not change the router account password'))}</small></label>`
           : f('password', L('密码', 'Password'), '', '', 'password')}
         <label class="ui-switch-row"><input type="checkbox" data-f="tls"${s.tls ? ' checked' : ''}><span class="sw-rail"></span><span class="sw-txt"><b>TLS / API-SSL</b><small>${esc(L('通常端口 8729', 'Usually port 8729'))}</small></span></label>
-        <label class="ui-switch-row"><input type="checkbox" data-f="demo"${isDemoDev ? ' checked' : ''}><span class="sw-rail"></span><span class="sw-txt"><b>${esc(L('演示模式', 'Demo mode'))}</b><small>${esc(L('不连接真实路由器，使用模拟数据', 'Simulated data, no router connection'))}</small></span></label>
         <label class="ui-switch-row"><input type="checkbox" data-f="enabled"${d ? (s.enabled !== false ? ' checked' : '') : ''}><span class="sw-rail"></span><span class="sw-txt"><b>${esc(L('启用设备', 'Enable device'))}</b><small>${esc(L('保存后立即建立连接', 'Connect immediately after saving'))}</small></span></label>
       </div>`,
       foot: `<button class="ui-btn" type="button" data-cancel>${esc(L('取消', 'Cancel'))}</button><button class="ui-btn primary" type="button" data-save>${esc(d ? L('保存', 'Save') : L('添加', 'Add'))}</button>`,
@@ -1856,7 +1854,7 @@
         const val = (k) => { const el = m.querySelector('[data-f="' + k + '"]'); return el ? (el.type === 'checkbox' ? el.checked : el.value.trim()) : ''; };
         m.querySelector('[data-cancel]').onclick = () => UI.closeModal();
         m.querySelector('[data-save]').onclick = async () => {
-          const body = { name: val('name'), host: val('host'), port: Number(val('port')), user: val('user'), tls: val('tls'), demo: val('demo'), enabled: val('enabled') };
+          const body = { name: val('name'), host: val('host'), port: Number(val('port')), user: val('user'), tls: val('tls'), demo: false, enabled: val('enabled') };
           const pwdEl = m.querySelector('[data-f="password"]');
           const pwd = pwdEl ? pwdEl.value : '';
           if (pwd) body.password = pwd;
@@ -2352,7 +2350,7 @@
       <colgroup><col style="width:24%"><col style="width:20%"><col style="width:14%"><col style="width:22%"><col style="width:14%"><col></colgroup>
       <thead><tr><th>${esc(L('用户', 'User'))}</th><th>${esc(L('来源', 'Address'))}</th><th>${esc(L('类型', 'Via'))}</th><th>${esc(L('登录时间', 'When'))}</th><th>${esc(L('状态', 'Status'))}</th><th></th></tr></thead>
       <tbody>${body || `<tr><td colspan="6">${emptyBox(L('暂无活动会话', 'No active sessions'), L('RouterOS 中当前没有已登录用户', 'No one is signed in on RouterOS'))}</td></tr>`}</tbody></table></div>
-      <div class="table-foot"><span>${list.length} ${L('个会话', 'sessions')}${US.activeDemo ? ' · ' + L('演示数据', 'demo data') : ''}</span><span class="mono">/user/active</span></div>`;
+      <div class="table-foot"><span>${list.length} ${L('个会话', 'sessions')}</span><span class="mono">/user/active</span></div>`;
   }
   function usersRail() {
     const users = US.users || [];
@@ -3577,7 +3575,7 @@
       { key: 'days', label: L('保留天数', 'Retention days'), type: 'select', value: pref.days,
         options: days.map((d) => ({ value: d, label: d + ' ' + L('天', 'days') })) },
       { key: 'archive', label: L('归档旧日志', 'Archive old logs'), type: 'switch', value: !!pref.archive,
-        hint: L('归档动作仅用于本页演示', 'Archive is a local demo action') },
+        hint: L('归档动作仅在本页生成本地预览', 'Archive produces a local preview on this page') },
       { key: 'size', label: L('缓冲区上限（KB）', 'Buffer limit (KB)'), type: 'number', value: pref.size, required: true },
       { key: 'rotate', label: L('轮转方式', 'Rotation'), type: 'select', value: pref.rotate,
         options: [L('按天', 'Daily'), L('按文件大小', 'By size'), L('手动', 'Manual')] }

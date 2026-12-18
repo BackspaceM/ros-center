@@ -2,10 +2,9 @@
 
 const connOther = (a, b, c) => Math.max(0, (Number(a) || 0) - (Number(b) || 0) - (Number(c) || 0)).toLocaleString();
 
-/* 只有演示模式才显示 DEMO 提示；实时状态不再挂 LIVE 徽标 */
-function demoBadge(id) {
-  return `<span class="badge-demo"${id ? ` id="${id}"` : ''}${state.mode === 'demo' ? '' : ' hidden'}><span class="d"></span>${esc(t('demo_only'))}</span>`;
-}
+/* 演示模式徽标已移除：本 UI 仅面向真实设备，不再显示 DEMO 提示。
+   保留空函数以兼容既有调用点，返回空串不影响布局。 */
+function demoBadge() { return ''; }
 
 /* ================= 概览仪表盘 ================= */
 function renderDashboard() {
@@ -34,7 +33,6 @@ function renderDashboard() {
           <span class="dash-iface-caret">⌄</span>
         </button>
         <button class="btn" id="dashBlocksBtn" type="button" title="${esc(L('拖动块排序，或显示/隐藏块', 'Drag to reorder or show/hide blocks'))}">▦ ${esc(L('块设置', 'Blocks'))}</button>
-        ${demoBadge()}
       </div>
     </div>
     <div class="cards">
@@ -359,7 +357,6 @@ function renderTrafficStats(range) {
   $('content').innerHTML = `
     <div class="page-head">
       <div><h1>${t('stats_title')}</h1><p>${t('stats_sub')}</p></div>
-      <div class="page-actions">${demoBadge('statsBadge')}</div>
     </div>
     <div class="stats-toolbar">
       <div class="stats-tool-row">

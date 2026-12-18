@@ -188,7 +188,7 @@
     const board = liveBoard || savedBoard;
     const off = isOff(s);
     if (nameEl) nameEl.textContent = (cur && cur.name) || L('主路由', 'Primary');
-    if (subEl) subEl.textContent = !cur ? 'RouterOS' : off ? L('已禁用', 'Disabled') : board || (isDemo(s) ? 'DEMO' : isLive(s) ? 'RouterOS' : L('连接中', 'Connecting'));
+    if (subEl) subEl.textContent = !cur ? 'RouterOS' : off ? L('已禁用', 'Disabled') : board || (isLive(s) ? 'RouterOS' : L('连接中', 'Connecting'));
     if (dotEl) {
       dotEl.classList.toggle('live', !!cur && !off && (isLive(s) || isDemo(s)));
       dotEl.classList.toggle('is-off', !!off);
@@ -201,7 +201,7 @@
       const s = statusOf(d);
       const off = isOff(s);
       const dot = off ? 'is-muted' : isLive(s) || isDemo(s) ? 'on' : 'is-amber';
-      const sub = off ? L('已禁用', 'Disabled') : isDemo(s) ? L('演示数据 · DEMO', 'Demo data') : isLive(s) ? (s.host || 'RouterOS') : (s.error ? String(s.error) : L('正在连接…', 'Connecting…'));
+      const sub = off ? L('已禁用', 'Disabled') : isLive(s) ? (s.host || 'RouterOS') : (s.error ? String(s.error) : L('正在连接…', 'Connecting…'));
       return {
         dot, label: d.name, sub,
         badge: d.id === state.deviceId ? L('当前', 'Active') : '',

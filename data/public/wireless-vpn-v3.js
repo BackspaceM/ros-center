@@ -1940,7 +1940,7 @@
       W.group = groupOf(state.section); W.section = state.section;
       paint(); loadAll(false);
     }
-    setInterval(() => { if (ALL_SECS.indexOf(state.section) >= 0 && !document.hidden) loadAll(true); }, 6000);
+    setInterval(() => { if (ALL_SECS.indexOf(state.section) >= 0 && !document.hidden && !(window.__uiShouldDeferRefresh && window.__uiShouldDeferRefresh())) loadAll(true); }, 6000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
 })();

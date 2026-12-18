@@ -577,8 +577,8 @@ function renderDashboard() {
       </div>`;
 
   const isLive = state.mode === 'live';
-  const statusDot = isLive ? 'is-green' : state.mode === 'demo' ? 'is-amber' : '';
-  const modeLabel = state.mode === 'live' ? '在线' : state.mode === 'demo' ? '演示' : state.mode === 'offline' ? '离线' : '连接中';
+  const statusDot = isLive ? 'is-green' : state.mode === 'offline' ? 'is-red' : '';
+  const modeLabel = state.mode === 'live' ? '在线' : state.mode === 'offline' ? '离线' : '连接中';
 
   /* 状态判定标准（取四项里最严重的一项作为整体）
      系统状态：CPU / 内存 / 存储 / 链路质量
@@ -840,7 +840,7 @@ function renderDashboard() {
               <td class="r num" style="font-weight:550;color:var(--v2-ink)">${bf.v} ${bf.u}</td>
               <td><div class="share"><span class="bar"><i style="width:${pct.toFixed(0)}%"></i></span><span>${pct.toFixed(pct < 10 ? 1 : 0)}%</span></div></td>
             </tr>`;
-          }).join('') : `<tr><td colspan="4" style="text-align:center;padding:28px;color:var(--v2-faint)">${state.mode === 'live' ? '暂无连接行数据' : '演示模式暂无连接明细'}</td></tr>`}
+          }).join('') : `<tr><td colspan="4" style="text-align:center;padding:28px;color:var(--v2-faint)">${state.mode === 'live' ? '暂无连接行数据' : '暂无连接明细'}</td></tr>`}
         </tbody>
       </table>
     </section>

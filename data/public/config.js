@@ -212,14 +212,8 @@ async function loadRows(sec) {
   await Promise.all([loadTopoIcons(sec), loadLeaseRates(sec)]);
   return state.rows;
 }
-/* 只保留 demo 提示；LIVE / OFFLINE 徽标不再显示 */
-function syncConfigTag() {
-  const el = $('cfgModeTag') || $('sioModeTag'); if (!el) return;
-  const demo = state.configDemo || state.mode === 'demo';
-  el.hidden = !demo;
-  el.textContent = t('demo_only');
-  el.className = 'badge-demo';
-}
+/* 演示模式徽标已移除：配置页不再显示 DEMO 提示 */
+function syncConfigTag() { /* no-op：保留函数以兼容调用点 */ }
 
 function renderConfigPage(sec) {
   if (state.section && state.section !== sec.id) return;
@@ -237,14 +231,12 @@ function renderConfigPage(sec) {
         ${writable ? `<button class="btn ghost-danger" id="btnDelete">${t('delete')}</button>` : ''}
       </div>
     </div>
-    ${state.configDemo ? `<div class="card" style="margin-bottom:14px;padding:10px 14px;font-size:11.5px;color:var(--muted);background:var(--soft);border:1px solid var(--line)"><span class="tag amber" style="margin-right:8px">DEMO</span>${t('demo_mode_tip')}</div>` : ''}
     ${sec.id === 'dhcpLeases' ? `<div class="scope-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>${esc(L('说明：此处速率仅统计经过路由器的外部流量；设备间二层内网直连（如本机 ↔ NAS）不经过路由器，因此不计入。', 'Note: the rates shown here cover only external traffic passing through the router. Layer-2 LAN transfers between devices (e.g. local ↔ NAS) bypass the router and are not counted.'))}</span></div>` : ''}
     <div class="panel">
       <div class="table-tools">
         <input type="search" id="rowSearch" placeholder="${t('search')}…" value="${esc(state.rowFilter)}">
         <span class="tag" id="rowCount">0 ${t('rows')}</span>
         <span class="spacer"></span>
-        ${demoBadge('cfgModeTag')}
       </div>
       <div class="table-scroll"><table><thead><tr>
         ${writable ? '<th style="width:36px"><input type="checkbox" class="check" id="checkAll"></th>' : ''}
@@ -298,9 +290,8 @@ function renderSingletonPage(sec) {
       <div class="page-actions">
         ${writable ? `<button class="btn primary" id="sioEdit">${t('edit')}</button>` : ''}
       </div></div>
-    ${state.configDemo ? `<div class="card" style="margin-bottom:14px;padding:10px 14px;font-size:11.5px;color:var(--muted);background:var(--soft);border:1px solid var(--line)"><span class="tag amber" style="margin-right:8px">DEMO</span>${t('demo_mode_tip')}</div>` : ''}
     <div class="panel"><div class="panel-head"><div><h2>${esc(tx(sec.title))}</h2><p class="sub">${t('singleton_hint')}</p></div>
-      ${demoBadge('sioModeTag')}</div>
+      </div>
       <div class="panel-body"><div class="kv-grid" id="sioBody"><div class="empty">${t('loading')}</div></div></div></div>`;
   const edit = $('sioEdit'); if (edit) edit.onclick = () => openForm(sec, state.rows[0] || null);
   loadRows(sec).then(() => { if (state.section !== sec.id) return; syncConfigTag(); paintSingletonBody(sec); })

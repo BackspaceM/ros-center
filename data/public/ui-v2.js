@@ -170,7 +170,7 @@
   function openConfirm(opts) {
     const o = opts || {};
     return openModal({
-      title: o.title, sub: o.sub || '本地演示确认',
+      title: o.title, sub: o.sub || '操作确认',
       body: `<div class="ui-warning"><b>${esc(o.warningTitle || '请确认')}</b>${esc(o.message || '')}</div>`,
       actions: [
         { label: o.cancelLabel || '取消' },

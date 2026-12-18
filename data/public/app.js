@@ -14,7 +14,7 @@ const I18N = {
     ifdist_title: '接口类型分布', ifdist_sub: '按实际接口类型统计，非估算', wlan_title: '终端概览', wlan_sub: '在线终端与接口分布', top_if: '接口流量排行 (TOP 10)',
     top_if_sub: '按累计流量排序', top_conn: '连接流量排行 (TOP 10)', top_conn_sub: '按连接字节数排序',
     all: '全部接口', legend_rx: '下载 RX', legend_tx: '上传 TX',
-    live: '在线', demo: '演示 DEMO', connecting: '连接中', reconnect: '重连中', offline: '离线',
+    live: '在线', connecting: '连接中', reconnect: '重连中', offline: '离线',
     stream_on: '实时流', stream_off: '轮询',
     add: '新增', refresh: '刷新', save: '保存', cancel: '取消', edit: '编辑', delete: '删除',
     auto_refresh: '自动刷新', auto_on: '自动刷新已开启', auto_off: '自动刷新已关闭',
@@ -27,7 +27,7 @@ const I18N = {
     backup_status_title: '最近备份', link_settings: '链路设置', link_capacity: '带宽 (Mbps)', quality_targets: '目标设置',
     th_target: '目标', th_delay: '延迟', th_jitter: '抖动', th_loss: '丢包', th_chain: '链', th_rule: '规则', th_hits: '命中包', th_bytes: '字节',
     normal: '正常', warning_level: '警告', critical: '严重', unknown_status: '未探测', no_data: '暂无数据', seq: '序号',
-    device_online: '在线', device_offline: '离线', demo_only: '演示 DEMO',
+    device_online: '在线', device_offline: '离线',
     stats_iface_all_short: '全部网口', stats_chart_prefix: '范围', search_hint: '快捷键搜索菜单',
     dash_iface: '速率接口', dash_iface_title: '仪表盘速率接口',
     dash_iface_sub: '上下行速率、趋势与峰值均按所选接口统计',
@@ -55,8 +55,8 @@ const I18N = {
     ping_title: '网络诊断', ping_addr: '目标地址', ping_run: '开始测试', ping_result: '测试结果',
     system_title: '系统信息',
     resources: '系统资源', system: '系统', note: '说明', warning: '注意',
-    write_warn: '所有修改将实时写入 RouterOS。建议先在演示模式熟悉操作，生产环境修改前请先备份配置。',
-    demo_mode_tip: '当前为演示模式，修改仅作用于本地内存，不会影响真实路由器。',
+    write_warn: '所有修改将实时写入 RouterOS。生产环境修改前请先备份配置。',
+    demo_mode_tip: '',
     saved_ok: '保存成功', deleted_ok: '删除成功', action_ok: '操作成功', load_fail: '加载失败',
     selected_none: '请先选择记录', required: '请填写必填项', apply: '应用', running: '运行中', stopped: '已停止',
     traffic_title: '实时流量监控', traffic_sub: '接口速率与累计流量', iface: '接口', type: '类型',
@@ -65,7 +65,7 @@ const I18N = {
     count: '数量', name: '名称', value: '值', group: '用户组', comment: '备注',
     devices: '设备与固件', devices_sub: '集中管控多台 RouterOS 设备',
     device_name: '设备名称', device_primary: '设为主设备', device_active: '当前设备', device_add: '新增设备',
-    device_edit: '编辑设备', device_del: '删除设备', device_del_msg: '确定删除该设备？其历史数据和演示配置将一并清除。',
+    device_edit: '编辑设备', device_del: '删除设备', device_del_msg: '确定删除该设备？其历史数据将一并清除。',
     device_status: '状态', device_test: '测试连接', device_saved: '设备已保存', device_switch: '已切换到',
     device_current: '当前为主设备', device_count: '设备数量', device_hint: '点顶栏设备下拉即可切换；主设备决定默认显示哪台。',
     device_reconnect: '重新连接', device_required: '请填写名称、地址、端口和账号',
@@ -75,9 +75,9 @@ const I18N = {
     mode_light: '浅色', mode_dark: '深色', mode_system: '跟随系统',
     theme_title: '配色风格', mode_title: '深浅模式', conn_settings: '连接设置', conn_settings_sub: '直接在网页里填写 RouterOS 地址与账号，无需编辑 .env 文件',
     conn_host: 'RouterOS 地址', conn_port: 'API 端口', conn_user: '账号', conn_password: '密码',
-    conn_tls: '使用 API-SSL (TLS)', conn_demo: '演示模式（不连接真实路由器）', conn_test: '测试连接',
+    conn_tls: '使用 API-SSL (TLS)', conn_test: '测试连接',
     conn_save: '保存并连接', conn_saved: '连接设置已保存，正在重新连接', conn_test_ok: '连接成功', conn_test_fail: '连接失败',
-    conn_tip: '填写后点"测试连接"验证，再点"保存并连接"。设置保存在容器的 /app/data/devices.json，重启不会丢失。首次使用演示模式可先熟悉界面。',
+    conn_tip: '填写后点"测试连接"验证，再点"保存并连接"。设置保存在容器的 /app/data/devices.json，重启不会丢失。',
     sniff_auto_ok: '已自动配置 RouterOS 流量嗅探（IPFIX + DNS/SNI），无需手动设置', sniff_auto_fail: '流量嗅探自动配置暂未成功，后台会自动重试',
     conn_current: '当前状态', conn_security: '访问安全建议',
     conn_sec_title: 'WebUI 访问安全', conn_login_card: 'WebUI 账户与登录保护', conn_cli_title: 'RouterOS CLI 只读账号配置',
@@ -113,7 +113,7 @@ const I18N = {
     stats_card_rx: '下载', stats_card_tx: '上传', stats_card_sum: '合计', stats_card_rate: '当前速率',
     stats_series_today: '天 · 按小时', stats_series_week: '周 · 按天', stats_series_month: '月 · 按天', stats_series_year: '年 · 按月', stats_series_total: '累计 · 按月',
     stats_source_real: '真实数据 · rx-byte / tx-byte 按网口差分，每秒采样',
-    stats_source_fake: '演示 / 离线：统计不累计，数字不是真实流量',
+    stats_source_fake: '离线 / 采样：统计不累计，数字不是实时流量',
     stats_updated: '更新于', stats_sample: '最近采样', stats_no_sample: '尚无真实采样',
     stats_reset_notice: '旧版混合统计已清空（无法按网口拆分），从现在起按网口精确记录',
     stats_reset_info: '检测到 {n} 次计数器清零（PPPoE 重拨 / 接口重建），已按清零后的真实计数继续累计',
@@ -136,7 +136,7 @@ const I18N = {
     ifdist_title: 'Interface types', ifdist_sub: 'Counted by real interface type, not estimated', wlan_title: 'Client overview', wlan_sub: 'Online clients and interface distribution', top_if: 'Interface traffic (TOP 10)',
     top_if_sub: 'Sorted by total traffic', top_conn: 'Connection traffic (TOP 10)', top_conn_sub: 'Sorted by bytes',
     all: 'All interfaces', legend_rx: 'Download RX', legend_tx: 'Upload TX',
-    live: 'Online', demo: 'DEMO', connecting: 'Connecting', reconnect: 'Reconnecting', offline: 'Offline',
+    live: 'Online', connecting: 'Connecting', reconnect: 'Reconnecting', offline: 'Offline',
     stream_on: 'STREAM', stream_off: 'POLL',
     add: 'Add', refresh: 'Refresh', save: 'Save', cancel: 'Cancel', edit: 'Edit', delete: 'Delete',
     auto_refresh: 'Auto refresh', auto_on: 'Auto refresh on', auto_off: 'Auto refresh off',
@@ -149,7 +149,7 @@ const I18N = {
     backup_status_title: 'Last backup', link_settings: 'Link settings', link_capacity: 'Capacity (Mbps)', quality_targets: 'Targets',
     th_target: 'Target', th_delay: 'Latency', th_jitter: 'Jitter', th_loss: 'Loss', th_chain: 'Chain', th_rule: 'Rule', th_hits: 'Hits', th_bytes: 'Bytes',
     normal: 'Normal', warning_level: 'Warning', critical: 'Critical', unknown_status: 'Unknown', no_data: 'No data', seq: 'No.',
-    device_online: 'Online', device_offline: 'Offline', demo_only: 'DEMO',
+    device_online: 'Online', device_offline: 'Offline',
     stats_iface_all_short: 'All interfaces', stats_chart_prefix: 'Range', search_hint: 'Search menu shortcut',
     dash_iface: 'Rate source', dash_iface_title: 'Dashboard rate source',
     dash_iface_sub: 'Uplink, downlink, trend and peak all follow the selected interface',
@@ -177,8 +177,8 @@ const I18N = {
     ping_title: 'Network diagnostic', ping_addr: 'Target address', ping_run: 'Run test', ping_result: 'Result',
     system_title: 'System information',
     resources: 'System resources', system: 'System', note: 'Note', warning: 'Warning',
-    write_warn: 'Changes are written to RouterOS immediately. Familiarize yourself in demo mode first and back up before production changes.',
-    demo_mode_tip: 'Demo mode: changes only affect local memory and will not touch a real router.',
+    write_warn: 'Changes are written to RouterOS immediately. Back up before production changes.',
+    demo_mode_tip: '',
     saved_ok: 'Saved', deleted_ok: 'Deleted', action_ok: 'Done', load_fail: 'Load failed',
     selected_none: 'Select at least one record', required: 'Please fill required fields', apply: 'Apply', running: 'Running', stopped: 'Stopped',
     traffic_title: 'Live traffic monitor', traffic_sub: 'Interface rates and totals', iface: 'Interface', type: 'Type',
@@ -187,7 +187,7 @@ const I18N = {
     count: 'Count', name: 'Name', value: 'Value', group: 'Group', comment: 'Comment',
     devices: 'Devices', devices_sub: 'Manage multiple RouterOS routers in one place',
     device_name: 'Device name', device_primary: 'Set primary', device_active: 'Current device', device_add: 'Add device',
-    device_edit: 'Edit device', device_del: 'Delete device', device_del_msg: 'Delete this device? Its history and demo config will be removed.',
+    device_edit: 'Edit device', device_del: 'Delete device', device_del_msg: 'Delete this device? Its history will be removed.',
     device_status: 'Status', device_test: 'Test connection', device_saved: 'Device saved', device_switch: 'Switched to',
     device_current: 'Primary device', device_count: 'Devices', device_hint: 'Use the device dropdown in the top bar to switch; the primary device is shown by default.',
     device_reconnect: 'Reconnect', device_required: 'Name, host, port and user are required',
@@ -197,9 +197,9 @@ const I18N = {
     mode_light: 'Light', mode_dark: 'Dark', mode_system: 'System',
     theme_title: 'Color theme', mode_title: 'Light / dark mode', conn_settings: 'Connection settings', conn_settings_sub: 'Set RouterOS address and credentials right in the web UI - no .env editing needed',
     conn_host: 'RouterOS address', conn_port: 'API port', conn_user: 'Username', conn_password: 'Password',
-    conn_tls: 'Use API-SSL (TLS)', conn_demo: 'Demo mode (do not connect to a real router)', conn_test: 'Test connection',
+    conn_tls: 'Use API-SSL (TLS)', conn_test: 'Test connection',
     conn_save: 'Save & connect', conn_saved: 'Settings saved, reconnecting', conn_test_ok: 'Connection successful', conn_test_fail: 'Connection failed',
-    conn_tip: 'Click "Test connection" to verify, then "Save & connect". Settings persist in /app/data/devices.json. Demo mode is handy for a first look.',
+    conn_tip: 'Click "Test connection" to verify, then "Save & connect". Settings persist in /app/data/devices.json.',
     sniff_auto_ok: 'RouterOS traffic sniffing auto-configured (IPFIX + DNS/SNI); no manual setup needed', sniff_auto_fail: 'Auto-config of traffic sniffing pending; will retry in the background',
     conn_current: 'Current status', conn_security: 'Security tip',
     conn_sec_title: 'WebUI access security', conn_login_card: 'WebUI account & sign-in', conn_cli_title: 'RouterOS CLI read-only account',
@@ -235,7 +235,7 @@ const I18N = {
     stats_card_rx: 'Download', stats_card_tx: 'Upload', stats_card_sum: 'Total', stats_card_rate: 'Current rate',
     stats_series_today: 'Day · hourly', stats_series_week: 'Week · daily', stats_series_month: 'Month · daily', stats_series_year: 'Year · monthly', stats_series_total: 'All time · monthly',
     stats_source_real: 'Real data · per-interface rx-byte / tx-byte deltas, 1s sampling',
-    stats_source_fake: 'Demo / offline: not accumulating, numbers are not real traffic',
+    stats_source_fake: 'Offline / sampled: not accumulating, numbers are not live traffic',
     stats_updated: 'Updated', stats_sample: 'Last sample', stats_no_sample: 'No real sample yet',
     stats_reset_notice: 'Legacy mixed-interface history was cleared (cannot be split per interface); new history is exact',
     stats_reset_info: '{n} counter resets detected (PPPoE redial / interface re-created); post-reset real bytes keep accumulating',
@@ -1259,6 +1259,8 @@ function applyData(d) {
   if (d.deviceName) { const dev = state.devices.find((x) => x.id === (d.deviceId || state.deviceId)); if (dev) dev.status = dev.status || {}, dev.status.mode = d.mode; }
   state.latest = d;
   state.mode = ['live', 'demo', 'connecting', 'offline', 'reconnect'].includes(d.mode) ? d.mode : 'offline';
+  /* 只读暴露当前数据源模式，供 KPI 口径标等全局增强读取（避免各处误标 DEMO） */
+  window.__rosMode = state.mode;
   if (Array.isArray(d.resourceHistory) && d.resourceHistory.length) state.resourceHistory = d.resourceHistory.slice();
   if (d.connections) {
     const last = state.connHistory[state.connHistory.length - 1];
@@ -1363,14 +1365,8 @@ function ensureUsageTimer(on) {
     }, 2000);
   } else if ((!on || !state.autoRefresh) && state.usageTimer) { clearInterval(state.usageTimer); state.usageTimer = null; }
 }
-/* 仅 demo 模式提示 DEMO；实时 LIVE / OFFLINE 徽标全部移除 */
-function updateStatsBadge(d) {
-  const el = $('statsBadge'); if (!el) return;
-  const mode = (d && d.mode) || state.mode;
-  const demo = mode === 'demo' || !!(d && d.demo);
-  el.hidden = !demo;
-  el.innerHTML = '<span class="d"></span>' + esc(t('demo_only'));
-}
+/* 演示模式徽标已移除：统计页不再显示 DEMO 提示（statsBadge 元素已不再渲染） */
+function updateStatsBadge() { /* no-op：保留函数以兼容调用点 */ }
 function num(v, d = 0) { const n = Number(v); return Number.isFinite(n) ? n : d; }
 function updateTopbar(d) {
   /* 顶部与侧栏状态点统一以设备实时状态为准：
@@ -1380,12 +1376,7 @@ function updateTopbar(d) {
   const curOff = curStatus.enabled === false || curStatus.mode === 'disabled';
   const live = !curOff && (d.mode === 'live' || curStatus.mode === 'live' || !!curStatus.connected);
   const devDot = $('deviceDot'); if (devDot) devDot.classList.toggle('live', live);
-  const pill = $('sideMode');
-  if (pill) {
-    const demo = state.mode === 'demo';
-    pill.hidden = !demo;
-    pill.textContent = demo ? t('demo_only') : '';
-  }
+  /* sideMode 演示徽标已移除，不再显示 DEMO */
   const streamEl = $('sideStream');
   if (streamEl) {
     streamEl.hidden = d.mode !== 'live' || !d.streaming;
@@ -1560,7 +1551,7 @@ async function boot() {
   $('exportBtn').onclick = async () => {
     try {
       const d = await api('/api/status');
-      const statusText = d.mode === 'demo' ? t('demo_only') : (d.mode === 'live' ? t('device_online') : t('device_offline'));
+      const statusText = d.mode === 'live' ? t('device_online') : t('device_offline');
       UI.openModal({ title: t('export_hint'), body: `<div class="ui-intro"><div class="ui-intro-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg></div>
           <div><b>${esc(t('export_hint'))}</b><p><b>RouterOS:</b> ${esc(d.host)}:${esc(d.port)} · <b>${L('状态', 'Status')}:</b> ${esc(statusText)}</p></div></div>
         <pre class="code">${esc(JSON.stringify({ host: d.host, port: d.port, mode: d.mode, interval: d.interval, uptime: d.uptime }, null, 2))}</pre>`, foot: `<button class="btn" data-close>${t('close')}</button>`, onMount: (m) => { m.querySelector('[data-close]').onclick = UI.closeModal; } });

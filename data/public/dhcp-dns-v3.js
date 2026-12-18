@@ -889,12 +889,16 @@
       ${note}${add}
     </div>`;
   }
+  /* 滚动浏览分区（替代翻页）：DHCP 租约。DNS 静态 147 行等大数据量仍沿用翻页。 */
+  const SCROLL_SECS = ['dhcpLeases', 'dhcpClients'];
   function tableHtml(sec) {
     const all = filteredRows(sec);
-    const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
-    R.page = Math.max(1, Math.min(R.page, pages));
-    const start = (R.page - 1) * PAGE_SIZE;
-    const rs = all.slice(start, start + PAGE_SIZE);
+    const scrollMode = SCROLL_SECS.indexOf(sec) >= 0;
+    const size = scrollMode ? Math.max(all.length, 1) : PAGE_SIZE;
+    const pages = Math.max(1, Math.ceil(all.length / size));
+    R.page = scrollMode ? 1 : Math.max(1, Math.min(R.page, pages));
+    const start = scrollMode ? 0 : (R.page - 1) * PAGE_SIZE;
+    const rs = scrollMode ? all : all.slice(start, start + PAGE_SIZE);
     const cols = columnsFor(sec);
     const head = cols.map((c) => `<th${c.render === 'num' ? ' class="r"' : ''}>${esc(c.l)}</th>`).join('') + '<th></th>';
     const body = rs.map((r) => `<tr${sec === 'dnsStatic' && !isOn(r) ? ' class="dh-disabled"' : ''}>${cols.map((c) => `<td class="${c.render === 'num' ? 'r num' : (c.render === 'mac' || c.render === 'mono' ? 'mono' : '')}" data-label="${esc(c.l)}">${cellHtml(sec, c, r)}</td>`).join('')}
@@ -903,12 +907,12 @@
     const emptyRow = R.loading && !all.length
       ? Array.from({ length: 5 }, skRow).join('')
       : `<tr><td colspan="${cols.length + 1}" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无数据', 'No data'))}</td></tr>`;
-    const pager = pages > 1
+    const pager = !scrollMode && pages > 1
       ? `<span class="dh-pager"><button class="btn icon-only dh-prev" type="button" data-act="dh-page" data-page="${R.page - 1}" ${R.page <= 1 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}">${ic('chevron')}</button><span class="mono">${R.page} / ${pages}</span><button class="btn icon-only" type="button" data-act="dh-page" data-page="${R.page + 1}" ${R.page >= pages ? 'disabled' : ''} title="${esc(L('下一页', 'Next'))}">${ic('chevron')}</button></span>`
       : '';
-    const foot = `<div class="table-foot"><span>${esc(L('显示', 'Showing'))} ${all.length ? start + 1 : 0}–${Math.min(start + PAGE_SIZE, all.length)} / ${esc(L('共', 'Total'))} ${all.length} ${esc(L('条', 'entries'))}</span>${pager}</div>`;
+    const foot = `<div class="table-foot"><span>${esc(L('显示', 'Showing'))} ${all.length ? start + 1 : 0}–${scrollMode ? all.length : Math.min(start + PAGE_SIZE, all.length)} / ${esc(L('共', 'Total'))} ${all.length} ${esc(L('条', 'entries'))}</span>${pager}${scrollMode ? `<span class="ui-scroll-hint">${esc(L('向下滚动浏览全部', 'Scroll to browse all'))}</span>` : ''}</div>`;
     const group = `<colgroup>${(COL_WIDTHS[sec] || []).map((w) => `<col style="width:${w}">`).join('')}<col style="width:34px"></colgroup>`;
-    return `<div class="table-scroll"><table class="dt">${group}<thead><tr>${head}</tr></thead><tbody>${body || emptyRow}</tbody></table></div>${foot}`;
+    return `<div class="table-scroll${scrollMode ? ' ui-scroll-table' : ''}"><table class="dt">${group}<thead><tr>${head}</tr></thead><tbody>${body || emptyRow}</tbody></table></div>${foot}`;
   }
   function panelBody(sec) {
     const notice = R.err[sec]
@@ -1190,7 +1194,7 @@
       };
     }
     if (SECTIONS.indexOf(state.section) >= 0 && $('content')) { R.section = state.section; paint(); loadAll(false); }
-    setInterval(() => { if (SECTIONS.indexOf(state.section) >= 0 && !document.hidden) loadAll(true); }, 8000);
+    setInterval(() => { if (SECTIONS.indexOf(state.section) >= 0 && !document.hidden && !(window.__uiShouldDeferRefresh && window.__uiShouldDeferRefresh())) loadAll(true); }, 8000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
 })();

@@ -231,7 +231,7 @@
     const vsY = compareLabel(range), share = L('占', 'Share');
     return [
       kpiCard({ label: kpiLabels[0], icon: 'chart', color: 'blue', num: total.v, unit: total.u,
-        state: { dot: d && d.dataReal ? 'green' : 'amber', text: d && d.dataReal ? L('正常', 'OK') : L('演示', 'Demo') },
+        state: { dot: d && d.dataReal ? 'green' : 'amber', text: d && d.dataReal ? L('正常', 'OK') : L('采样', 'Sampled') },
         delta: yTotal > 0 ? cmpText : null, deltaLabel: vsY,
         foot: [statsIfaceLabel()] }),
       kpiCard({ label: kpiLabels[1], icon: 'down', color: 'teal', num: rx.v, unit: rx.u,
@@ -651,13 +651,13 @@
     rows.forEach((r) => { if (r['dynamic'] === 'true' || r.dynamic === true) dynamic++; });
     return [
       kpiCard({ label: meta.title, icon: meta.icon, color: 'blue', num: String(total),
-        state: state.configDemo ? { dot: 'amber', text: '演示' } : null, foot: ['当前配置页', '真实数据'] }),
+        state: null, foot: ['当前配置页', '真实数据'] }),
       kpiCard({ label: '已启用', icon: 'check', color: 'green', num: String(enabled),
         state: { dot: 'green', text: '生效中' }, foot: ['禁用 ' + disabled + ' 条', '按 disabled 字段'] }),
       kpiCard({ label: '动态条目', icon: 'pulse', color: 'violet', num: String(dynamic),
         state: { dot: 'muted', text: '自动' }, foot: ['静态 ' + (total - dynamic) + ' 条', '由 RouterOS 维护'] }),
-      kpiCard({ label: '数据来源', icon: 'device', color: 'teal', num: state.configDemo ? 'DEMO' : (state.configOffline ? '离线' : 'LIVE'),
-        state: { dot: state.configDemo ? 'amber' : 'green', text: '已连接' }, foot: ['RouterOS API', (state.deviceName || '主路由').replace(/\s*\(.*$/, '')] })
+      kpiCard({ label: '数据来源', icon: 'device', color: 'teal', num: state.configOffline ? '离线' : 'LIVE',
+        state: { dot: 'green', text: '已连接' }, foot: ['RouterOS API', (state.deviceName || '主路由').replace(/\s*\(.*$/, '')] })
     ].join('');
   }
 
@@ -680,7 +680,7 @@
       '<section class="card"><div class="card-head"><div><h2 class="card-title">页面信息</h2><div class="card-sub">当前配置节点</div></div>' + ic('layers') + '</div>' +
       '<div class="rail-body"><div class="kv"><span>路径</span><b class="mono" style="font-size:11px">' + esc2(path) + '</b></div>' +
       '<div class="kv"><span>条目</span><b>' + rows.length + '</b></div>' +
-      '<div class="kv"><span>模式</span><b>' + (state.configDemo ? '演示' : state.configOffline ? '离线' : '在线') + '</b></div></div></section>' +
+      '<div class="kv"><span>模式</span><b>' + (state.configOffline ? '离线' : '在线') + '</b></div></div></section>' +
       '<section class="card"><div class="card-head"><div><h2 class="card-title">使用提示</h2><div class="card-sub">实时控制与监控</div></div>' + status('green', '已就绪') + '</div>' +
       '<div class="rail-body"><div class="notice blue">' + ic('globe') + '<p style="margin:0;flex:1">表格支持搜索、排序、批量启用/禁用与编辑。改动会直接写入 RouterOS。</p></div></div></section>';
   }
@@ -694,10 +694,9 @@
     if (typeof origRenderConfigPage === 'function') origRenderConfigPage(sec);
     const c = document.getElementById('content');
     if (!c) return;
-    // 原结构：.page-head + [demo card] + .panel
+    // 原结构：.page-head + .panel（演示模式提示卡已移除）
     const head = c.querySelector('.page-head');
     const panel = c.querySelector('.panel');
-    const demo = c.querySelector('.card.demo-note, .card.notice');
     if (!head || !panel) return;
     const grid = document.createElement('div');
     grid.className = 'grid align-start';
@@ -711,8 +710,6 @@
     rail.className = 'span4 rail'; rail.id = 'v2CfgSide';
     rail.innerHTML = cfgSide(sec, state.rows || []);
     grid.appendChild(kpis); grid.appendChild(span8); grid.appendChild(rail);
-    // 保留 demo 提示在 page-head 之后
-    if (demo && demo !== panel && !grid.contains(demo)) c.insertBefore(demo, head.nextSibling);
     c.appendChild(grid);
     c.classList.add('dash');   // 复用 design.css 设计稿组件样式
     // 数据加载完成后补充 KPI / 侧栏

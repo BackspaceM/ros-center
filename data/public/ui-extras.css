@@ -554,7 +554,7 @@
 .ui-v2 .content.pg-interfaces .iv-ip.v6 b { color: var(--v2-violet, #7a5af8); }
 /* DHCP-网络域名：域名小标 + 值 */
 .ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-domain { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px; background: var(--v2-teal-soft, #e6f7f7); white-space: nowrap; }
-.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-domain i { font: 700 9px/1.4 var(--v2-font, sans-serif); font-style: normal; padding: 0 4px; border-radius: 3px; color: var(--v2-teal, #0ea5a5); background: rgba(255,255,255,.6); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-domain i { font: 700 10px/1.4 var(--v2-font, sans-serif); font-style: normal; padding: 0 5px; border-radius: 3px; color: var(--v2-teal, #0ea5a5); background: var(--v2-surface, #fff); }
 .ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-domain b { font: 600 11.5px/1.6 var(--v2-mono, monospace); color: var(--v2-ink, #1a2030); }
 /* VPN-射频信道徽章：5GHz 蓝 / 2.4GHz 琥珀 / auto 灰 */
 .ui-v2 .content.pg-wvn .wv-chan { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.6 var(--v2-mono, monospace); white-space: nowrap; }
@@ -731,9 +731,31 @@
 .ui-v2 .content .dt .ui-empty svg { color: var(--v2-soft-3, #cdd4de); }
 .ui-v2 .content .dt .ui-empty b { font: 600 13px/1.4 var(--v2-font, sans-serif); color: var(--v2-muted, #697180); }
 .ui-v2 .content .dt .ui-empty small { font: 400 11px/1.4 var(--v2-font, sans-serif); color: var(--v2-faint, #8b95a5); }
-/* C) KPI 口径标 ⓘ：hover 显示数据来源（原生 title，无弹窗） */
+/* C) KPI 口径标 ⓘ：hover 显示数据来源（自定义浮层，立即显示，无弹窗） */
 .ui-v2 .card.kpi .kpi-src { margin-left: 6px; font: 500 12px/1 var(--v2-font, sans-serif); color: var(--v2-faint, #9aa3b2); cursor: help; opacity: .7; vertical-align: 1px; transition: color .15s, opacity .15s; }
 .ui-v2 .card.kpi .kpi-src:hover { color: var(--v2-accent, #0b63f6); opacity: 1; }
+/* 口径浮层：挂 body，fixed 定位，深色/浅色自适应，箭头指回 ⓘ */
+.ui-v2 .kpi-tip {
+  position: fixed; z-index: 9999; pointer-events: none;
+  max-width: 260px; padding: 8px 11px; border-radius: 8px;
+  font: 500 11.5px/1.5 var(--v2-font, sans-serif);
+  color: var(--v2-ink, #e9edf3); background: var(--v2-surface-3, #1c2129);
+  border: 1px solid var(--v2-line, #262c35);
+  box-shadow: 0 10px 30px rgba(0,0,0,.35), 0 2px 8px rgba(0,0,0,.2);
+  opacity: 0; transform: translateY(4px); transition: opacity .14s ease, transform .14s ease;
+  white-space: nowrap;
+}
+.ui-v2 .kpi-tip.on { opacity: 1; transform: translateY(0); }
+.ui-v2 .kpi-tip::after {
+  content: ''; position: absolute; left: 50%; bottom: -5px;
+  width: 9px; height: 9px; margin-left: -5px;
+  background: var(--v2-surface-3, #1c2129);
+  border-right: 1px solid var(--v2-line, #262c35);
+  border-bottom: 1px solid var(--v2-line, #262c35);
+  transform: rotate(45deg);
+}
+/* 浮层翻到下方时箭头朝上 */
+.ui-v2 .kpi-tip.below::after { bottom: auto; top: -5px; border: none; border-left: 1px solid var(--v2-line, #262c35); border-top: 1px solid var(--v2-line, #262c35); }
 
 /* ---- 宽表横滚增强（第 40 批）---- */
 /* 1) 首列固定：仅 .tsc-sticky（JS 判定为表格模式且真实溢出）生效，避开移动端卡片模式 */
@@ -760,3 +782,56 @@
 .ui-v2 .content .table-scroll > table.dt thead th.ui-sortable.sorted { color: var(--v2-accent, #0b63f6); }
 /* 相对时间精确提示：加轻微点线下划线，提示可悬停 */
 .ui-v2 .content .ui-rt { cursor: help; text-decoration: underline dotted; text-underline-offset: 2px; text-decoration-color: var(--v2-line, #d8dee8); }
+
+/* ---- 滚动浏览替代翻页（第 42 批）---- */
+/* 目标分区一次渲染全部行 + 固定高度容器滚动；与拓扑链路列表同款观感。
+   仅 .ui-scroll-table 生效，其它表格翻页逻辑完全不变。 */
+.ui-v2 .content .table-scroll.ui-scroll-table {
+  max-height: clamp(360px, 56vh, 640px);
+  overflow-y: auto; overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--v2-line, #d8dee8) transparent;
+}
+.ui-v2 .content .table-scroll.ui-scroll-table > table.dt thead th {
+  position: sticky; top: 0; z-index: 4;
+  background: var(--v2-surface-2, #f7f9fc);
+  box-shadow: inset 0 -2px 0 var(--v2-line-soft, #eef1f5);
+}
+/* 首列固定 + 表头 sticky 同时存在时，左上角表头层级最高 */
+.ui-v2 .content .table-scroll.ui-scroll-table.tsc-sticky > table.dt thead th:first-child { z-index: 6; }
+.ui-v2 .content .table-scroll.ui-scroll-table.tsc-sticky > table.dt tbody td:first-child { z-index: 2; }
+/* 滚动浏览提示：页脚右端，替代翻页按钮位置 */
+.ui-v2 .content .table-foot .ui-scroll-hint {
+  margin-left: auto; font-size: 10.5px; color: var(--v2-faint, #8b95a5);
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+}
+.ui-v2 .content .table-foot .ui-scroll-hint::before {
+  content: '↕'; font-size: 12px; line-height: 1; color: var(--v2-accent, #0b63f6); opacity: .75;
+}
+/* 移动端卡片模式：交还原生滚动，避免双层滚动与高度截断 */
+@media (max-width: 720px) {
+  .ui-v2 .content .table-scroll.ui-scroll-table { max-height: none; overflow: visible; }
+  .ui-v2 .content .table-scroll.ui-scroll-table > table.dt thead th { position: static; }
+}
+
+/* ---- 固定首列配色统一（第 43 批）---- */
+/* 修复：只给 sticky 首列设背景，深色主题下与同行其余单元格透出的卡片底色不一致。
+   改为让整行/整表头与首列同底色，滚动固定时颜色连贯；hover 整行统一变化。 */
+.ui-v2 .content .table-scroll.tsc-sticky > table.dt thead th {
+  background: var(--v2-surface, #fff);
+}
+.ui-v2 .content .table-scroll.tsc-sticky > table.dt tbody tr {
+  background: var(--v2-surface, #fff);
+}
+.ui-v2 .content .table-scroll.tsc-sticky > table.dt tbody tr:hover {
+  background: var(--v2-surface-2, #fafbfc);
+}
+.ui-v2 .content .table-scroll.tsc-sticky > table.dt tbody tr:hover td:first-child {
+  background: var(--v2-surface-2, #fafbfc);
+}
+/* 滚动浏览表同理：sticky 表头与固定首列表头统一为 surface，避免深一档 */
+.ui-v2 .content .table-scroll.ui-scroll-table.tsc-sticky > table.dt thead th,
+.ui-v2 .content .table-scroll.ui-scroll-table > table.dt thead th {
+  background: var(--v2-surface, #fff);
+}

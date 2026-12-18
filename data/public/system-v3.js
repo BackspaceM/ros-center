@@ -540,23 +540,27 @@
       ${add}
     </div>`;
   }
+  /* 滚动浏览分区（替代翻页）：系统服务。脚本 / 计划任务等仍沿用翻页。 */
+  const SCROLL_SECS = ['services'];
   function tableHtml(sec) {
     const all = filteredRows(sec);
-    const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
-    R.page = Math.max(1, Math.min(R.page, pages));
-    const start = (R.page - 1) * PAGE_SIZE;
-    const rs = all.slice(start, start + PAGE_SIZE);
+    const scrollMode = SCROLL_SECS.indexOf(sec) >= 0;
+    const size = scrollMode ? Math.max(all.length, 1) : PAGE_SIZE;
+    const pages = Math.max(1, Math.ceil(all.length / size));
+    R.page = scrollMode ? 1 : Math.max(1, Math.min(R.page, pages));
+    const start = scrollMode ? 0 : (R.page - 1) * PAGE_SIZE;
+    const rs = scrollMode ? all : all.slice(start, start + PAGE_SIZE);
     const cols = columnsFor(sec);
     const head = cols.map((c) => `<th${c.render === 'num' ? ' class="r"' : ''}>${esc(c.l)}</th>`).join('') + '<th></th>';
     const body = rs.map((r) => `<tr>${cols.map((c) => `<td class="${c.render === 'num' ? 'r num' : ''}" data-label="${esc(c.l)}">${cellHtml(sec, c, r)}</td>`).join('')}
       <td><button class="row-more" type="button" data-act="sys-more" data-sec="${sec}" data-id="${ex(r['.id'] || '')}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td></tr>`).join('');
     const emptyRow = `<tr><td colspan="${cols.length + 1}" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无数据', 'No data'))}</td></tr>`;
-    const pager = pages > 1
+    const pager = !scrollMode && pages > 1
       ? `<span class="dh-pager"><button class="btn icon-only dh-prev" type="button" data-act="sys-page" data-page="${R.page - 1}" ${R.page <= 1 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}">${ic('chevron')}</button><span class="mono">${R.page} / ${pages}</span><button class="btn icon-only" type="button" data-act="sys-page" data-page="${R.page + 1}" ${R.page >= pages ? 'disabled' : ''} title="${esc(L('下一页', 'Next'))}">${ic('chevron')}</button></span>`
       : '';
-    const foot = `<div class="table-foot"><span>${esc(L('显示', 'Showing'))} ${all.length ? start + 1 : 0}–${Math.min(start + PAGE_SIZE, all.length)} / ${esc(L('共', 'Total'))} ${all.length} ${esc(L('条', 'entries'))}</span>${pager}</div>`;
+    const foot = `<div class="table-foot"><span>${esc(L('显示', 'Showing'))} ${all.length ? start + 1 : 0}–${scrollMode ? all.length : Math.min(start + PAGE_SIZE, all.length)} / ${esc(L('共', 'Total'))} ${all.length} ${esc(L('条', 'entries'))}</span>${pager}${scrollMode ? `<span class="ui-scroll-hint">${esc(L('向下滚动浏览全部', 'Scroll to browse all'))}</span>` : ''}</div>`;
     const group = `<colgroup>${(COL_WIDTHS[sec] || []).map((w) => `<col style="width:${w}">`).join('')}<col style="width:34px"></colgroup>`;
-    return `<div class="table-scroll"><table class="dt">${group}<thead><tr>${head}</tr></thead><tbody>${body || emptyRow}</tbody></table></div>${foot}`;
+    return `<div class="table-scroll${scrollMode ? ' ui-scroll-table' : ''}"><table class="dt">${group}<thead><tr>${head}</tr></thead><tbody>${body || emptyRow}</tbody></table></div>${foot}`;
   }
   /* 单例分区：属性 / 当前值 两列表格（与 DNS 服务卡片一致的信息密度） */
   function singletonHtml(sec) {
@@ -798,7 +802,7 @@
       };
     }
     if (SECTIONS.indexOf(state.section) >= 0 && $('content')) { R.section = state.section; paint(); loadAll(false); }
-    setInterval(() => { if (SECTIONS.indexOf(state.section) >= 0 && !document.hidden) loadAll(true); }, 8000);
+    setInterval(() => { if (SECTIONS.indexOf(state.section) >= 0 && !document.hidden && !(window.__uiShouldDeferRefresh && window.__uiShouldDeferRefresh())) loadAll(true); }, 8000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
 })();

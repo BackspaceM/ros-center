@@ -29,9 +29,13 @@
   const POLICY_SEC = '__policy';     /* 虚拟 tab：由真实路由派生，不写库 */
   const PORTS_SEC = '__ports';       /* 虚拟 tab：IPv4 + IPv6 服务端口 */
   const ALL_SECS = ROUTE_SECS.concat(FIREWALL_SECS);
-  const PAGE_SIZE = 12; /* 策略规则卡片每页 12 行，与设计稿一致 */
-  const ROUTE_PAGE_SIZE = 12; /* 路由表每页 12 行，翻页沿用 DHCP/DNS 同款 dh-pager */
-  const pageSize = (sec) => (sec === 'routes' || sec === 'ipv6Routes' || sec === POLICY_SEC ? ROUTE_PAGE_SIZE : PAGE_SIZE);
+  const PAGE_SIZE = 12; /* 未纳入滚动浏览的表格每页 12 行 */
+  const ROUTE_PAGE_SIZE = 12; /* 兼容旧引用 */
+  /* 滚动浏览分区（替代翻页）：路由表、IPv6 路由、策略、过滤/NAT/Mangle/Raw 及地址列表。
+     pageSize 对这些分区返回超大值，tableHtml 一次渲染全部行走 .ui-scroll-table 容器滚动。 */
+  const SCROLL_SECS = ROUTE_SECS.concat(FIREWALL_SECS, [POLICY_SEC, PORTS_SEC]);
+  const isScrollSec = (sec) => SCROLL_SECS.indexOf(sec) >= 0;
+  const pageSize = (sec) => (isScrollSec(sec) ? 100000 : PAGE_SIZE);
   const ROUTE_KIND = {
     connected: [L('直连', 'Connected'), 'info'],
     static: [L('静态', 'Static'), 'neutral'],
@@ -967,11 +971,12 @@
         ? (byChain ? ['64px', '30%', '46%', '13%', ''] : ['64px', '26%', '10%', '38%', '11%', ''])
         : null);
     const colgroup = widths ? `<colgroup>${widths.map((w) => `<col${w ? ` style="width:${w}"` : ''}>`).join('')}</colgroup>` : '';
-    const pager = pages > 1
+    const scrollMode = isScrollSec(sec);
+    const pager = !scrollMode && pages > 1
       ? `<span class="dh-pager"><button class="btn icon-only dh-prev" type="button" data-act="rf-page" data-page="${R.page - 1}" ${R.page <= 1 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}">${ic('chevron')}</button><span class="mono">${R.page} / ${pages}</span><button class="btn icon-only" type="button" data-act="rf-page" data-page="${R.page + 1}" ${R.page >= pages ? 'disabled' : ''} title="${esc(L('下一页', 'Next'))}">${ic('chevron')}</button></span>`
       : '';
-    return `<div class="table-scroll"><table class="dt">${colgroup}<thead><tr>${head}</tr></thead><tbody>${body || emptyRow}</tbody></table></div>
-      <div class="table-foot"><span>${esc(L('显示', 'Showing'))} ${all.length ? firstGi + 1 : 0}–${all.length ? lastGi + 1 : 0} / ${esc(L('共', 'Total'))} ${all.length} ${esc(L('条', 'entries'))} · ${esc(L('更新于', 'Updated'))} ${esc(relTime(R.loadedAt))}</span>${pager}</div>`;
+    return `<div class="table-scroll${scrollMode ? ' ui-scroll-table' : ''}"><table class="dt">${colgroup}<thead><tr>${head}</tr></thead><tbody>${body || emptyRow}</tbody></table></div>
+      <div class="table-foot"><span>${esc(L('显示', 'Showing'))} ${all.length ? firstGi + 1 : 0}–${all.length ? lastGi + 1 : 0} / ${esc(L('共', 'Total'))} ${all.length} ${esc(L('条', 'entries'))} · ${esc(L('更新于', 'Updated'))} ${esc(relTime(R.loadedAt))}</span>${pager}${scrollMode ? `<span class="ui-scroll-hint">${esc(L('向下滚动浏览全部', 'Scroll to browse all'))}</span>` : ''}</div>`;
   }
   function panelBody(sec) {
     const notice = R.err[sec]
@@ -1523,7 +1528,7 @@
       if (R.group === 'routes') R.section = state.section; else syncFwTab(state.section);
       paint(); loadAll(false);
     }
-    setInterval(() => { if (ALL_SECS.indexOf(state.section) >= 0 && !document.hidden) loadAll(true); }, 6000);
+    setInterval(() => { if (ALL_SECS.indexOf(state.section) >= 0 && !document.hidden && !(window.__uiShouldDeferRefresh && window.__uiShouldDeferRefresh())) loadAll(true); }, 6000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
 })();

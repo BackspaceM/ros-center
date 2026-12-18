@@ -125,7 +125,7 @@
     if (!box) return;
     const kind = r.demo ? 'demo' : (r.ok ? 'ok' : 'bad');
     const lines = [
-      r.demo ? L('演示模式：仅生成脚本，没有写入路由器。', 'DEMO: script generated, nothing was written.')
+      r.demo ? L('仅生成脚本，未写入路由器。', 'Script generated, nothing was written.')
         : L(`已执行 ${r.executed || 0} 条命令`, `${r.executed || 0} commands applied`) + (r.removed ? ` · ${L('清理旧配置', 'removed old entries')} ${r.removed}` : ''),
       r.credentialsSynced ? L('已同步更新 ROS Center 的连接凭据并重连。', 'ROS Center credentials updated and reconnected.') : '',
       ...(r.errors || []).map((e) => '⚠ ' + e),
@@ -147,7 +147,7 @@
         try {
           const r = await api('/api/quicksetup/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) });
           renderResult(r);
-          toast(r.ok ? (r.demo ? L('演示模式：未写入', 'DEMO: nothing written') : L('配置已应用', 'Configuration applied')) : L('部分命令执行失败', 'Some commands failed'), r.ok ? 'ok' : 'err');
+          toast(r.ok ? (r.demo ? L('仅生成脚本，未写入', 'Script generated, nothing written') : L('配置已应用', 'Configuration applied')) : L('部分命令执行失败', 'Some commands failed'), r.ok ? 'ok' : 'err');
         } catch (e) { toast(e.message, 'err'); renderResult({ ok: false, errors: [e.message] }); }
         if (btn) { btn.disabled = false; btn.textContent = L('一键应用', 'Apply now'); }
       });
@@ -1013,7 +1013,7 @@
               method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ script, device: state.deviceId || '' }),
             });
-            toast(r.ok ? (r.demo ? L('演示模式：未写入', 'DEMO: nothing written') : L(`已下发 ${r.executed || 0} 条命令`, `Applied ${r.executed || 0} commands`))
+            toast(r.ok ? (r.demo ? L('仅生成脚本，未写入', 'Script generated, nothing written') : L(`已下发 ${r.executed || 0} 条命令`, `Applied ${r.executed || 0} commands`))
               : L('下发失败', 'Apply failed'), r.ok ? 'ok' : 'err');
             if (!r.ok && r.error) toast(String(r.error), 'err');
           } catch (e) { toast(e.message || L('下发失败', 'Apply failed'), 'err'); }

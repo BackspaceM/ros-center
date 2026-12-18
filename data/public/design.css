@@ -13,12 +13,15 @@
     --v2-line-soft:#eef0f4;
     --v2-ink:#14171d;
     --v2-ink-2:#3b4250;
+    --v2-ink-3:#6b7484;
     --v2-muted:#697180;
     --v2-faint:#8b95a5;
     --v2-accent:#0b63f6;
     --v2-accent-hover:#0957da;
     --v2-accent-soft:#edf3ff;
     --v2-accent-ink:#0a55d0;
+    --v2-blue:#2563eb;
+    --v2-blue-soft:#e8f0ff;
     --v2-teal:#0ea5a5;
     --v2-teal-soft:#e6f7f7;
     --v2-green:#0f9d6e;
@@ -47,12 +50,15 @@ html[data-scheme="dark"] .ui-v2{
     --v2-line-soft:#20252d;
     --v2-ink:#e9edf3;
     --v2-ink-2:#c3cad6;
+    --v2-ink-3:#8f9aac;
     --v2-muted:#94a0b0;
     --v2-faint:#7b8697;
     --v2-accent:#4f8cff;
     --v2-accent-hover:#6b9dff;
     --v2-accent-soft:#17243b;
     --v2-accent-ink:#8bb4ff;
+    --v2-blue:#5b9bff;
+    --v2-blue-soft:#152947;
     --v2-teal:#2dd4bf;
     --v2-teal-soft:#12302e;
     --v2-green:#3ddc97;
@@ -74,6 +80,8 @@ html[data-scheme] .ui-v2:not([data-v2-theme="off"]){
     --v2-accent-hover:color-mix(in srgb,var(--hue-blue,#0b63f6) 86%,#000);
     --v2-accent-soft:color-mix(in srgb,var(--hue-blue,#0b63f6) 13%,var(--v2-surface));
     --v2-accent-ink:color-mix(in srgb,var(--hue-blue,#0b63f6) 86%,var(--v2-surface));
+    --v2-blue:var(--hue-blue,#2563eb);
+    --v2-blue-soft:color-mix(in srgb,var(--hue-blue,#2563eb) 12%,var(--v2-surface));
     --v2-violet:var(--hue-violet,#7a5af8);
     --v2-violet-soft:color-mix(in srgb,var(--hue-violet,#7a5af8) 12%,var(--v2-surface));
     --v2-teal:var(--hue-teal,#0ea5a5);
@@ -89,6 +97,8 @@ html[data-scheme] .ui-v2:not([data-v2-theme="off"]){
     --v2-accent-hover:color-mix(in srgb,var(--hue-blue,#4f8cff) 82%,#fff);
     --v2-accent-soft:color-mix(in srgb,var(--hue-blue,#4f8cff) 20%,var(--v2-surface));
     --v2-accent-ink:color-mix(in srgb,var(--hue-blue,#4f8cff) 72%,#fff);
+    --v2-blue:var(--hue-blue,#5b9bff);
+    --v2-blue-soft:color-mix(in srgb,var(--hue-blue,#5b9bff) 20%,var(--v2-surface));
     --v2-violet:var(--hue-violet,#a78bfa);
     --v2-violet-soft:color-mix(in srgb,var(--hue-violet,#a78bfa) 20%,var(--v2-surface));
     --v2-bg:color-mix(in srgb,var(--hue-blue,#4f8cff) 7%,#0b0d10);
@@ -906,7 +916,7 @@ html[data-scheme="dark"] .ui-v2 .if-badge.br{color:var(--v2-teal)}
 .ui-v2 .content.dash .hour-facts>div{padding:10px 12px 0 0}
 .ui-v2 .content.dash .hour-facts>div+div{padding-left:12px;border-left:1px solid var(--v2-line)}
 .ui-v2 .content.dash .hour-facts small{display:block;margin-bottom:5px;font-size:10px;color:var(--v2-muted)}
-.ui-v2 .content.dash .hour-facts b{font:600 12px/1.3 var(--v2-sans);color:var(--v2-ink)}
+.ui-v2 .content.dash .hour-facts b{font:600 12px/1.3 var(--v2-font,sans-serif);color:var(--v2-ink)}
 /* ============================================================
    补充：仪表盘页移动端 shell 精简 + 页面级溢出防护
    顶栏健康圆环/设备下拉/主题/语言在窄屏隐藏，避免撑宽页面

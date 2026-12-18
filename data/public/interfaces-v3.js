@@ -529,8 +529,9 @@
   }
 
   /* 设计稿风格表尾：左侧统计摘要，右侧上下文操作链接 */
-  function footFor(tab, rows) {
+  function footFor(tab, rows, scrollMode) {
     const ifTab = tab === 'ifaces' || tab === 'bridge';
+    const scrollHint = scrollMode ? `<span class="ui-scroll-hint">${esc(L('向下滚动浏览全部', 'Scroll to browse all'))}</span>` : '';
     const time = relTimeT(ifTab ? IV.ifLoadedAt : IV.loadedAt);
     if (tab === 'ifaces') {
       return `<div class="table-foot"><span>${esc(L('显示', 'Showing'))} ${rows.length} / ${ifaceBase().length} · ${time}</span>
@@ -549,7 +550,7 @@
     const canAdd = canEditNow() && ['addrs', 'ipv6', 'pools', 'addrlists', 'addrlists6'].includes(tab);
     const label = tab === 'addrs' ? L('添加地址', 'Add address') : L('新增', 'Add');
     return `<div class="table-foot"><span>${esc(countText)} · ${time}</span>
-      ${canAdd ? `<button class="link" type="button" data-act="iv-add" data-scope="addr">${esc(label)}${ic('chevron')}</button>` : ''}</div>`;
+      ${canAdd ? `<button class="link" type="button" data-act="iv-add" data-scope="addr">${esc(label)}${ic('chevron')}</button>` : ''}${scrollHint}</div>`;
   }
 
   /* ---------- 面板 ---------- */
@@ -648,8 +649,10 @@
     const cols = columnsFor(tab);
     const isPool = tab === 'pools';
     const headCols = isPool ? cols.concat([[null, L('使用率', 'Usage')]]) : cols;
+    /* ARP / 邻居 / IPv6 邻居：全量渲染后改为固定高度容器滚动浏览 */
+    const scrollMode = ['arp', 'neighbors', 'ipv6n'].indexOf(tab) >= 0;
     if (!IV.loadedAt && !rows.length) {
-      return `<div class="table-scroll"><table class="dt"><thead><tr>${headCols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead>
+      return `<div class="table-scroll${scrollMode ? ' ui-scroll-table' : ''}"><table class="dt"><thead><tr>${headCols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead>
         <tbody>${skeletonRows(5, headCols.length)}</tbody></table></div>`;
     }
     /* 数据值字段（地址/名称/范围/设备名）加粗；MAC 与 IP 同行时退为灰色常规等宽，避免两个值都粗；
@@ -725,9 +728,9 @@
       const cls = [k === 'address' ? 'mono' : '', IV_VAL.indexOf(k) >= 0 ? 'iv-val' : ''].filter(Boolean).join(' ');
       return `<td data-label="${esc(k)}"><span${cls ? ' class="' + cls + '"' : ''}>${ex(v == null || v === '' ? '—' : v)}</span></td>`;
     }).join('')}${isPool ? `<td data-label="${esc(L('使用率', 'Usage'))}">${poolUseHtml(r)}</td>` : ''}<td><button class="row-more" type="button" data-act="iv-more" data-tab="${esc(tab)}" data-id="${ex(r['.id'] || '')}" data-name="${ex(r.name || r.address || '')}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td></tr>`).join('');
-    return `<div class="table-scroll"><table class="dt"><thead><tr>${headCols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead>
+    return `<div class="table-scroll${scrollMode ? ' ui-scroll-table' : ''}"><table class="dt"><thead><tr>${headCols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead>
       <tbody>${body || `<tr><td colspan="${headCols.length + 1}" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无数据', 'No data'))}</td></tr>`}</tbody></table></div>
-      ${footFor(tab, rows)}`;
+      ${footFor(tab, rows, scrollMode)}`;
   }
 
   /* ---------- KPI ---------- */
@@ -1430,7 +1433,7 @@
       const orig = window.renderPage;
       window.renderPage = function () { const r = orig.apply(this, arguments); if (state.section === 'interfacesCenter') render(); return r; };
     }
-    setInterval(() => { if (state.section === 'interfacesCenter') loadAll(true); }, 8000);
+    setInterval(() => { if (state.section === 'interfacesCenter' && !(window.__uiShouldDeferRefresh && window.__uiShouldDeferRefresh())) loadAll(true); }, 8000);
     setInterval(updateLive, 1000); /* 实时速率每秒刷新，贴近 RouterOS 实时监控 */
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();

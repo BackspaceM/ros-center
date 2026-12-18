@@ -8,11 +8,18 @@
    - E) 表头点击排序：当前页内按列升/降排序，箭头指示当前列
        * 同样捕获阶段委托；表头无 data-act，不与任何编辑冲突
        * 序号列（#）与空操作列跳过；骨架行/空状态行不参与
-   - 通过 MutationObserver 监听 #content，防抖后幂等装饰
+   - F) 滚动位置保持：各页每 6~8 秒静默重绘整块替换 innerHTML，会丢失
+       scrollTop（滚动时弹回顶部）并让排序箭头短暂消失。
+       * scroll 事件按「页面+面板+表头+行数」签名实时记录 scrollTop
+       * MutationObserver 检测到重绘后立即恢复 scrollTop 并同步补回排序箭头
+       * 同时暴露 window.__uiScrollAt，供各页 safePaint 在滚动中跳过重绘
+   - 通过 MutationObserver 监听 #content，幂等装饰（无防抖空窗）
    ============================================================ */
 (function () {
   let timer = 0;
+  let applying = false;
   const COPY_SEL = '.iv-ip, .dh-lease-ip, .dh-mac-pill, .iv-mac, .wv-addr';
+  const scrollMemo = Object.create(null);
 
   function toast(msg, kind) {
     try {
@@ -66,13 +73,46 @@
       });
     });
   }
-  function tune() {
+  /* ---------- F) 滚动位置保持 ---------- */
+  function scrollKey(el) {
     const c = document.getElementById('content');
-    if (!c) return;
-    decorateCopy(c);
-    decorateSort(c);
+    const pg = (c && c.className || '').split(/\s+/).filter((x) => /^pg-/.test(x))[0] || '';
+    const panel = el.closest('.tab-panel,[data-panel],[data-topo-panel]');
+    const pn = panel ? (panel.getAttribute('data-panel') || panel.getAttribute('data-topo-panel') || '') : '';
+    const th = el.querySelector('thead tr th');
+    const hd = th ? (th.textContent || '').trim().slice(0, 12) : '';
+    const n = el.querySelectorAll('tbody tr').length;
+    return pg + '|' + pn + '|' + hd + '|' + n;
   }
-  function schedule() { clearTimeout(timer); timer = setTimeout(tune, 90); }
+  function rememberScroll(e) {
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    const el = t.closest ? t.closest('.ui-scroll-table') : null;
+    if (!el) return;
+    try { scrollMemo[scrollKey(el)] = el.scrollTop; } catch (err) { /* ignore */ }
+    window.__uiScrollAt = Date.now();
+  }
+  function restoreScroll(c) {
+    c.querySelectorAll('.ui-scroll-table').forEach((el) => {
+      const key = scrollKey(el);
+      const saved = scrollMemo[key];
+      if (typeof saved === 'number' && saved > 0 && Math.abs(el.scrollTop - saved) > 1) {
+        try { el.scrollTop = saved; } catch (err) { /* ignore */ }
+      }
+    });
+  }
+  function tune() {
+    if (applying) return;
+    applying = true;
+    try {
+      const c = document.getElementById('content');
+      if (!c) return;
+      decorateCopy(c);
+      decorateSort(c);
+      restoreScroll(c);
+    } finally { applying = false; }
+  }
+  function schedule() { clearTimeout(timer); timer = setTimeout(tune, 40); }
 
   /* ---------- 捕获阶段委托：复制 + 排序，与编辑隔离 ---------- */
   function onCapture(e) {
@@ -137,13 +177,28 @@
   function observe() {
     const c = document.getElementById('content');
     if (!c) { setTimeout(observe, 200); return; }
-    new MutationObserver(schedule).observe(c, { childList: true, subtree: true });
+    /* 重绘后立即（微任务内）恢复滚动位置与排序箭头，无防抖空窗；applying 守卫防重入 */
+    new MutationObserver(() => tune()).observe(c, { childList: true, subtree: true });
+    /* scroll 不冒泡，用捕获阶段记录；passive 不阻塞滚动 */
+    document.addEventListener('scroll', rememberScroll, { capture: true, passive: true });
     document.addEventListener('click', onCapture, true);
     window.addEventListener('resize', schedule, { passive: true });
     schedule();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observe);
   else observe();
+
+  /* 各页自动刷新调度器调用：用户正在滚动时推迟本次重绘，避免 DOM 重建卡顿；
+     但距上次刷新超过 20s 则强制刷新一次，保证数据不会长期不更新。 */
+  window.__uiLastRefreshAt = 0;
+  window.__uiShouldDeferRefresh = function () {
+    var now = Date.now();
+    var sinceScroll = now - (window.__uiScrollAt || 0);
+    var sinceRefresh = now - (window.__uiLastRefreshAt || 0);
+    if (sinceScroll < 2000 && sinceRefresh < 20000) return true;
+    window.__uiLastRefreshAt = now;
+    return false;
+  };
 
   window.tuneUiInteract = tune;
 })();
