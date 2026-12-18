@@ -286,6 +286,21 @@
    "disabled": "false"
   }
  ],
+ "dhcpClients6": [
+  {
+   ".id": "*1",
+   "interface": "ether1",
+   "request": "prefix",
+   "dhcp-options": "",
+   "use-peer-dns": "true",
+   "use-peer-ntp": "false",
+   "add-default-route": "true",
+   "status": "bound",
+   "info": "prefix: 2400:1a00:100::/48",
+   "comment": "WAN IPv6",
+   "disabled": "false"
+  }
+ ],
  "dhcpServers": [
   {
    ".id": "*1",

@@ -632,15 +632,19 @@
       return [
         { k: 'name', l: colLabel(sec, 'name', '服务', 'Service'), cls: 'pill-cell' },
         { k: 'ports', l: colLabel(sec, 'ports', '端口', 'Port'), cls: 'mono' },
+        { k: 'available-from', l: colLabel(sec, 'available-from', '允许来源', 'Allowed source'), cls: 'expose-cell' },
         { k: 'comment', l: colLabel(sec, 'comment', '备注', 'Comment'), cls: 'note' },
       ];
     }
-    return [
+    const base = [
       { k: '__rule', l: L('规则', 'Rule'), cls: 'rule-cell' },
       { k: 'chain', l: colLabel(sec, 'chain', '链', 'Chain'), cls: 'pill-cell' },
       { k: '__match', l: L('匹配条件', 'Match'), cls: 'mono match' },
       { k: 'action', l: colLabel(sec, 'action', '动作', 'Action'), cls: 'action-cell' },
     ];
+    /* 过滤规则（v4/v6）带 packets/bytes 命中计数，追加人类可读列；NAT/Mangle/Raw 无此列 */
+    if (/^firewall6?Filter$/.test(sec)) base.push({ k: '__hits', l: L('命中', 'Hits'), cls: 'hits-cell' });
+    return base;
   }
   function matchSummary(r) {
     const p = [];
@@ -652,6 +656,31 @@
     if (r['out-interface']) p.push('out=' + r['out-interface']);
     if (r['to-addresses']) p.push('to=' + r['to-addresses']);
     return p.join(' · ') || L('未设置匹配条件', 'no match set');
+  }
+  /* 匹配条件富渲染：协议/端口做彩色胶囊，src/dst 地址按类别分色，接口做灰胶囊。
+     与 matchSummary 纯文本共用同一份字段，仅展示层拆分，tooltip 保留完整摘要。 */
+  function matchChipsHtml(r) {
+    const out = [];
+    const proto = String(r.protocol == null ? '' : r.protocol).trim().toLowerCase();
+    if (proto) {
+      const tone = /icmp|icmpv6/.test(proto) ? 'gray' : /tcp/.test(proto) ? 'blue' : /udp/.test(proto) ? 'teal' : 'gray';
+      const label = proto.replace(/^(\d+)$/, '$0');
+      out.push(`<span class="rf-mchip proto ${tone}" title="${esc(L('协议', 'Protocol'))}">${ex(label)}</span>`);
+    }
+    const dport = String(r['dst-port'] == null ? '' : r['dst-port']).trim();
+    if (dport) out.push(`<span class="rf-mchip port" title="${esc(L('目标端口', 'Dst port'))}">${esc(L('端口 ', 'port '))}${ex(dport)}</span>`);
+    const addrTone = (s) => /^(0\.0\.0\.0\/0|::\/0)$/i.test(s) ? 'gray' : /^(\d{1,3}\.){3}\d{1,3}$/.test(s) ? 'blue' : 'teal';
+    ['src-address', 'dst-address'].forEach((k) => {
+      const a = String(r[k] == null ? '' : r[k]).trim();
+      if (a) out.push(`<span class="rf-mchip addr ${addrTone(a)}" title="${esc(k === 'src-address' ? L('源地址', 'Source') : L('目标地址', 'Destination'))}">${esc(k === 'src-address' ? 'src ' : 'dst ')}${ex(a)}</span>`);
+    });
+    ['in-interface', 'out-interface'].forEach((k) => {
+      const itf = String(r[k] == null ? '' : r[k]).trim();
+      if (itf) out.push(`<span class="rf-mchip iface" title="${esc(k === 'in-interface' ? L('入接口', 'In interface') : L('出接口', 'Out interface'))}">${esc(k === 'in-interface' ? 'in ' : 'out ')}${ex(itf)}</span>`);
+    });
+    return out.length
+      ? `<span class="rf-match-chips" title="${esc(matchSummary(r))}">${out.join('')}</span>`
+      : `<span class="match">${esc(L('未设置匹配条件', 'no match set'))}</span>`;
   }
   /* 设计稿的规则副行是 “in bridge1 · out pppoe-out1” 这类易读摘要，与匹配条件列不重复 */
   function ruleHint(r) {
@@ -682,9 +711,34 @@
     else cls = 'act-policy';
     return `<span class="badge ${cls}">${ex(s)}</span>`;
   }
+  /* 地址列表 timeout → 剩余秒数。RouterOS 格式：never / 1d00:00:00 / 00:04:12 / 5m30s / 纯秒 */
+  function parseTimeoutSecs(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s || /^never$/i.test(s)) return null; // null = 永久
+    const dm = s.match(/^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
+    if (dm && (dm[1] || dm[2] || dm[3] || dm[4])) {
+      return Number(dm[1] || 0) * 86400 + Number(dm[2] || 0) * 3600 + Number(dm[3] || 0) * 60 + Number(dm[4] || 0);
+    }
+    const parts = s.split(':').map(Number);
+    if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (/^\d+$/.test(s)) return Number(s);
+    return null;
+  }
+  /* 倒计时胶囊：<5min 红色呼吸、<1h 橙、>1h 灰、无超时=永久 */
+  function timeoutBadge(v) {
+    const secs = parseTimeoutSecs(v);
+    if (secs == null) return `<span class="rf-cd grey">${esc(L('永久', 'Permanent'))}</span>`;
+    let cls = 'grey', text;
+    if (secs < 300) { cls = 'red'; const m = Math.floor(secs / 60), ss = secs % 60; text = String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0'); }
+    else if (secs < 3600) { cls = 'amber'; const m = Math.floor(secs / 60), ss = secs % 60; text = m + 'm ' + String(ss).padStart(2, '0') + 's'; }
+    else { const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60); text = h + 'h ' + m + 'm'; }
+    const pulse = cls === 'red' ? '<i class="rf-cd-pulse"></i>' : '';
+    return `<span class="rf-cd ${cls}" title="${ex(v)}">${pulse}${ex(text)}</span>`;
+  }
   function cellHtml(sec, c, r) {
     const v = r[c.k];
     const isRoute = sec === 'routes' || sec === 'ipv6Routes' || sec === POLICY_SEC;
+    if (/^addressLists/.test(sec) && c.k === 'timeout') return timeoutBadge(v);
     if (isRoute && c.k === 'gateway') {
       /* 设计稿：IP 网关在上、接口灰色在下；只有接口时直接显示接口，不再出现 “–” */
       const raw = String(v == null ? '' : v).trim();
@@ -707,15 +761,81 @@
       const title = String(r.comment || r.action || r.chain || r['.id'] || '—');
       const off = /^firewall/.test(sec) && !isOn(r);
       const hint = ruleHint(r);
-      return `<div class="cell"><b>${ex(title)}</b><small>${off ? `<span class="badge neutral">${esc(L('禁用', 'Disabled'))}</span> ` : ''}${ex(hint)}</small></div>`;
+      const offTag = off ? `<span class="badge neutral">${esc(L('禁用', 'Disabled'))}</span> ` : '';
+      /* Mangle 规则：把 new-*-mark 与 passthrough 从备注里提出来做胶囊 */
+      if (/^firewallMangle/.test(sec)) {
+        const cm = String(r['new-connection-mark'] || '').trim();
+        const pm = String(r['new-packet-mark'] || '').trim();
+        const marks = [];
+        if (cm) marks.push(`<span class="rf-mark conn">${esc(L('连接', 'Conn'))} · ${ex(cm)}</span>`);
+        if (pm) marks.push(`<span class="rf-mark pkt">${esc(L('包', 'Packet'))} · ${ex(pm)}</span>`);
+        if (boolOn(r.passthrough)) marks.push(`<span class="rf-mark pass">${esc(L('透传', 'Passthrough'))}</span>`);
+        if (marks.length) return `<div class="cell"><b>${ex(title)}</b><small>${offTag}${marks.join('')}</small></div>`;
+      }
+      return `<div class="cell"><b>${ex(title)}</b><small>${offTag}${ex(hint)}</small></div>`;
     }
-    if (c.k === '__match') return `<span class="match">${ex(matchSummary(r))}</span>`;
+    if (c.k === '__match') {
+      /* NAT 端口映射：把 dst-port → to-addresses(:to-ports) 连成一眼可读的箭头 */
+      if (/Nat$/.test(sec)) {
+        const dp = String(r['dst-port'] == null ? '' : r['dst-port']).trim();
+        const to = String(r['to-addresses'] == null ? '' : r['to-addresses']).trim();
+        const tp = String(r['to-ports'] == null ? '' : r['to-ports']).trim();
+        if (dp && to) {
+          const dst = tp && !/:\d+$/.test(to) ? to + ':' + tp : to;
+          return `<span class="nat-map" title="${esc(matchSummary(r))}"><span class="nat-from">:${ex(dp)}</span><span class="nat-arrow">→</span><span class="nat-to">${ex(dst)}</span></span>`;
+        }
+      }
+      return matchChipsHtml(r);
+    }
     if (c.k === 'action') return actionBadge(v);
-    if (c.k === 'chain' || c.k === 'list' || c.k === 'name' || (isRoute && c.k === 'routing-table'))
+    /* 过滤规则命中计数：包数为主、流量为辅，纯文本不做交互 */
+    if (c.k === '__hits') {
+      const pk = ruleHits(r);
+      const by = r.bytes == null || r.bytes === '' ? null : Number(String(r.bytes).replace(/[^\d.]/g, ''));
+      if (pk == null && !(by != null && Number.isFinite(by))) return `<span class="rf-hits na">—</span>`;
+      const byText = by != null && Number.isFinite(by)
+        ? (by >= 1073741824 ? (by / 1073741824).toFixed(1) + ' GB' : by >= 1048576 ? (by / 1048576).toFixed(1) + ' MB' : by >= 1024 ? (by / 1024).toFixed(1) + ' KB' : Math.round(by) + ' B')
+        : '';
+      const tip = esc(L('数据包 ', 'Packets ') + (pk == null ? '—' : fmtHits(pk)) + (byText ? ' · ' + L('流量 ', 'Traffic ') + byText : ''));
+      return `<span class="rf-hits" title="${tip}"><b>${pk == null ? '—' : ex(fmtHits(pk))}</b>${byText ? `<small>${ex(byText)}</small>` : ''}</span>`;
+    }
+    /* 地址列表：列表名按封禁 / 放行 / 其它分色，一眼区分策略用途 */
+    if (/^addressLists/.test(sec) && c.k === 'list') {
+      const s = String(v == null ? '' : v).trim();
+      if (!s) return `<span class="chain">—</span>`;
+      const low = s.toLowerCase();
+      const tone = /block|deny|ban|black|drop|bad/.test(low) ? 'bad'
+        : /allow|permit|white|pass|trust|good/.test(low) ? 'good'
+        : 'info';
+      return `<span class="rf-alist ${tone}" title="${ex(s)}">${ex(s)}</span>`;
+    }
+    /* 路由表：main 灰 / dynamic 青 / connected 绿，一眼分清路由来源 */
+    if (isRoute && c.k === 'routing-table') {
+      const s = String(v == null ? '' : v).trim().toLowerCase();
+      const tone = /^main$/.test(s) ? 'main' : /dynamic/.test(s) ? 'dynamic' : /connected/.test(s) ? 'connected' : 'main';
+      return `<span class="rf-rtable ${tone}" title="${esc(L('路由表', 'Routing table'))}">${ex(v == null || v === '' ? '—' : v)}</span>`;
+    }
+    if (c.k === 'chain' || c.k === 'list' || c.k === 'name')
       return `<span class="chain">${ex(v == null || v === '' ? '—' : v)}</span>`;
-    if (c.k === 'dst-address' || c.k === 'address') return `<span class="addr">${ex(v || '—')}</span>`;
-    if (c.k === 'distance') return `<span class="num">${ex(v == null || v === '' ? '—' : v)}</span>`;
+    if (c.k === 'dst-address' || c.k === 'address') {
+      /* 路由表：默认路由（0.0.0.0/0、::/0）额外打紫色徽章 */
+      const defTag = isRoute && isDefault(r) ? ` <span class="rf-defroute">${esc(L('默认路由', 'Default'))}</span>` : '';
+      return `<span class="addr">${ex(v || '—')}${defTag}</span>`;
+    }
+    if (c.k === 'distance') {
+      const d = v == null || v === '' ? '—' : v;
+      /* 路由表：管理距离做成圆点徽章，一眼看优先级 */
+      return isRoute
+        ? `<span class="rf-ad" title="${esc(L('管理距离', 'Distance'))}">${ex(d)}</span>`
+        : `<span class="num">${ex(d)}</span>`;
+    }
     if (c.k === 'ports') return `<span class="mono">${ex(v == null || v === '' ? '—' : v)}</span>`;
+    /* 服务端口：available-from 为空 = 全来源开放，琥珀提示；否则显示受限范围 */
+    if (/^servicePorts/.test(sec) && c.k === 'available-from') {
+      const src = String(v == null ? '' : v).trim();
+      if (!src) return `<span class="svc-expose open">${esc(L('全部来源', 'Any source'))}</span>`;
+      return `<span class="svc-expose limited" title="${esc(L('仅限来源', 'Allowed source'))}: ${esc(src)}">${ex(src)}</span>`;
+    }
     if (c.k === 'comment' && v) {
       return `<span class="rf-expand note" title="${esc(String(v))}"><span class="rf-expand-text">${ex(v)}</span><span class="rf-expand-more" data-rf-expand data-more="${esc(L('展开', 'More'))}" data-less="${esc(L('收起', 'Less'))}">${esc(L('展开', 'More'))}</span></span>`;
     }
@@ -778,45 +898,80 @@
     </div>`;
   }
   function tableHtml(sec) {
-    const all = filteredRows(sec), cols = columnsFor(sec), isFw = R.group === 'firewall';
+    const all = filteredRows(sec), colsAll = columnsFor(sec), isFw = R.group === 'firewall';
+    const byChain = isFw && colsAll.some((c) => c.k === 'chain');
+    const cols = byChain ? colsAll.filter((c) => c.k !== 'chain') : colsAll;
     const isRoute = sec === 'routes' || sec === 'ipv6Routes' || sec === POLICY_SEC;
     const size = pageSize(sec);
-    const pages = Math.max(1, Math.ceil(all.length / size));
-    if (R.page > pages) R.page = pages;
-    if (R.page < 1) R.page = 1;
-    const rs = all.slice((R.page - 1) * size, R.page * size);
     const statusLabel = L('状态', 'Status');
     const showStatus = !isFw || sec === PORTS_SEC || /^servicePorts/.test(sec);
     const head = `${isFw ? '<th>#</th>' : ''}${cols.map((c) => `<th class="${c.cls === 'r num' ? 'r' : ''}">${esc(c.l)}</th>`).join('')}${showStatus ? `<th>${esc(statusLabel)}</th>` : ''}<th></th>`;
-    const draggable = isFw && canWrite(sec) && !isRoute && !/^addressLists|^servicePorts/.test(sec);
-    const body = rs.map((r, i) => {
+
+    /* 先按 chain 真正重排：同链的行连续排在一起（组序按该链首次出现顺序）。
+       gi = 重排后的展示序号，first = 该组首行；再按固定 12 行切页，
+       组被页边界切开时续页顶部重显组头并标注「续」。 */
+    const chainKey = (r) => { const c = r && r.chain; return c == null || c === '' ? '—' : String(c); };
+    const counts = {};
+    const groups = [];
+    const flat = [];
+    if (byChain) {
+      const pos = Object.create(null);
+      all.forEach((r) => {
+        const k = chainKey(r);
+        counts[k] = (counts[k] || 0) + 1;
+        if (!(k in pos)) { pos[k] = groups.length; groups.push({ key: k, items: [] }); }
+        groups[pos[k]].items.push(r);
+      });
+      let n = 0;
+      groups.forEach((g) => {
+        g.items.forEach((r, idx) => {
+          flat.push({ r, gi: n, key: g.key, first: idx === 0 });
+          n++;
+        });
+      });
+    }
+    const total = byChain ? flat.length : all.length;
+    const pages = Math.max(1, Math.ceil(total / size));
+    if (R.page > pages) R.page = pages;
+    if (R.page < 1) R.page = 1;
+    const from = (R.page - 1) * size, to = Math.min(from + size, total);
+    const rs = byChain ? flat.slice(from, to) : all.slice(from, to);
+    const firstGi = byChain ? (rs.length ? rs[0].gi : -1) : from;
+    const lastGi = byChain ? (rs.length ? rs[rs.length - 1].gi : -1) : (to - 1);
+    const rowHtml = (r, i) => {
       const builtin = isBuiltinRow(sec, r);
       const active = isRoute ? routeActive(r) : isOn(r);
       const state = isRoute
         ? (active ? L('活跃', 'Active') : L('非活跃', 'Inactive'))
         : (active ? L('启用', 'Enabled') : L('禁用', 'Disabled'));
-      const canDrag = draggable && !builtin;
       const rid = String(r['.id'] || '');
-      return `<tr class="${builtin ? 'is-builtin' : ''}${canDrag ? ' rf-drag-row' : ''}" ${canDrag ? `draggable="true" data-rf-drag="${ex(sec)}" data-rf-id="${ex(rid)}"` : ''}>
-        ${isFw ? `<td class="mono idx">${canDrag ? `<span class="rf-drag-handle" title="${esc(L('拖动排序', 'Drag to reorder'))}">⠿</span>` : ''}<span class="idx-num">${String((R.page - 1) * size + i + 1).padStart(2, '0')}</span></td>` : ''}
+      return `<tr class="${builtin ? 'is-builtin' : ''}">
+        ${isFw ? `<td class="mono idx"><span class="idx-num">${String(i + 1).padStart(2, '0')}</span></td>` : ''}
         ${cols.map((c) => `<td class="${ex(c.cls)}" data-label="${esc(c.l)}">${cellHtml(sec, c, r)}</td>`).join('')}
         ${showStatus ? `<td data-label="${esc(statusLabel)}"><span class="status"><span class="dot ${active ? 'is-green' : 'is-muted'}"></span>${esc(state)}</span></td>` : ''}
         <td><button class="row-more" type="button" data-act="rf-more" data-sec="${ex(sec)}" data-id="${ex(rid)}" data-label="${ex(rowLabel(realSec(sec, r), r))}" title="${builtin ? esc(L('内置规则只读', 'Built-in, read-only')) : esc(L('更多', 'More'))}">${ic('more')}</button></td>
       </tr>`;
-    }).join('');
+    };
+    const span = (isFw ? 1 : 0) + cols.length + (showStatus ? 1 : 0) + 1;
+    const groupHead = (key, cont) => `<tr class="rf-chain-head"><td colspan="${span}"><span class="rf-chain-band"></span><b>${esc(key)}</b>${cont ? `<span class="rf-chain-cont">${esc(L('续', 'cont.'))}</span>` : ''}<span class="rf-chain-count">${counts[key] || 0}</span></td></tr>`;
+    const body = byChain
+      ? rs.map((it, j) => (it.first || j === 0 ? groupHead(it.key, !it.first && j === 0) : '') + rowHtml(it.r, it.gi)).join('')
+      : rs.map((r, i) => rowHtml(r, from + i)).join('');
     const skRow = () => `<tr class="iv-skel">${cols.map((_, j) => `<td><span class="sk sk-line w${[55, 40, 70][j % 3]}"></span></td>`).join('')}${showStatus ? '<td><span class="sk sk-line w40"></span></td>' : ''}<td></td></tr>`;
     const emptyRow = R.loading && !all.length
       ? Array.from({ length: 5 }, skRow).join('')
       : `<tr><td colspan="${cols.length + (isFw ? 1 : 0) + (showStatus ? 1 : 0) + 1}" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无数据', 'No data'))}</td></tr>`;
     const widths = isRoute
       ? ['22%', '24%', '13%', '10%', '13%', '12%', '']
-      : (isFw && /^firewall/.test(sec) ? ['64px', '26%', '10%', '38%', '11%', ''] : null);
+      : (isFw && /^firewall/.test(sec)
+        ? (byChain ? ['64px', '30%', '46%', '13%', ''] : ['64px', '26%', '10%', '38%', '11%', ''])
+        : null);
     const colgroup = widths ? `<colgroup>${widths.map((w) => `<col${w ? ` style="width:${w}"` : ''}>`).join('')}</colgroup>` : '';
     const pager = pages > 1
       ? `<span class="dh-pager"><button class="btn icon-only dh-prev" type="button" data-act="rf-page" data-page="${R.page - 1}" ${R.page <= 1 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}">${ic('chevron')}</button><span class="mono">${R.page} / ${pages}</span><button class="btn icon-only" type="button" data-act="rf-page" data-page="${R.page + 1}" ${R.page >= pages ? 'disabled' : ''} title="${esc(L('下一页', 'Next'))}">${ic('chevron')}</button></span>`
       : '';
     return `<div class="table-scroll"><table class="dt">${colgroup}<thead><tr>${head}</tr></thead><tbody>${body || emptyRow}</tbody></table></div>
-      <div class="table-foot"><span>${esc(L('显示', 'Showing'))} ${all.length ? (R.page - 1) * size + 1 : 0}–${Math.min(R.page * size, all.length)} / ${esc(L('共', 'Total'))} ${all.length} ${esc(L('条', 'entries'))} · ${esc(L('更新于', 'Updated'))} ${esc(relTime(R.loadedAt))}</span>${pager}</div>`;
+      <div class="table-foot"><span>${esc(L('显示', 'Showing'))} ${all.length ? firstGi + 1 : 0}–${all.length ? lastGi + 1 : 0} / ${esc(L('共', 'Total'))} ${all.length} ${esc(L('条', 'entries'))} · ${esc(L('更新于', 'Updated'))} ${esc(relTime(R.loadedAt))}</span>${pager}</div>`;
   }
   function panelBody(sec) {
     const notice = R.err[sec]
@@ -1339,74 +1494,11 @@
     else { R.fwTab = 'v4'; R.section = FW4.indexOf(sec) >= 0 ? sec : FW4[0]; }
   }
 
-  /* ---------- 规则拖拽排序：HTML5 drag & drop，单条 /move 写回 ---------- */
-  function installDrag() {
-    const content = $('content');
-    if (!content) return;
-    let dragSec = '', dragId = '', armed = false;
-    const clearMarks = () => content.querySelectorAll('tr.rf-drag-over, tr.rf-dragging')
-      .forEach((t) => t.classList.remove('rf-drag-over', 'rf-dragging'));
-    /* draggable 在 <tr> 上时，dragstart 的 e.target 是 <tr> 本身而非手柄；
-       用 mousedown 记录是否从手柄按下，dragstart 再读取该标记 */
-    content.addEventListener('mousedown', (e) => {
-      armed = !!(e.target.closest && e.target.closest('.rf-drag-handle'));
-    }, true);
-    content.addEventListener('dragstart', (e) => {
-      const tr = e.target.closest && e.target.closest('tr[data-rf-drag]');
-      if (!tr) return;
-      /* 只允许从手柄发起，避免整行点击编辑与拖拽冲突 */
-      if (!armed) { e.preventDefault(); return; }
-      dragSec = tr.dataset.rfDrag || '';
-      dragId = tr.dataset.rfId || '';
-      tr.classList.add('rf-dragging');
-      if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); }
-    });
-    content.addEventListener('dragover', (e) => {
-      const tr = e.target.closest && e.target.closest('tr[data-rf-drag]');
-      if (!tr || !dragId || tr.dataset.rfDrag !== dragSec) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-      content.querySelectorAll('tr.rf-drag-over').forEach((t) => t.classList.remove('rf-drag-over'));
-      if (tr.dataset.rfId !== dragId) tr.classList.add('rf-drag-over');
-    });
-    content.addEventListener('drop', async (e) => {
-      const tr = e.target.closest && e.target.closest('tr[data-rf-drag]');
-      if (!tr) return;
-      e.preventDefault();
-      const targetId = tr.dataset.rfId || '';
-      const from = dragId, to = targetId, sec = dragSec;
-      clearMarks(); dragId = ''; dragSec = '';
-      if (!from || !to || from === to) return;
-      /* RouterOS move: 把 from 移到 to 之前；本地先重排预览，失败回滚 */
-      const arr = rows(sec);
-      const fi = arr.findIndex((r) => String(r['.id']) === String(from));
-      const ti = arr.findIndex((r) => String(r['.id']) === String(to));
-      if (fi < 0 || ti < 0) return;
-      const backup = arr.slice();
-      const moving = arr.splice(fi, 1)[0];
-      /* move destination=to 语义是“移到 to 之前”；删除源行后目标索引会前移一位 */
-      const insertAt = fi < ti ? ti - 1 : ti;
-      arr.splice(insertAt, 0, moving);
-      paint();
-      try {
-        await write(realSec(sec, moving), 'move', [from], { destination: to });
-        say(L('规则顺序已更新', 'Rule order updated'), 'ok');
-      } catch (err) {
-        R.data[sec] = backup;
-        paint();
-        say(L('排序失败，已恢复原顺序', 'Reorder failed, restored') + '：' + ((err && err.message) || ''), 'danger');
-      }
-      loadAll(true);
-    });
-    content.addEventListener('dragend', () => { clearMarks(); dragId = ''; dragSec = ''; armed = false; });
-  }
-
   function install() {
     if (window.__routingFirewallV3Installed) return;
     window.__routingFirewallV3Installed = true;
     const content = $('content');
     if (content) content.addEventListener('click', onClick);
-    installDrag();
     if (typeof window.renderPage === 'function') {
       const orig = window.renderPage;
       window.renderPage = function () {

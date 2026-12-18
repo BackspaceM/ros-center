@@ -108,16 +108,29 @@
 /* 数据值统一加粗：目标网段/地址(.addr)加粗，字号不变，与接口页 .iv-val 一致；网关(<b class=mono>)本就加粗不动 */
 .ui-v2 .content.pg-rf .dt .addr { font-weight: 600; color: var(--v2-ink); }
 
-/* 规则拖拽排序：序号列手柄 + 拖动反馈 + 插入位置提示线。
-   手柄绝对定位，不占文本宽度；序号列固定 64px，首列留 28px 左内边距，
-   覆盖移动端通用表格的 14px 内边距，避免号码被挤成省略号。 */
-.ui-v2 .content.pg-rf .dt th:first-child,
-.ui-v2 .content.pg-rf .dt td.idx { padding-left: 28px !important; }
-.ui-v2 .content.pg-rf .dt .idx { position: relative; white-space: nowrap; }
+/* 序号列：无拖拽手柄，号码独占文本宽度 */
+.ui-v2 .content.pg-rf .dt .idx { white-space: nowrap; }
 .ui-v2 .content.pg-rf .dt .idx .idx-num { display: inline-block; font-variant-numeric: tabular-nums; color: var(--v2-muted); }
-.ui-v2 .content.pg-rf .rf-drag-handle { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 20px; margin: 0; border-radius: 5px; color: var(--v2-muted); cursor: grab; font-size: 13px; font-weight: 700; line-height: 1; background: var(--v2-surface-2); transition: opacity .12s, color .12s, background .12s; }
-.ui-v2 .content.pg-rf .rf-drag-row:hover .rf-drag-handle { color: var(--v2-accent, var(--v2-blue)); background: var(--v2-surface-3); }
-.ui-v2 .content.pg-rf .rf-drag-handle:active { cursor: grabbing; }
-.ui-v2 .content.pg-rf .dt tbody tr.rf-drag-over { box-shadow: inset 0 2px 0 var(--v2-accent, var(--v2-blue)); }
-.ui-v2 .content.pg-rf .dt tbody tr.rf-dragging { opacity: .4; }
-.ui-v2 .content.pg-rf .dt tbody tr.rf-dragging .rf-drag-handle { cursor: grabbing; }
+
+/* 规则链分组：组头色带 + 链名 + 条数 */
+.ui-v2 .content.pg-rf .dt tbody tr.rf-chain-head > td {
+  padding: 8px 10px;
+  background: var(--v2-surface-2);
+  border-top: 1px solid var(--v2-line-soft);
+  font-size: 11.5px;
+  color: var(--v2-muted);
+}
+.ui-v2 .content.pg-rf .dt tbody tr.rf-chain-head:first-child > td { border-top: 0; }
+.ui-v2 .content.pg-rf .dt .rf-chain-band {
+  display: inline-block; width: 3px; height: 11px; margin-right: 7px;
+  border-radius: 2px; background: var(--v2-accent, var(--v2-blue)); vertical-align: -1px;
+}
+.ui-v2 .content.pg-rf .dt .rf-chain-head b { color: var(--v2-ink); font-weight: 600; }
+.ui-v2 .content.pg-rf .dt .rf-chain-cont {
+  margin-left: 6px; padding: 1px 5px; border-radius: 4px;
+  background: var(--v2-surface-3); color: var(--v2-muted); font-size: 10px;
+}
+.ui-v2 .content.pg-rf .dt .rf-chain-count {
+  margin-left: 7px; padding: 1px 6px; border-radius: 10px;
+  background: var(--v2-surface-3); font-variant-numeric: tabular-nums; font-size: 10.5px;
+}

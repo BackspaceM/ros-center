@@ -15,6 +15,13 @@
   const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : (d == null ? 0 : d); };
   /* L(zh,en) 复用 app.js 顶层定义；此处不再遮蔽它 */
   function relTime(ts) { if (!ts) return '—'; const s = Math.floor((Date.now() - ts) / 1000); if (s < 2) return L('刚刚', 'just now'); if (s < 60) return s + ' ' + L('秒前', 's ago'); return Math.round(s / 60) + ' ' + L('分钟前', 'min ago'); }
+  /* 相对时间 + 精确时刻 title（悬停显示），纯展示，不改变相对文本 */
+  function relTimeT(ts) {
+    if (!ts) return esc(relTime(ts));
+    const d = new Date(ts), p = (n) => String(n).padStart(2, '0');
+    const abs = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    return '<span class="ui-rt" title="' + esc(abs) + '">' + esc(relTime(ts)) + '</span>';
+  }
 
   /* ---------- 页签：接口卡片与地址卡片各自独立 ---------- */
   const IFACE_TABS = [['ifaces', '接口', 'Interfaces'], ['bridge', '桥接', 'Bridge']];
@@ -51,7 +58,69 @@
     data: {}, loadedAt: 0, ifLoadedAt: 0, loading: false, pending: false, err: '', ipRates: [],
     spark: {}, sparkAt: 0,
     sparkLive: {}, /* 每秒滚动的实时缓冲，优先于历史序列驱动迷你图 */
+    leases: [], /* DHCP 租约：地址池使用率按租约地址落点统计 */
   };
+
+  /* ---------- 地址池使用率：把 ranges 解析成地址区间，按租约地址落点统计占用 ---------- */
+  function ipToLong(ip) {
+    const p = String(ip == null ? '' : ip).trim().split('.').map(Number);
+    if (p.length !== 4 || p.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) return null;
+    return (((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) >>> 0);
+  }
+  function rangeBounds(range) {
+    const s = String(range == null ? '' : range).trim();
+    let m = s.match(/^(\d+\.\d+\.\d+\.\d+)\/(\d{1,2})$/);
+    if (m) {
+      const base = ipToLong(m[1]), bits = Number(m[2]);
+      if (base == null || bits < 0 || bits > 32) return null;
+      const size = Math.pow(2, 32 - bits);
+      return [base, ((base + size - 1) >>> 0)];
+    }
+    m = s.match(/^(\d+\.\d+\.\d+\.\d+)\s*-\s*(\d+\.\d+\.\d+\.\d+)$/);
+    if (m) {
+      const a = ipToLong(m[1]), b = ipToLong(m[2]);
+      return (a == null || b == null || b < a) ? null : [a, b];
+    }
+    const ip = ipToLong(s);
+    return ip == null ? null : [ip, ip];
+  }
+  function poolUse(r) {
+    const segs = String(r.ranges == null ? '' : r.ranges).split(',').map((x) => x.trim()).filter(Boolean);
+    const bounds = segs.map(rangeBounds).filter(Boolean);
+    if (!bounds.length) return null;
+    const total = bounds.reduce((n, b) => n + (b[1] >= b[0] ? b[1] - b[0] + 1 : 0), 0);
+    if (!total) return null;
+    let used = 0, reserved = 0;
+    (IV.leases || []).forEach((l) => {
+      const ip = ipToLong(l.address);
+      if (ip == null || !bounds.some((b) => ip >= b[0] && ip <= b[1])) return;
+      if ('dynamic' in l && String(l.dynamic) === 'false') reserved++; else used++;
+    });
+    const pct = Math.min(100, Math.round((used + reserved) * 100 / total));
+    return { total: total, used: used, reserved: reserved, pct: pct };
+  }
+  function poolUseHtml(r) {
+    const u = poolUse(r);
+    if (!u) return `<span class="iv-pool-use na">—</span>`;
+    const level = u.pct >= 85 ? 'high' : (u.pct >= 60 ? 'mid' : 'ok');
+    const tip = esc(L('已分配 ', 'Used ') + (u.used + u.reserved) + ' / ' + u.total + (u.reserved ? ' · ' + L('保留 ', 'reserved ') + u.reserved : ''));
+    return `<span class="iv-pool-use ${level}" title="${tip}"><span class="iv-pool-bar"><i style="width:${Math.max(2, u.pct)}%"></i></span><span class="iv-pool-num">${u.pct}%</span></span>`;
+  }
+  /* 地址池 ranges：每段拆成「起 → 止 · N 个」胶囊，CIDR/单 IP 也能识别，与 DHCP 使用率卡一致 */
+  function longToIp(n) {
+    return [((n >>> 24) & 255), ((n >>> 16) & 255), ((n >>> 8) & 255), (n & 255)].join('.');
+  }
+  function poolRangesHtml(raw) {
+    const segs = String(raw == null ? '' : raw).split(',').map((x) => x.trim()).filter(Boolean);
+    if (!segs.length) return `<span class="iv-prange na">—</span>`;
+    return `<span class="iv-pranges">${segs.map((s) => {
+      const b = rangeBounds(s);
+      if (!b) return `<span class="iv-prange raw">${ex(s)}</span>`;
+      const count = b[1] >= b[0] ? b[1] - b[0] + 1 : 0;
+      const shown = count > 999 ? count.toLocaleString('en-US') : String(count);
+      return `<span class="iv-prange" title="${ex(s)}"><span class="iv-prange-ips"><b>${ex(longToIp(b[0]))}</b><i>→</i><b>${ex(longToIp(b[1]))}</b></span><small>${ex(shown)} ${esc(L('个', 'ips'))}</small></span>`;
+    }).join('')}</span>`;
+  }
 
   /* ---------- 接口走势：实时缓冲优先，历史序列兜底 ---------- */
   function sparkValues(name) {
@@ -114,13 +183,16 @@
     const ipr = typeof window.loadRateData === 'function' ? window.loadRateData().then(() => null) : Promise.resolve(null);
     /* 近 1 小时接口走势，与其余请求并发 */
     const spr = loadSpark();
+    /* DHCP 租约：地址池使用率用，失败不影响接口页 */
+    const leaseReq = req('dhcpLeases');
     try {
       const r = await prio;
       if (r && Array.isArray(r.rows)) { IV.data.interfaces = r.rows; IV.ifLoadedAt = Date.now(); }
       IV.err = '';
       if (firstLoad && state.section === 'interfacesCenter') paint(); /* 接口数据先渲染 */
-      const [results] = await Promise.all([rest, ipr, spr]);
+      const [results, leaseRes] = await Promise.all([rest, ipr, spr, leaseReq]);
       ALL_SECTIONS.slice(1).forEach((s, i) => { IV.data[s] = (results[i] && results[i].rows) || []; });
+      IV.leases = (leaseRes && leaseRes.rows) || [];
       IV.ipRates = (state.ipRatesRows || []).slice();
       IV.loadedAt = Date.now();
       if (state.section === 'interfacesCenter') paint();
@@ -171,6 +243,14 @@
     const n = num(b), u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0, v = n;
     while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
     return v.toFixed(v >= 100 ? 0 : 1) + ' ' + u[i];
+  }
+  /* MTU 胶囊：≥9000 标巨帧（紫），标准 1500 灰，其它蓝 */
+  function mtuTag(v) {
+    const n = Number(String(v == null ? '' : v).trim() || 1500);
+    const txt = Number.isFinite(n) ? String(n) : String(v || '1500');
+    if (Number.isFinite(n) && n >= 9000) return `<span class="iv-mtu jumbo" title="MTU ${ex(txt)}">MTU ${ex(txt)} · ${esc(L('巨帧', 'Jumbo'))}</span>`;
+    if (Number.isFinite(n) && n === 1500) return `<span class="iv-mtu">MTU 1500</span>`;
+    return `<span class="iv-mtu odd" title="MTU ${ex(txt)}">MTU ${ex(txt)}</span>`;
   }
   function ifaceState(i) {
     const hasR = i && (i.running === 'true' || i.running === false || i.running === true || i.running === 'false');
@@ -339,12 +419,73 @@
       : p['full-duplex'] === 'false' ? L('半双工', 'half-duplex') : '';
     return [rate, duplex].filter(Boolean).join(' · ');
   }
+  /* 桥接端口速率富渲染：速率蓝胶囊 + 双工灰标 + HW 硬件卸载角标 */
+  function portRateHtml(p) {
+    const live = ifaceRaw(p.interface);
+    const rate = p.rate ? String(p.rate) : (live.linkBps ? fmtRate(live.linkBps) : '');
+    const fd = String(p['full-duplex'] || '').toLowerCase();
+    const hw = p.hw === 'true' || p.hw === true;
+    const out = [];
+    if (rate) out.push(`<span class="br-rate">${ex(rate)}</span>`);
+    if (fd === 'true') out.push(`<span class="br-duplex">${esc(L('全双工', 'Full-duplex'))}</span>`);
+    else if (fd === 'false') out.push(`<span class="br-duplex half">${esc(L('半双工', 'Half-duplex'))}</span>`);
+    if (hw) out.push(`<span class="br-hw" title="${esc(L('硬件卸载', 'Hardware offload'))}">HW</span>`);
+    return out.length ? `<span class="br-rate-line">${out.join('')}</span>` : '';
+  }
   function edgeLabel(v) {
     const s = String(v || '').toLowerCase();
     if (s === 'yes' || s === 'true') return L('是', 'Yes');
     if (s === 'no' || s === 'false') return L('否', 'No');
     if (s === 'auto') return L('自动', 'Auto');
     return v || '—';
+  }
+  /* 桥接端口 RSTP 角色：分色胶囊，一眼识别根口 / 指定口 / 备份口 */
+  function bridgeRoleBadge(v) {
+    const s = String(v == null ? '' : v).trim().toLowerCase();
+    if (!s) return `<span class="br-role grey">—</span>`;
+    if (s === 'root') return `<span class="br-role amber">${esc(L('根端口', 'Root'))}</span>`;
+    if (s === 'designated' || s === 'designated-port') return `<span class="br-role blue">${esc(L('指定端口', 'Designated'))}</span>`;
+    if (s === 'backup' || s === 'backup-port') return `<span class="br-role grey">${esc(L('备份端口', 'Backup'))}</span>`;
+    if (s === 'disabled') return `<span class="br-role red">${esc(L('已禁用', 'Disabled'))}</span>`;
+    return `<span class="br-role grey">${ex(v)}</span>`;
+  }
+  /* 边缘端口：yes/true 显示 EDGE 标，其余显示短标签 */
+  function bridgeEdgeTag(v) {
+    const s = String(v || '').toLowerCase();
+    if (s === 'yes' || s === 'true') return `<span class="br-edge">EDGE</span>`;
+    if (s === 'auto') return `<span class="br-edge auto-cap">${esc(L('自动', 'Auto'))}</span>`;
+    return `<span class="br-edge off">${esc(edgeLabel(v))}</span>`;
+  }
+  /* 路径开销：数字做成“开销 N”中性胶囊，留空/自动时灰色“自动”胶囊，避免与阻塞琥珀撞色 */
+  function bridgeCostTag(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (/^\d+$/.test(s)) return `<span class="br-cost" title="${esc(L('路径开销', 'Path cost'))}">${esc(L('开销', 'Cost'))} ${Number(s).toLocaleString('en-US')}</span>`;
+    return `<span class="br-cost auto">${esc(s || L('自动', 'Auto'))}</span>`;
+  }
+  /* 桥接端口副行：帧类型 + PVID 胶囊，补充角色表之外的 VLAN 入口信息 */
+  function bridgeFrameTag(v) {
+    const s = String(v == null ? '' : v).trim().toLowerCase();
+    if (!s || s === 'admit-all') return `<span class="br-meta-chip">${esc(L('全部帧', 'All'))}</span>`;
+    if (/untagged/.test(s)) return `<span class="br-meta-chip warn">${esc(L('仅未标记', 'Untagged'))}</span>`;
+    if (/tagged/.test(s)) return `<span class="br-meta-chip info">${esc(L('仅标记', 'Tagged'))}</span>`;
+    return `<span class="br-meta-chip">${ex(v)}</span>`;
+  }
+  function bridgeMetaRow(p) {
+    return `<div class="br-meta-row">${bridgeFrameTag(p['frame-types'])}<span class="br-meta-pvid">PVID ${ex(p.pvid || '1')}</span></div>`;
+  }
+  /* 地址列表：单 IP / CIDR / 地址段按类型分色胶囊，超过 3 个折叠为 +N 避免撑高行 */
+  function addrListHtml(raw, is6) {
+    const parts = String(raw == null ? '' : raw).split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean);
+    if (!parts.length) return `<span class="mono">—</span>`;
+    const toneOf = (s) => {
+      if (is6 || s.indexOf(':') >= 0) return 'v6';
+      if (/\d+\s*-\s*\d+/.test(s)) return 'range';
+      if (s.indexOf('/') >= 0) return 'cidr';
+      return 'ip';
+    };
+    const shown = parts.slice(0, 3).map((s) => `<span class="iv-addr ${toneOf(s)}" title="${ex(s)}">${ex(s)}</span>`).join('');
+    const more = parts.length > 3 ? `<span class="iv-addr more" title="${ex(parts.slice(3).join(', '))}">+${parts.length - 3}</span>` : '';
+    return `<span class="iv-addr-list">${shown}${more}</span>`;
   }
   function genericRows(tab) {
     return (IV.data[sectionOf(tab)] || []).slice().filter((r) => matchQuery(r, queryFor(tab)));
@@ -390,7 +531,7 @@
   /* 设计稿风格表尾：左侧统计摘要，右侧上下文操作链接 */
   function footFor(tab, rows) {
     const ifTab = tab === 'ifaces' || tab === 'bridge';
-    const time = esc(relTime(ifTab ? IV.ifLoadedAt : IV.loadedAt));
+    const time = relTimeT(ifTab ? IV.ifLoadedAt : IV.loadedAt);
     if (tab === 'ifaces') {
       return `<div class="table-foot"><span>${esc(L('显示', 'Showing'))} ${rows.length} / ${ifaceBase().length} · ${time}</span>
         <button class="link" type="button" data-act="iv-goto-logs">${esc(L('接口日志', 'Interface log'))}${ic('chevron')}</button></div>`;
@@ -404,7 +545,7 @@
         ${br.name && canEditNow() ? `<button class="link" type="button" data-act="iv-row-edit" data-tab="ifaces" data-id="${ex(br['.id'] || '')}" data-name="${ex(br.name)}">${esc(L('STP 设置', 'STP settings'))}${ic('chevron')}</button>` : ''}</div>`;
     }
     const countText = `${rows.length} ${tab === 'addrs' ? L('个地址', 'addresses') : L('条记录', 'entries')}`
-      + (tab === 'addrs' ? ` · ${(IV.data.ipv6 || []).length ? 'IPv6 ' + (IV.data.ipv6 || []).length : L('IPv6 未配置', 'IPv6 not configured')}` : '');
+      + (tab === 'addrs' ? ` · ${(IV.data.ipv6Addresses || []).length ? 'IPv6 ' + (IV.data.ipv6Addresses || []).length : L('IPv6 未配置', 'IPv6 not configured')}` : '');
     const canAdd = canEditNow() && ['addrs', 'ipv6', 'pools', 'addrlists', 'addrlists6'].includes(tab);
     const label = tab === 'addrs' ? L('添加地址', 'Add address') : L('新增', 'Add');
     return `<div class="table-foot"><span>${esc(countText)} · ${time}</span>
@@ -429,8 +570,9 @@
       const total = (live.rxBytes == null && live.txBytes == null) ? '—' : fmtBytes(num(live.rxBytes) + num(live.txBytes));
       const vals = sparkValues(name);
       const spark = vals.length > 1 ? `<span class="iv-spark-wrap" data-iv-spark="${ex(name)}">${sparkSvg(vals)}${sparkCard(name, vals)}</span>` : '';
+      const wanTags = `<span class="iv-wantags"><button type="button" class="iv-wantag ${isWanName(name) ? 'on' : ''}" data-act="iv-tag-wan" data-name="${ex(name)}" title="${esc(L('切换 WAN 口标记', 'Toggle WAN mark'))}">WAN</button><button type="button" class="iv-wantag w6 ${isWan6Name(name) ? 'on' : ''}" data-act="iv-tag-wan6" data-name="${ex(name)}" title="${esc(L('切换 WAN6 口标记', 'Toggle WAN6 mark'))}">WAN6</button></span>`;
       return `<tr>
-        <td><div class="if-name">${ifaceBadge(name, r.type)}<div><b>${ex(name)}</b><small>${ex(r.type || 'Ethernet')} · MTU ${ex(r.mtu || '1500')}</small></div></div></td>
+        <td><div class="if-name">${ifaceBadge(name, r.type)}<div><b>${ex(name)}</b><small>${ex(r.type || 'Ethernet')} · ${mtuTag(r.mtu)}</small>${wanTags}</div></div></td>
         <td><span class="status"><span class="dot ${st.d}"></span>${st.t}</span></td>
         <td><div class="cell"><b class="addr">${ex(addr)}</b><small>${ex(addrSub)}</small></div></td>
         <td class="r" data-iv-rate="${ex(name)}"><div class="cell-num"><b class="rate-down">↓ ${ex(rx)}</b><small class="rate-up">↑ ${ex(tx)}</small></div>${spark}</td><td class="r num" data-iv-total="${ex(name)}">${ex(total)}</td>
@@ -450,16 +592,14 @@
     }
     const body = rows.map((p) => {
       const name = p.interface || p.name || '—';
-      const rate = portRateText(p);
       const st = portStatus(p);
       const cost = String(p['path-cost'] || '');
-      const costTxt = /^\d+$/.test(cost) ? Number(cost).toLocaleString('en-US') : (cost || L('自动', 'Auto'));
       return `<tr>
-        <td><div class="if-name">${ifaceBadge(name, 'ether')}<div><b>${ex(name)}</b><small>${esc(rate || ('bridge ' + (p.bridge || '—')))}</small></div></div></td>
-        <td><span class="chain">${esc(p.role || '—')}</span></td>
+        <td><div class="if-name">${ifaceBadge(name, 'ether')}<div><b>${ex(name)}</b>${portRateHtml(p) || `<small>${esc('bridge ' + (p.bridge || '—'))}</small>`}${bridgeMetaRow(p)}</div></div></td>
+        <td>${bridgeRoleBadge(p.role)}</td>
         <td><span class="status"><span class="dot ${st.d}"></span>${esc(st.t)}</span></td>
-        <td class="num">${esc(costTxt)}</td>
-        <td>${esc(edgeLabel(p.edge))}</td>
+        <td>${bridgeCostTag(cost)}</td>
+        <td>${bridgeEdgeTag(p.edge)}</td>
         <td><button class="row-more" type="button" data-act="iv-more" data-tab="bridge" data-id="${ex(p['.id'] || '')}" data-name="${ex(name)}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td>
       </tr>`;
     }).join('');
@@ -478,12 +618,23 @@
     const body = rows.map((r) => {
       const dynamic = r.dynamic === 'true' || r.dynamic === true;
       const disabled = r.disabled === 'true' || r.disabled === true;
+      const sla = tab === 'ipv6' && (r.advertise === 'true' || r.advertise === true);
+      /* IPv6 SLAAC：advertise 转状态胶囊，绿点已开启 / 灰点关闭，一眼看出哪些地址在发 RA */
+      const slaHtml = tab === 'ipv6'
+        ? `<span class="iv-slaac ${sla ? 'on' : 'off'}" title="SLAAC advertise"><i class="dot ${sla ? 'is-green' : 'is-muted'}"></i>${esc(sla ? L('已开启', 'On') : L('关闭', 'Off'))}</span>`
+        : '';
+      const note = r.comment ? esc(r.comment) : (sla ? '' : '—');
+      const addrText = String(r.address == null ? '' : r.address).trim();
+      /* IPv4 / IPv6 地址统一富渲染：主地址等宽彩色 + 掩码灰色分色；IPv6 用紫色 .v6，IPv4 用蓝色 .iv-ip */
+      const addrHtml = /^(.*?)(\/\d{1,3})$/.test(addrText)
+        ? (() => { const m = addrText.match(/^(.*?)(\/\d{1,3})$/); return `<span class="iv-ip${tab === 'ipv6' ? ' v6' : ''}"><b>${ex(m[1])}</b><small>${ex(m[2])}</small></span>`; })()
+        : `<span class="addr mono iv-val">${esc(addrText || '—')}</span>`;
       return `<tr>
-        <td><span class="addr mono iv-val">${esc(r.address || '—')}</span></td>
+        <td>${addrHtml}</td>
         <td><span class="chain">${esc(r.interface || '—')}</span></td>
-        <td><span class="badge ${dynamic ? 'teal' : 'info'}">${esc(dynamic ? L('动态', 'Dynamic') : L('静态', 'Static'))}</span></td>
+        <td><span class="badge ${dynamic ? 'teal' : 'info'}">${esc(dynamic ? L('动态', 'Dynamic') : L('静态', 'Static'))}</span>${slaHtml}</td>
         <td><span class="status"><span class="dot ${disabled ? 'is-muted' : 'is-green'}"></span>${esc(disabled ? L('已禁用', 'Disabled') : L('已启用', 'Enabled'))}</span></td>
-        <td class="note">${esc(r.comment || (tab === 'ipv6' && (r.advertise === 'true' || r.advertise === true) ? 'SLAAC' : '—'))}</td>
+        <td class="note">${note}</td>
         <td><button class="row-more" type="button" data-act="iv-more" data-tab="${esc(tab)}" data-id="${ex(r['.id'] || '')}" data-name="${ex(r.address || '')}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td>
       </tr>`;
     }).join('');
@@ -495,23 +646,87 @@
   function genericPanel(tab, rowsOverride) {
     const rows = rowsOverride || genericRows(tab);
     const cols = columnsFor(tab);
+    const isPool = tab === 'pools';
+    const headCols = isPool ? cols.concat([[null, L('使用率', 'Usage')]]) : cols;
     if (!IV.loadedAt && !rows.length) {
-      return `<div class="table-scroll"><table class="dt"><thead><tr>${cols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead>
-        <tbody>${skeletonRows(5, cols.length)}</tbody></table></div>`;
+      return `<div class="table-scroll"><table class="dt"><thead><tr>${headCols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead>
+        <tbody>${skeletonRows(5, headCols.length)}</tbody></table></div>`;
     }
     /* 数据值字段（地址/名称/范围/设备名）加粗；MAC 与 IP 同行时退为灰色常规等宽，避免两个值都粗；
        接口列做灰色胶囊，与 IPv4 地址卡片一致。布尔值/状态/平台等仍为常规字重。 */
     const IV_VAL = ['address', 'name', 'ranges', 'identity'];
     const body = rows.map((r) => `<tr>${cols.map(([k]) => {
       let v = r[k];
+      const raw = v;
       if (v === 'true') v = L('是', 'Yes'); else if (v === 'false') v = L('否', 'No');
+      /* ARP：dynamic 转静态/动态胶囊，complete 转状态灯 */
+      if (tab === 'arp' && k === 'dynamic') {
+        const dyn = String(raw) === 'true';
+        return `<td data-label="${esc(k)}"><span class="iv-tag ${dyn ? 'dyn' : 'static'}">${esc(dyn ? L('动态', 'Dynamic') : L('静态', 'Static'))}</span></td>`;
+      }
+      if (tab === 'arp' && k === 'complete') {
+        const ok = String(raw) === 'true';
+        return `<td data-label="${esc(k)}"><span class="status"><span class="dot ${ok ? 'is-green' : 'is-muted'}"></span>${esc(ok ? L('已解析', 'Resolved') : L('未解析', 'Pending'))}</span></td>`;
+      }
+      /* IPv6 邻居：status 按 reachable/stale/failed 分级状态灯 */
+      if (tab === 'ipv6n' && k === 'status') {
+        const s = String(raw == null ? '' : raw).trim().toLowerCase();
+        let tone = 'is-muted', label = ex(v);
+        if (/reachable|reach|complete|yes/.test(s)) { tone = 'is-green'; label = esc(L('可达', 'Reachable')); }
+        else if (/stale|delay|probe|incomplete/.test(s)) { tone = 'is-amber'; label = esc(L('待确认', 'Stale')); }
+        else if (/failed|invalid|no|down/.test(s)) { tone = 'is-red'; label = esc(L('不可达', 'Failed')); }
+        return `<td data-label="${esc(k)}"><span class="status"><span class="dot ${tone}"></span>${label}</span></td>`;
+      }
+      /* 邻居：platform 按设备平台分色胶囊 */
+      if (tab === 'neighbors' && k === 'platform') {
+        const p = String(raw == null || raw === '' ? '' : raw);
+        const tone = /routeros|mikrotik/i.test(p) ? 'purple' : (/linux|ubuntu|debian|centos/i.test(p) ? 'teal' : (/windows|win/i.test(p) ? 'blue' : 'gray'));
+        return `<td data-label="${esc(k)}"><span class="iv-tag ${tone}">${ex(p || '—')}</span></td>`;
+      }
+      /* 邻居设备名：按同排 platform 推断设备类型图标（路由/服务器/主机），
+         与 platform 分色胶囊配套，一眼识别邻居是什么设备 */
+      if (tab === 'neighbors' && k === 'identity') {
+        const name = String(raw == null || raw === '' ? '' : raw).trim();
+        const p = String(r.platform == null ? '' : r.platform).toLowerCase();
+        let kind = 'dev', tip = L('网络设备', 'Network device');
+        if (/routeros|mikrotik/i.test(p)) { kind = 'router'; tip = L('RouterOS 设备', 'RouterOS device'); }
+        else if (/linux|ubuntu|debian|centos/i.test(p)) { kind = 'server'; tip = L('Linux 主机', 'Linux host'); }
+        else if (/windows|win/i.test(p)) { kind = 'host'; tip = L('Windows 主机', 'Windows host'); }
+        if (!name) return `<td data-label="${esc(k)}"><span class="mono">—</span></td>`;
+        return `<td data-label="${esc(k)}"><span class="iv-nb-id"><i class="iv-nb-ico ${kind}" title="${esc(tip)}"></i>${ex(name)}</span></td>`;
+      }
+      if ((tab === 'addrlists' || tab === 'addrlists6') && k === 'address')
+        return `<td data-label="${esc(k)}">${addrListHtml(raw, tab === 'addrlists6')}</td>`;
+      /* IPv4 地址：主 IP 蓝色 + 掩码 /24 灰色分色，一眼分辨地址与前缀 */
+      if (tab === 'addrs' && k === 'address') {
+        const s = String(raw == null ? '' : raw).trim();
+        const m = s.match(/^(.*?)(\/\d{1,2})$/);
+        if (m) return `<td data-label="${esc(k)}"><span class="iv-ip"><b>${ex(m[1])}</b><small>${ex(m[2])}</small></span></td>`;
+        return `<td data-label="${esc(k)}"><span class="iv-ip"><b>${ex(s || '—')}</b></span></td>`;
+      }
+      /* IPv4 网段：network 做成蓝色网段胶囊 + 「网段」小标，与主 IP 分色呼应 */
+      if (tab === 'addrs' && k === 'network') {
+        const s = String(raw == null ? '' : raw).trim();
+        if (!s) return `<td data-label="${esc(k)}"><span class="mono">—</span></td>`;
+        return `<td data-label="${esc(k)}"><span class="iv-net" title="${esc(L('网络地址', 'Network address'))}"><b>${ex(s)}</b><i>${esc(L('网段', 'Net'))}</i></span></td>`;
+      }
+      if (isPool && k === 'ranges')
+        return `<td data-label="${esc(k)}">${poolRangesHtml(raw)}</td>`;
       if (k === 'interface') return `<td data-label="${esc(k)}"><span class="chain">${ex(v == null || v === '' ? '—' : v)}</span></td>`;
       if (k === 'mac-address') return `<td data-label="${esc(k)}"><span class="iv-mac">${ex(v == null || v === '' ? '—' : v)}</span></td>`;
+      /* ARP / 邻居 / IPv6 邻居的地址列：与地址卡片统一——IPv4 蓝色、IPv6 紫色等宽，掩码 /xx 灰色分色 */
+      if (['arp', 'neighbors', 'ipv6n'].indexOf(tab) >= 0 && k === 'address') {
+        const s = String(raw == null ? '' : raw).trim();
+        const cls = 'iv-ip' + (s.indexOf(':') >= 0 ? ' v6' : '');
+        const m = s.match(/^(.*?)(\/\d{1,3})$/);
+        if (m) return `<td data-label="${esc(k)}"><span class="${cls}"><b>${ex(m[1])}</b><small>${ex(m[2])}</small></span></td>`;
+        return `<td data-label="${esc(k)}"><span class="${cls}"><b>${ex(s || '—')}</b></span></td>`;
+      }
       const cls = [k === 'address' ? 'mono' : '', IV_VAL.indexOf(k) >= 0 ? 'iv-val' : ''].filter(Boolean).join(' ');
       return `<td data-label="${esc(k)}"><span${cls ? ' class="' + cls + '"' : ''}>${ex(v == null || v === '' ? '—' : v)}</span></td>`;
-    }).join('')}<td><button class="row-more" type="button" data-act="iv-more" data-tab="${esc(tab)}" data-id="${ex(r['.id'] || '')}" data-name="${ex(r.name || r.address || '')}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td></tr>`).join('');
-    return `<div class="table-scroll"><table class="dt"><thead><tr>${cols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead>
-      <tbody>${body || `<tr><td colspan="${cols.length + 1}" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无数据', 'No data'))}</td></tr>`}</tbody></table></div>
+    }).join('')}${isPool ? `<td data-label="${esc(L('使用率', 'Usage'))}">${poolUseHtml(r)}</td>` : ''}<td><button class="row-more" type="button" data-act="iv-more" data-tab="${esc(tab)}" data-id="${ex(r['.id'] || '')}" data-name="${ex(r.name || r.address || '')}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td></tr>`).join('');
+    return `<div class="table-scroll"><table class="dt"><thead><tr>${headCols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead>
+      <tbody>${body || `<tr><td colspan="${headCols.length + 1}" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无数据', 'No data'))}</td></tr>`}</tbody></table></div>
       ${footFor(tab, rows)}`;
   }
 
@@ -760,7 +975,7 @@
     ];
     return `<div class="page-head"><div><h1>${esc(L('接口与地址', 'Interfaces & addresses'))}</h1>
       <div class="meta">${meta.map((m, i) => (i ? '<span class="sep"></span>' : '') + `<span${i >= 2 ? ' class="hide-sm"' : ''}>${esc(m)}</span>`).join('')}</div></div>
-      <div class="actions"><span class="live"><span class="dot"></span>${esc(relTime(IV.loadedAt))}</span></div></div>
+      <div class="actions"><span class="live"><span class="dot"></span>${relTimeT(IV.loadedAt)}</span></div></div>
     ${IV.err ? `<div class="notice" style="color:var(--v2-red)">${ex(IV.err)}</div>` : ''}
     <div class="grid align-start">
       ${kpisHtml(r)}
@@ -1195,6 +1410,8 @@
     if (a === 'iv-row-edit') { openEdit(el.dataset.id, el.dataset.name, el.dataset.tab || IV.tab); return; }
     if (a === 'iv-goto-logs') { navigate('logsCenter'); return; }
     if (a === 'iv-wan') { openWanSettings(); return; }
+    if (a === 'iv-tag-wan') { e.stopPropagation(); toggleWanName(el.dataset.name); return; }
+    if (a === 'iv-tag-wan6') { e.stopPropagation(); toggleWan6Name(el.dataset.name); return; }
     if (a === 'iv-more') { rowMenu(el.dataset.id, el.dataset.name, el, el.dataset.tab || IV.tab); return; }
     if (a === 'iv-filter') { IV.filter = el.dataset.filter; repaintCard('.iv-card-ifaces'); return; }
   }

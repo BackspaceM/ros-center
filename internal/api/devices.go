@@ -708,7 +708,7 @@ func stringInSlice(v string, list []string) bool {
 func sectionPath(section string) string {
 	m := map[string]string{
 		"interfaces": "/interface", "ipAddresses": "/ip/address", "routes": "/ip/route",
-		"dhcpServer": "/ip/dhcp-server", "dhcpClient": "/ip/dhcp-client", "dns": "/ip/dns",
+		"dhcpServer": "/ip/dhcp-server", "dhcpClient": "/ip/dhcp-client", "dhcpClients6": "/ipv6/dhcp-client", "dns": "/ip/dns",
 		"firewall": "/ip/firewall/filter", "firewallNat": "/ip/firewall/nat",
 		"firewallMangle": "/ip/firewall/mangle", "firewallRaw": "/ip/firewall/raw",
 		"firewall6Raw": "/ipv6/firewall/raw",

@@ -1,7 +1,7 @@
 'use strict';
 /* ============================================================
    DHCP & DNS v3 · 设计稿 dhcp-dns.html 复刻
-   - 覆盖 section：dhcpLeases / dhcpNetworks / dhcpServers / dhcpClients /
+   - 覆盖 section：dhcpLeases / dhcpNetworks / dhcpServers / dhcpClients / dhcpClients6 /
      dhcpOptions / dhcpOptionSets / dnsStatic / dns
    - 数据全部来自 /api/config?section=<id>，写入 /api/config（POST）
    - 表单字段由 state.schema.sections[*].fields 动态生成（只读字段不可编辑）
@@ -19,7 +19,7 @@
   /* L(zh,en) 复用 app.js 顶层定义；此处不遮蔽 */
 
   const SECTIONS = [
-    'dhcpLeases', 'dhcpNetworks', 'dhcpServers', 'dhcpClients',
+    'dhcpLeases', 'dhcpNetworks', 'dhcpServers', 'dhcpClients', 'dhcpClients6',
     'dhcpOptions', 'dhcpOptionSets', 'dnsStatic', 'dns',
   ];
   const TABS = [
@@ -27,6 +27,7 @@
     ['dhcpNetworks', '网络', 'Networks'],
     ['dhcpServers', '服务端', 'Servers'],
     ['dhcpClients', '客户端', 'Clients'],
+    ['dhcpClients6', 'IPv6 客户端', 'IPv6 clients'],
     ['dhcpOptions', '选项', 'Options'],
     ['dhcpOptionSets', '选项集', 'Option sets'],
     ['dnsStatic', '静态 DNS', 'Static DNS'],
@@ -35,6 +36,7 @@
   const FALLBACK = {
     dhcpLeases: ['DHCP 租约', 'DHCP leases'], dhcpNetworks: ['DHCP 网络', 'DHCP networks'],
     dhcpServers: ['DHCP 服务端', 'DHCP servers'], dhcpClients: ['DHCP 客户端', 'DHCP clients'],
+    dhcpClients6: ['IPv6 DHCP 客户端', 'IPv6 DHCP clients'],
     dhcpOptions: ['DHCP 选项', 'DHCP options'], dhcpOptionSets: ['DHCP 选项集', 'DHCP option sets'],
     dnsStatic: ['静态 DNS', 'Static DNS'], dns: ['DNS 服务', 'DNS service'],
   };
@@ -75,6 +77,13 @@
     if (s < 2) return L('刚刚', 'just now');
     if (s < 60) return s + L(' 秒前', 's ago');
     return Math.round(s / 60) + L(' 分钟前', ' min ago');
+  }
+  /* 相对时间 + 精确时刻 title（悬停显示），纯展示，不改变相对文本 */
+  function relTimeT(ts) {
+    if (!ts) return esc(relTime(ts));
+    const d = new Date(ts), p = (n) => String(n).padStart(2, '0');
+    const abs = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    return '<span class="ui-rt" title="' + esc(abs) + '">' + esc(relTime(ts)) + '</span>';
   }
   function say(msg, kind) {
     const u = window.UI;
@@ -160,6 +169,14 @@
     if (unit === 'gib') return n * 1024 * 1024;
     return n;
   }
+  /* 把 KiB 数值翻成易读单位（4096KiB → 4 MiB），原值由调用方放进 title */
+  function kibHuman(v) {
+    const kb = kib(v);
+    if (kb == null) return null;
+    if (kb >= 1048576) return (kb / 1048576).toFixed(kb % 1048576 ? 1 : 0) + ' GiB';
+    if (kb >= 1024) return (kb / 1024).toFixed(kb % 1024 ? 1 : 0) + ' MiB';
+    return kb + ' KiB';
+  }
   function dnsCache() {
     const d = dnsRow();
     const total = kib(d['cache-size']);
@@ -183,6 +200,27 @@
     const p = R.pools[0];
     if (!p) return L('未配置地址池', 'No pool configured');
     return String(p.name || '') + ' · ' + String(p.ranges || '');
+  }
+  /* 地址池区间：把 RouterOS ranges（10.0.0.100-10.0.0.200 / 10.0.0.0/24）
+     翻成「起 → 止 · N 个地址」胶囊，保留原串到 title，便于一眼看清分配段 */
+  function longToIp(n) {
+    n = n >>> 0;
+    return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+  }
+  function poolRangesHtml() {
+    const segs = [];
+    R.pools.forEach((p) => {
+      String(p.ranges || '').split(',').map((x) => x.trim()).filter(Boolean).forEach((rg) => {
+        const b = rangeBounds(rg);
+        if (!b) { segs.push(`<span class="dh-range"><span class="mono">${ex(rg)}</span></span>`); return; }
+        const count = b[1] >= b[0] ? (b[1] - b[0] + 1) : 0;
+        segs.push(`<span class="dh-range" title="${esc(L('地址池', 'Pool') + ' ' + String(p.name || '') + ' · ' + rg)}">` +
+          `<span class="mono">${ex(longToIp(b[0]))}</span><i>→</i><span class="mono">${ex(longToIp(b[1]))}</span>` +
+          `<small>${count}</small></span>`);
+      });
+    });
+    if (!segs.length) return `<div class="dh-ranges none">${esc(L('未配置地址区间', 'No ranges configured'))}</div>`;
+    return `<div class="dh-ranges">${segs.join('')}</div>`;
   }
 
   /* ---------- 真实数据读取 ---------- */
@@ -427,6 +465,13 @@
       ['add-default-route', 'bool', '默认路由', 'Default route'], ['comment', 'plain', '备注', 'Comment'],
       ['disabled', 'enabled', '启用', 'Enabled'],
     ],
+    dhcpClients6: [
+      ['interface', 'host', '接口', 'Interface'], ['request', 'plain', '请求类型', 'Request'],
+      ['status', 'plain', '状态', 'Status'], ['use-peer-dns', 'bool', '对端 DNS', 'Peer DNS'],
+      ['use-peer-ntp', 'bool', '对端 NTP', 'Peer NTP'],
+      ['add-default-route', 'bool', '默认路由', 'Default route'], ['comment', 'plain', '备注', 'Comment'],
+      ['disabled', 'enabled', '启用', 'Enabled'],
+    ],
     dhcpOptions: [
       ['name', 'host', '名称', 'Name'], ['code', 'num', '选项号', 'Code'],
       ['value', 'plain', '值', 'Value'], ['raw-value', 'mono', '原始值', 'Raw value'],
@@ -453,6 +498,7 @@
     dhcpNetworks: ['20%', '14%', '18%', '14%', '22%', '12%'],
     dhcpServers: ['16%', '14%', '16%', '14%', '16%', '14%', '10%'],
     dhcpClients: ['14%', '14%', '14%', '13%', '14%', '17%', '14%'],
+    dhcpClients6: ['14%', '12%', '12%', '12%', '12%', '13%', '13%', '12%'],
     dhcpOptions: ['18%', '10%', '22%', '18%', '10%', '22%'],
     dhcpOptionSets: ['24%', '46%', '30%'],
     dnsStatic: ['24%', '20%', '12%', '32%', '12%'],
@@ -482,20 +528,243 @@
     if (rmac && nmac && rmac !== nmac) return null;
     return n;
   }
+  /* RouterOS 时长翻中文：1d->1 天、2h->2 小时、30m->30 分、never->永久 */
+  function leaseDurLabel(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '—';
+    if (/^never$/i.test(s)) return L('永久', 'Forever');
+    const m = s.match(/^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
+    if (m && (m[1] || m[2] || m[3] || m[4])) {
+      const parts = [];
+      if (m[1]) parts.push(m[1] + L(' 天', 'd'));
+      if (m[2]) parts.push(m[2] + L(' 小时', 'h'));
+      if (m[3]) parts.push(m[3] + L(' 分', 'm'));
+      if (m[4]) parts.push(m[4] + L(' 秒', 's'));
+      return parts.join(' ');
+    }
+    return s;
+  }
+  /* DNS 缓存最大 TTL：支持 w（周）单位的中文时长（RouterOS 如 1w / 2d / 12h）。
+     与 leaseDurLabel 同源但多解析 w，专用于 cache-max-ttl，避免误显示原始 "1w"。 */
+  function ttlHuman(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '';
+    if (/^never$/i.test(s)) return L('永久', 'Forever');
+    const m = s.match(/^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
+    if (m && (m[1] || m[2] || m[3] || m[4] || m[5])) {
+      const parts = [];
+      if (m[1]) parts.push(m[1] + L(' 周', 'w'));
+      if (m[2]) parts.push(m[2] + L(' 天', 'd'));
+      if (m[3]) parts.push(m[3] + L(' 小时', 'h'));
+      if (m[4]) parts.push(m[4] + L(' 分', 'm'));
+      if (m[5]) parts.push(m[5] + L(' 秒', 's'));
+      return parts.join(' ');
+    }
+    return s;
+  }
+  /* 常见 DHCP 选项号 → 名称（RFC 2132 等） */
+  const DHCP_OPT_NAMES = { 1: '子网掩码', 3: '网关', 6: 'DNS', 15: '域名', 42: 'NTP', 51: '租期', 53: '消息类型', 54: '服务器', 66: 'TFTP', 67: '启动文件', 121: '静态路由', 252: 'WPAD' };
+  /* DHCP 选项号值：颜色按用途分档，已知号带中文名 */
+  function dhcpOptCode(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return `<span class="mono">—</span>`;
+    const name = DHCP_OPT_NAMES[s] || DHCP_OPT_NAMES[Number(s)];
+    const cls = /^(3|1|121)$/.test(s) ? 'teal' : /^(6|42|15)$/.test(s) ? 'blue' : name ? 'violet' : 'grey';
+    return `<span class="dh-optcode ${cls}" title="${esc(name || L('自定义选项', 'Custom option'))}">${ex(s)}${name ? ' · ' + esc(name) : ''}</span>`;
+  }
+  /* 常见 DNS 服务商识别：上游 DNS 与动态下发共用同一套胶囊 */
+  const DNS_PROVIDERS = [
+    [/^(223\.5\.5\.5|223\.6\.6\.6)$/, '阿里', 'ali'],
+    [/^(119\.29\.29\.29|119\.28\.28\.28)$/, '腾讯', 'tencent'],
+    [/^(8\.8\.8\.8|8\.8\.4\.4)$/, 'Google', 'google'],
+    [/^(1\.1\.1\.1|1\.0\.0\.1)$/, 'Cloudflare', 'cf'],
+    [/^(114\.114\.114\.114|114\.114\.115\.115)$/, '114', 'ali'],
+  ];
+  function dnsServerPills(str) {
+    return String(str || '').split(/[,，\s]+/).filter(Boolean).map((ip) => {
+      const hit = DNS_PROVIDERS.find((p) => p[0].test(ip));
+      return hit
+        ? `<span class="dh-dns-srv ${hit[2]}" title="${ex(ip)}"><i></i>${ex(ip)}<small>${esc(hit[1])}</small></span>`
+        : `<span class="dh-dns-srv custom" title="${ex(ip)}">${ex(ip)}</span>`;
+    }).join('');
+  }
   function cellHtml(sec, c, r) {
     const v = r[c.k];
     const empty = v == null || v === '' ? '—' : v;
+    if (sec === 'dhcpOptions' && c.k === 'code') return dhcpOptCode(v);
+    /* DHCP 选项值：去掉 RouterOS 的包裹单引号；0x 十六进制标「十六进制」小标 */
+    if (sec === 'dhcpOptions' && c.k === 'value') {
+      const raw = String(v == null || v === '' ? '' : v).trim();
+      if (!raw) return `<span class="dh-cell">—</span>`;
+      const hex = /^0x[0-9a-f]+$/i.test(raw);
+      const plain = /^'(.*)'$/.test(raw) ? raw.slice(1, -1) : raw;
+      const shown = plain.length > 28 ? plain.slice(0, 28) + '…' : plain;
+      return hex
+        ? `<span class="dh-optval hex" title="${ex(raw)}"><i>${esc(L('十六进制', 'Hex'))}</i><b>${ex(shown)}</b></span>`
+        : `<span class="dh-optval" title="${ex(raw)}">${ex(shown)}</span>`;
+    }
+    /* DHCP 选项 force：强制下发（覆盖客户端已有值）紫标，否则灰「—」 */
+    if (sec === 'dhcpOptions' && c.k === 'force') {
+      return boolOn(v)
+        ? `<span class="dh-force" title="${esc(L('强制下发，覆盖客户端值', 'Force, overrides client value'))}">${esc(L('强制下发', 'Force'))}</span>`
+        : `<span class="dh-force none">—</span>`;
+    }
+    if (sec === 'dhcpOptions' && c.k === 'raw-value') {
+      const s = String(v == null ? '' : v).trim();
+      if (!s) return `<span class="mono">—</span>`;
+      /* 复用全局文本展开：单行省略 + 溢出时显示展开，十六进制等宽 */
+      return `<span class="rf-expand dh-raw" title="${ex(s)}"><span class="rf-expand-text mono">${ex(s)}</span><span class="rf-expand-more" data-rf-expand data-more="${esc(L('展开', 'More'))}" data-less="${esc(L('收起', 'Less'))}">${esc(L('展开', 'More'))}</span></span>`;
+    }
+    if (sec === 'dhcpLeases' && c.k === 'expires-after') return leaseExpireHtml(r);
+    /* 网段：DNS 服务器做成蓝色胶囊（可多个），一眼区分于网关/网段 */
+    if (sec === 'dhcpNetworks' && c.k === 'dns-server') {
+      /* 复用上游 DNS 服务商胶囊：识别阿里/腾讯/Google/Cloudflare，未知 IP 保持自定义款 */
+      const pills = dnsServerPills(v);
+      return pills ? `<span class="dh-netdns">${pills}</span>` : `<span class="mono">—</span>`;
+    }
+    /* DHCP 网络：域名后缀（domain）做域名胶囊 */
+    if (sec === 'dhcpNetworks' && c.k === 'domain') {
+      const d = String(v == null ? '' : v).trim();
+      if (!d) return `<span class="mono">—</span>`;
+      return `<span class="dh-domain" title="${esc(L('域名后缀', 'Domain name'))}"><i>域名</i><b>${ex(d)}</b></span>`;
+    }
+    /* DHCP 网络：网关做蓝色地址胶囊，与同卡 DNS 服务商胶囊、域名胶囊成一套 */
+    if (sec === 'dhcpNetworks' && c.k === 'gateway') {
+      const g = String(v == null ? '' : v).trim();
+      if (!g) return `<span class="mono">—</span>`;
+      return `<span class="dh-gw" title="${esc(L('网关地址', 'Gateway address'))}"><i>⇢</i><span class="mono">${ex(g)}</span></span>`;
+    }
+    /* 服务端：接口做成灰蓝接口胶囊，与接口页 .chain 风格一致 */
+    if (sec === 'dhcpServers' && c.k === 'interface') {
+      const i = String(v == null ? '' : v).trim();
+      if (!i) return `<span class="mono">—</span>`;
+      return `<span class="dh-srv-if" title="${esc(L('监听接口', 'Listening interface'))}"><i>◈</i>${ex(i)}</span>`;
+    }
+    /* 服务端：地址池做引用胶囊，校验 /ip/pool 存在——已引用绿 / 悬空红 */
+    if (sec === 'dhcpServers' && c.k === 'address-pool') {
+      const p = String(v == null ? '' : v).trim();
+      if (!p) return `<span class="dh-cell">—</span>`;
+      const names = (R.pools || []).map((x) => String(x.name || ''));
+      const exists = names.indexOf(p) >= 0;
+      const tone = exists ? 'ok' : 'missing';
+      const tip = exists ? L('引用 /ip/pool', 'References /ip/pool') : L('未找到该地址池', 'Referenced pool not found');
+      return `<span class="dh-pool-ref ${tone}" title="${esc(tip)}"><i>↗</i>${ex(p)}</span>`;
+    }
+    /* 服务端：选项集做引用胶囊，校验 /dhcp/option-set 存在——已引用绿 / 悬空红 */
+    if (sec === 'dhcpServers' && c.k === 'dhcp-option-set') {
+      const p = String(v == null ? '' : v).trim();
+      if (!p) return `<span class="dh-cell">—</span>`;
+      const names = rows('dhcpOptionSets').map((x) => String(x.name || ''));
+      const exists = names.indexOf(p) >= 0;
+      const tone = exists ? 'ok' : 'missing';
+      const tip = exists ? L('引用 /dhcp/option-set', 'References /dhcp/option-set') : L('未找到该选项集', 'Referenced option set not found');
+      return `<span class="dh-pool-ref ${tone}" title="${esc(tip)}"><i>↗</i>${ex(p)}</span>`;
+    }
+    if (sec === 'dhcpServers' && c.k === 'lease-time') return `<span class="dh-dur">${esc(leaseDurLabel(v))}</span>`;
+    /* DHCP 客户端：DNS / 默认路由能力做成小徽章，取到才亮色 */
+    if ((sec === 'dhcpClients' || sec === 'dhcpClients6') &&
+        (c.k === 'use-peer-dns' || c.k === 'add-default-route' || c.k === 'use-peer-ntp')) {
+      const on = boolOn(v);
+      const tone = c.k === 'use-peer-dns' ? 'dns' : c.k === 'use-peer-ntp' ? 'ntp' : 'route';
+      const label = c.k === 'use-peer-dns' ? L('DNS', 'DNS')
+        : c.k === 'use-peer-ntp' ? L('NTP', 'NTP')
+        : L('默认路由', 'Def route');
+      return `<span class="dh-cap ${tone} ${on ? 'on' : 'off'}" title="${esc(c.l)}">${esc(label)}</span>`;
+    }
+    /* IPv6 客户端请求类型（address / prefix / prefix-and-address）做成灰胶囊 */
+    if (sec === 'dhcpClients6' && c.k === 'request' && v) {
+      return `<span class="dh-req">${ex(v)}</span>`;
+    }
+    /* IPv6 客户端状态灯：bound 绿 / soliciting-requesting 琥珀 / 其它灰，
+       DHCPv6 状态机与 DHCPv4 不同（多了 SOLICIT/REQUEST/ADVERTISE），单列一套避免误标 */
+    if (sec === 'dhcpClients6' && c.k === 'status') {
+      const s = String(v == null ? '' : v).trim().toLowerCase();
+      if (!s) return `<span class="mono">—</span>`;
+      let tone = 'idle', label = ex(v);
+      if (/bound|confirmed/.test(s)) { tone = 'ok'; label = esc(L('已绑定', 'Bound')); }
+      else if (/solicit|request|advertise|renew|rebind|init/.test(s)) { tone = 'busy'; label = esc(L('获取中', 'Negotiating')); }
+      else if (/timeout|failed|error|expired|stopped|decline/.test(s)) { tone = 'bad'; label = esc(L('失败', 'Failed')); }
+      return `<span class="dh-status ${tone}" title="${ex(v)}"><span class="dot"></span>${label}</span>`;
+    }
+    /* DHCP 客户端状态：bound/已绑定绿灯，其它状态分级；与对端 DNS/NTP 徽章成一套 */
+    if (sec === 'dhcpClients' && c.k === 'status') {
+      const s = String(v == null ? '' : v).trim().toLowerCase();
+      if (!s) return `<span class="mono">—</span>`;
+      let tone = 'info', label = ex(v);
+      if (/bound/.test(s)) { tone = 'ok'; label = esc(L('已绑定', 'Bound')); }
+      else if (/renew|rebinding|requesting|selecting|init-reboot/.test(s)) { tone = 'busy'; label = esc(L('获取中', 'Negotiating')); }
+      else if (/timeout|failed|error|expired|stopped/.test(s)) { tone = 'bad'; label = esc(L('失败', 'Failed')); }
+      else if (/waiting|disabled|init/.test(s)) { tone = 'idle'; label = esc(L('等待中', 'Waiting')); }
+      return `<span class="dh-status ${tone}" title="${ex(v)}"><span class="dot"></span>${label}</span>`;
+    }
+    /* DHCP 选项集：逗号分隔的选项名拆成独立胶囊 */
+    if (sec === 'dhcpOptionSets' && c.k === 'options') {
+      const parts = String(v == null ? '' : v).split(',').map((x) => x.trim()).filter(Boolean);
+      if (!parts.length) return `<span class="mono">—</span>`;
+      return `<span class="dh-optlist">${parts.map((p) => `<span class="dh-optchip">${ex(p)}</span>`).join('')}</span>`;
+    }
+    /* 静态 DNS：按地址形态标 A/AAAA，TTL 翻中文 */
+    if (sec === 'dnsStatic' && c.render === 'addr') {
+      const ip = String(v == null ? '' : v).trim();
+      const type = ip.indexOf(':') >= 0 ? 'AAAA' : (/^(\d+\.){3}\d+$/.test(ip) ? 'A' : '');
+      return `<span class="addr dh-val">${ex(empty)}${type ? ` <span class="dh-rr ${type === 'AAAA' ? 'v6' : ''}">${type}</span>` : ''}</span>`;
+    }
+    if (sec === 'dnsStatic' && c.k === 'ttl') return `<span class="dh-dur">${esc(leaseDurLabel(v))}</span>`;
     if (c.render === 'host') {
       const sub = r.comment || r.server || r['mac-address'] || secTitle(sec);
       /* 租约按 MAC+IP 双匹配；静态解析按 IP / 域名关联拓扑设备图 */
       const n = sec === 'dhcpLeases' ? leaseTopoNode(r) : (sec === 'dnsStatic' ? topoNodeFor(r) : null);
       const icon = n ? `<img class="dh-host-ico" src="${esc(n.icon)}" alt="" title="${esc(n.name)}">` : '';
-      return `<div class="cell dh-host">${icon}<span class="dh-host-txt"><b>${ex(empty === '—' ? (r['.id'] || '—') : empty)}</b><small>${ex(sub)}</small></span></div>`;
+      /* 静态 DNS 通配记录 *.domain 加紫标，一眼区分泛域名与普通记录 */
+      const wild = sec === 'dnsStatic' && /^\*\./.test(String(v == null ? '' : v).trim());
+      const wildTag = wild ? ` <span class="dh-wild" title="${esc(L('泛域名解析', 'Wildcard DNS record'))}">${esc(L('通配', 'Wildcard'))}</span>` : '';
+      /* 静态 DNS：域名做成青色 FQDN 胶囊，备注行直接给出 → 指向 IP（A/AAAA），
+         与右侧地址列的 A/AAAA 标呼应，域名→地址关系一眼可见 */
+      const name = empty === '—' ? (r['.id'] || '—') : empty;
+      let main, smallTxt;
+      if (sec === 'dnsStatic') {
+        main = `<span class="dh-fqdn" title="${esc(L('静态解析域名', 'Static DNS name'))}"><i>⇢</i>${ex(name)}</span>${wildTag}`;
+        smallTxt = r.address ? `<span class="dh-fqdn-rr">→ ${ex(r.address)}</span>${r.comment ? ' · ' + ex(r.comment) : ''}` : ex(sub);
+      } else {
+        /* DHCP 租约：dynamic=true 动态获取（蓝），false 静态保留 / 地址绑定（琥珀），一眼区分来源 */
+        let leaseTag = '';
+        if (sec === 'dhcpLeases') {
+          const isDyn = String(r.dynamic == null ? '' : r.dynamic).toLowerCase() === 'true';
+          leaseTag = ` <span class="dh-lease-tag ${isDyn ? 'dyn' : 'static'}" title="${esc(isDyn ? L('动态获取的租约', 'Dynamically assigned lease') : L('静态保留 / 地址绑定', 'Static reservation / address binding'))}">${esc(isDyn ? L('动态', 'Dynamic') : L('静态保留', 'Reserved'))}</span>`;
+        }
+        main = `${ex(name)}${wildTag}${leaseTag}`;
+        smallTxt = ex(sub);
+      }
+      return `<div class="cell dh-host">${icon}<span class="dh-host-txt"><b>${main}</b><small>${smallTxt}</small></span></div>`;
+    }
+    /* DNS 服务：缓存最大 TTL 翻中文时长（1w → 1 周），原值放 title */
+    if (sec === 'dns' && c.k === 'cache-max-ttl') {
+      const h = ttlHuman(v);
+      return `<span class="dh-ttl" title="${ex(v == null ? '' : v)}">${esc(h || '—')}</span>`;
     }
     /* 纯文本接口列做成灰色胶囊，与 IPv4 地址页的 .chain 一致；host 富单元格保留原样 */
     if (c.render === 'plain' && (c.k === 'interface' || c.k === 'interface-name')) return `<span class="chain">${ex(empty)}</span>`;
+    if (sec === 'dhcpLeases' && c.render === 'addr') {
+      const ip = String(v == null ? '' : v).trim();
+      if (!ip) return `<span class="dh-cell">—</span>`;
+      const isDyn = String(r.dynamic == null ? '' : r.dynamic).toLowerCase() === 'true';
+      return `<span class="dh-lease-ip ${isDyn ? 'dyn' : 'static'}" title="${esc(isDyn ? L('动态租约', 'Dynamic lease') : L('静态保留', 'Static reservation'))}">${ex(ip)}</span>`;
+    }
+    if (sec === 'dhcpLeases' && c.render === 'mac') {
+      const mac = String(v == null ? '' : v).trim();
+      return mac ? `<span class="dh-mac-pill" title="${esc(L('客户端 MAC 地址', 'Client MAC address'))}">${ex(mac)}</span>` : `<span class="dh-cell">—</span>`;
+    }
     if (c.render === 'addr') return `<span class="addr dh-val">${ex(empty)}</span>`;
     if (c.render === 'mac') return `<span class="dh-mac">${ex(empty)}</span>`;
+    if (sec === 'dns' && c.k === 'cache-size') {
+      const h = kibHuman(v);
+      return h ? `<span class="dh-cache" title="${ex(v)}">${esc(h)}</span>` : `<span class="num">—</span>`;
+    }
+    /* DNS 服务 · 动态下发：拆成 DNS 小标 + 地址胶囊，与上游 DNS 服务商胶囊统一 */
+    if (sec === 'dns' && c.k === 'dynamic-servers') {
+      const ips = dnsServerPills(v);
+      return ips ? `<span class="dh-dyn-srv"><span class="dh-dyn-tag">${esc(L('下发', 'Push'))}</span>${ips}</span>` : `<span class="dh-cell">—</span>`;
+    }
     if (c.render === 'num') return `<span class="num">${ex(empty)}</span>`;
     if (c.render === 'mono') return `<span class="mono dh-mono">${ex(empty)}</span>`;
     if (c.render === 'bool') return `<span class="badge ${boolOn(v) ? 'teal' : 'neutral'}">${esc(boolOn(v) ? L('是', 'Yes') : L('否', 'No'))}</span>`;
@@ -505,17 +774,71 @@
   }
 
   /* ---------- 筛选 / chips / 分页 ---------- */
-  function expiresSoon(r) {
-    const v = String((r && r['expires-after']) || '');
-    if (!v) return false;
-    let m = v.match(/^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  /* 把 RouterOS 的 expires-after（如 1d2h3m 或绝对时间）解析为剩余秒数；null 表示无法解析 */
+  /* RouterOS 时长：1d2h3m4s / HH:MM:SS / 纯秒；never -> Infinity */
+  function parseDurSecs(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return null;
+    if (/^never$/i.test(s)) return Infinity;
+    const m = s.match(/^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
     if (m && (m[1] || m[2] || m[3] || m[4])) {
-      const mins = Number(m[1] || 0) * 1440 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
-      return mins > 0 && mins <= 60;
+      return Number(m[1] || 0) * 86400 + Number(m[2] || 0) * 3600 + Number(m[3] || 0) * 60 + Number(m[4] || 0);
     }
-    const t = Date.parse(v);
-    if (Number.isFinite(t)) { const diff = t - Date.now(); return diff > 0 && diff <= 3600000; }
-    return false;
+    const hms = s.match(/^(\d{1,3}):([0-5]?\d):([0-5]?\d)$/);
+    if (hms) return Number(hms[1]) * 3600 + Number(hms[2]) * 60 + Number(hms[3]);
+    return null;
+  }
+  function leaseRemainSecs(r) {
+    const raw = String((r && r['expires-after']) || '').trim();
+    if (!raw) return null;
+    const d = parseDurSecs(raw);
+    if (d != null) return d;
+    const t = Date.parse(raw);
+    if (Number.isFinite(t)) return Math.round((t - Date.now()) / 1000);
+    return null;
+  }
+  /* 进度条分母：本行 lease-time -> 同名 DHCP 服务端 lease-time -> 24h */
+  function leaseTotalSecs(r) {
+    const own = parseDurSecs(r && r['lease-time']);
+    if (own != null && Number.isFinite(own) && own > 0) return own;
+    const srv = String((r && r.server) || '');
+    const list = (typeof rows === 'function' ? rows('dhcpServers') : []) || [];
+    const hit = (srv && list.find((s) => String(s.name || '') === srv)) || list[0];
+    const cfg = hit ? parseDurSecs(hit['lease-time']) : null;
+    if (cfg != null && Number.isFinite(cfg) && cfg > 0) return cfg;
+    return 86400;
+  }
+  function humanRemain(secs) {
+    if (secs >= 86400) {
+      const d = Math.floor(secs / 86400), h = Math.floor((secs % 86400) / 3600);
+      return d + L(' 天', ' d') + (h ? ' ' + h + L(' 小时', ' h') : '');
+    }
+    if (secs >= 3600) return Math.floor(secs / 3600) + L(' 小时', ' h') + ' ' + Math.floor((secs % 3600) / 60) + L(' 分', ' m');
+    if (secs >= 60) return Math.floor(secs / 60) + L(' 分', ' min') + (secs % 60 ? ' ' + (secs % 60) + L(' 秒', ' s') : '');
+    return secs + L(' 秒', ' s');
+  }
+  /* 到期单元格：所有租约统一进度条（剩余/租期），颜色按剩余比例分档 */
+  function dhExpBar(pct, label, level, raw) {
+    return `<span class="dh-expire ${level}" title="${ex(raw)}">`
+      + `<span class="dh-exp-label">${esc(label)}</span>`
+      + `<span class="dh-exp-bar"><i style="width:${pct}%"></i></span></span>`;
+  }
+  function leaseExpireHtml(r) {
+    const raw = String((r && r['expires-after']) || '').trim();
+    const status = String((r && r.status) || '').toLowerCase();
+    if (status === 'expired') return dhExpBar(0, L('已过期', 'Expired'), 'expired', raw);
+    if (!raw) return `<span class="dh-cell">—</span>`;
+    if (/^never$/i.test(raw)) return dhExpBar(100, L('永久', 'Permanent'), 'permanent', raw);
+    const secs = leaseRemainSecs(r);
+    if (secs == null) return `<span class="dh-cell">${ex(raw)}</span>`;
+    if (secs <= 0) return dhExpBar(0, L('已过期', 'Expired'), 'expired', raw);
+    const pct = Math.max(4, Math.min(100, Math.round(secs / Math.max(leaseTotalSecs(r), 1) * 100)));
+    const level = pct <= 12 ? 'danger' : (pct <= 40 ? 'soon' : 'good');
+    return dhExpBar(pct, L('还剩 ', 'in ') + humanRemain(secs), level, raw);
+  }
+  function expiresSoon(r) {
+    const secs = leaseRemainSecs(r);
+    return secs != null && secs > 0 && secs <= 3600;
   }
   function chipsFor(sec) {
     const rs = rows(sec), out = [['all', L('全部', 'All'), rs.length]];
@@ -574,7 +897,7 @@
     const rs = all.slice(start, start + PAGE_SIZE);
     const cols = columnsFor(sec);
     const head = cols.map((c) => `<th${c.render === 'num' ? ' class="r"' : ''}>${esc(c.l)}</th>`).join('') + '<th></th>';
-    const body = rs.map((r) => `<tr>${cols.map((c) => `<td class="${c.render === 'num' ? 'r num' : (c.render === 'mac' || c.render === 'mono' ? 'mono' : '')}" data-label="${esc(c.l)}">${cellHtml(sec, c, r)}</td>`).join('')}
+    const body = rs.map((r) => `<tr${sec === 'dnsStatic' && !isOn(r) ? ' class="dh-disabled"' : ''}>${cols.map((c) => `<td class="${c.render === 'num' ? 'r num' : (c.render === 'mac' || c.render === 'mono' ? 'mono' : '')}" data-label="${esc(c.l)}">${cellHtml(sec, c, r)}</td>`).join('')}
       <td><button class="row-more" type="button" data-act="dh-more" data-sec="${sec}" data-id="${ex(r['.id'] || '')}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td></tr>`).join('');
     const skRow = () => `<tr class="iv-skel">${cols.map((_, j) => `<td><span class="sk sk-line w${[55, 40, 70][j % 3]}"></span></td>`).join('')}<td></td></tr>`;
     const emptyRow = R.loading && !all.length
@@ -644,6 +967,7 @@
        大数值用绝对地址数（对应带宽控制的当前流量），徽章用占比（对应上限百分比）。 */
     const occ = pool.used + pool.reserved;
     const usage = `<div class="bw-summary">` +
+      poolRangesHtml() +
       `<div class="usage-summary"><b>${pool.hasPool ? occ : '—'}</b><span> / ${pool.hasPool ? pool.total : '—'} ${esc(L('个地址占用', 'addresses occupied'))}</span>` +
       `<span class="badge info" style="margin-left:auto">${pool.hasPool ? Math.round(pool.pct) : 0}%</span></div>` +
       `<div class="usage-bar" style="height:7px;margin:10px 0 8px"><i style="width:${usedBar}%;background:var(--v2-accent)"></i><i style="width:${reservedBar}%;background:var(--v2-amber)"></i></div>` +
@@ -659,7 +983,8 @@
     const cache = dnsCache();
     const dnsOn = boolOn(d['allow-remote-requests']);
     const sp = splitDnsServers(d.servers);
-    const upstreamHtml = [sp.v4, sp.v6].filter(Boolean).map(ex).join('<br>') || '—';
+    /* 上游 DNS 按已知公共服务商着色，便于一眼识别来源 */
+    const upstreamHtml = [sp.v4, sp.v6].filter(Boolean).map(dnsServerPills).join('<br>') || '—';
     const hasDoh = Object.prototype.hasOwnProperty.call(d, 'use-doh-server');
     const dohVal = hasDoh ? String(d['use-doh-server'] || '').trim() : '';
     /* RouterOS 中 use-doh-server 为 DoH URL：非空即启用；空/否值视为未启用 */
@@ -713,7 +1038,7 @@
     ];
     return `<div class="page-head"><div><h1>${esc(L('DHCP 与 DNS', 'DHCP & DNS'))}</h1>
       <div class="meta">${meta.map((m, i) => (i ? '<span class="sep"></span>' : '') + `<span${i >= 2 ? ' class="hide-sm"' : ''}>${esc(m)}</span>`).join('')}</div></div>
-      <div class="actions"><span class="live"><span class="dot"></span>${esc(relTime(R.loadedAt))}</span></div></div>`;
+      <div class="actions"><span class="live"><span class="dot"></span>${relTimeT(R.loadedAt)}</span></div></div>`;
   }
   function html() {
     const leases = rows('dhcpLeases');

@@ -113,6 +113,15 @@
 
   /* ---------- 连接行工具 ---------- */
   function connBytes(r) { return n2(r && (r.bytes != null ? r.bytes : (n2(r['orig-bytes']) + n2(r['repl-bytes'])))); }
+  /* 流量列：有 orig/repl 双向字节时拆成上行/下行两行；只有总量 bytes 时保持单值 */
+  function connFlowHtml(r) {
+    if (r && (r['orig-bytes'] != null || r['repl-bytes'] != null)) {
+      const up = n2(r['orig-bytes']), down = n2(r['repl-bytes']);
+      const tip = L('上行', 'Up') + ' ' + bytes(up) + ' · ' + L('下行', 'Down') + ' ' + bytes(down);
+      return `<span class="ipm-flow" title="${esc(tip)}"><span class="up">↑${esc(bytes(up))}</span><span class="down">↓${esc(bytes(down))}</span></span>`;
+    }
+    return `<span class="num">${esc(bytes(connBytes(r)))}</span>`;
+  }
   function connIsV6(r) {
     const addr = String((r && (r['src-address'] || r['dst-address'])) || '');
     return addr.includes(':') || addr.includes('[');
@@ -535,7 +544,7 @@
           <td><div class="flow-conn"><b>${esc(src)}</b><span class="arrow">→</span><span>${esc(dst)}</span></div></td>
           <td>${protoTag(proto)}</td>
           <td><span class="badge ${st.cls}">${esc(st.txt)}</span></td>
-          <td class="r"><span class="num">${esc(bytes(connBytes(r)))}</span></td>
+          <td class="r">${connFlowHtml(r)}</td>
           <td><span class="cell"><b>${esc(host ? (host.name || host.ip) : L('未知主机', 'Unknown'))}</b><small>${esc(host ? L('内网主机', 'LAN host') : hostOf(src))}</small></span></td>
         </tr>`;
       }).join('');

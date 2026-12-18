@@ -148,3 +148,615 @@
 .ob-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--v2-line, #e6e8ee); }
 .ob-dots i.on { background: var(--v2-accent, #2f6ae8); }
 .ob-foot .ob-next { margin-left: 0; }
+
+/* ---------- 7. 接口表行内 WAN / WAN6 标记 ---------- */
+.ui-v2 .content.dash .if-name .iv-wantags { display: inline-flex; gap: 4px; margin-top: 3px; }
+.ui-v2 .content.dash .if-name .iv-wantag {
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--v2-line, #e6e8ee);
+  background: var(--v2-surface-2, #fafbfc);
+  color: var(--v2-faint, #8b95a5);
+  cursor: pointer;
+  font-weight: 500;
+}
+.ui-v2 .content.dash .if-name .iv-wantag:hover { border-color: var(--v2-accent, #2f6ae8); color: var(--v2-accent, #2f6ae8); }
+.ui-v2 .content.dash .if-name .iv-wantag.on {
+  background: var(--v2-accent-soft, rgba(47, 106, 232, .1));
+  border-color: var(--v2-accent, #2f6ae8);
+  color: var(--v2-accent, #2f6ae8);
+}
+.ui-v2 .content.dash .if-name .iv-wantag.w6.on {
+  background: var(--v2-teal-soft, rgba(19, 161, 141, .12));
+  border-color: var(--v2-teal, #13a18d);
+  color: var(--v2-teal, #13a18d);
+}
+
+/* ---------- 8. 租约到期进度条（全部租约） ---------- */
+.ui-v2 .content.dash .dh-expire { display: block; font-variant-numeric: tabular-nums; line-height: 1.35; }
+.ui-v2 .content.dash .dh-expire .dh-exp-label { display: block; }
+.ui-v2 .content.dash .dh-expire.good { color: var(--v2-green, #14915c); }
+.ui-v2 .content.dash .dh-expire.soon { color: var(--v2-amber, #c9862b); font-weight: 600; }
+.ui-v2 .content.dash .dh-expire.danger { color: var(--v2-red, #d0443e); font-weight: 600; }
+.ui-v2 .content.dash .dh-expire.expired { color: var(--v2-faint, #8b95a5); }
+.ui-v2 .content.dash .dh-expire.permanent { color: var(--v2-green, #14915c); }
+.ui-v2 .content.dash .dh-expire .dh-exp-bar {
+  display: block;
+  width: 100%;
+  min-width: 56px;
+  max-width: 132px;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background: var(--v2-surface-3, #eef0f4);
+  overflow: hidden;
+}
+.ui-v2 .content.dash .dh-expire .dh-exp-bar i {
+  display: block;
+  height: 100%;
+  background: var(--v2-green, #14915c);
+  border-radius: 3px;
+  transition: width .35s ease;
+}
+.ui-v2 .content.dash .dh-expire.soon .dh-exp-bar i { background: var(--v2-amber, #c9862b); }
+.ui-v2 .content.dash .dh-expire.danger .dh-exp-bar i { background: var(--v2-red, #d0443e); }
+.ui-v2 .content.dash .dh-expire.expired .dh-exp-bar i { background: var(--v2-faint, #8b95a5); }
+
+/* ---------- 12. 地址池使用率进度条（接口与地址页 · 地址池 tab） ---------- */
+.ui-v2 .content.pg-interfaces .iv-pool-use { display: inline-flex; align-items: center; gap: 8px; min-width: 92px; font-variant-numeric: tabular-nums; }
+.ui-v2 .content.pg-interfaces .iv-pool-use.na { color: var(--v2-faint, #8b95a5); }
+.ui-v2 .content.pg-interfaces .iv-pool-bar { display: block; flex: 1; min-width: 48px; height: 5px; border-radius: 3px; background: var(--v2-surface-3, #eef0f4); overflow: hidden; }
+.ui-v2 .content.pg-interfaces .iv-pool-bar i { display: block; height: 100%; border-radius: 3px; background: var(--v2-green, #14915c); transition: width .35s ease; }
+.ui-v2 .content.pg-interfaces .iv-pool-use.mid .iv-pool-bar i { background: var(--v2-amber, #c9862b); }
+.ui-v2 .content.pg-interfaces .iv-pool-use.high .iv-pool-bar i { background: var(--v2-red, #d0443e); }
+.ui-v2 .content.pg-interfaces .iv-pool-num { min-width: 34px; text-align: right; color: var(--v2-ink); font-weight: 600; }
+.ui-v2 .content.pg-interfaces .iv-pool-use.mid .iv-pool-num { color: var(--v2-amber, #c9862b); }
+.ui-v2 .content.pg-interfaces .iv-pool-use.high .iv-pool-num { color: var(--v2-red, #d0443e); }
+
+/* ---------- 13. ARP 类别胶囊 / 邻居平台胶囊 / 服务端口暴露提示 ---------- */
+.ui-v2 .content.pg-interfaces .iv-tag { display: inline-block; padding: 2px 8px; border-radius: 5px; font-size: 11.5px; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.ui-v2 .content.pg-interfaces .iv-tag.static,
+.ui-v2 .content.pg-interfaces .iv-tag.blue { background: var(--v2-blue-surface, rgba(47,106,232,.12)); color: var(--v2-blue, #2f6ae8); }
+.ui-v2 .content.pg-interfaces .iv-tag.dyn,
+.ui-v2 .content.pg-interfaces .iv-tag.gray { background: var(--v2-surface-3, #eef0f4); color: var(--v2-muted, #6b7482); }
+.ui-v2 .content.pg-interfaces .iv-tag.teal { background: rgba(20,145,92,.12); color: var(--v2-green, #14915c); }
+.ui-v2 .content.pg-interfaces .iv-tag.purple { background: rgba(124,58,237,.12); color: #7c3aed; }
+.ui-v2 .content.pg-rf .svc-expose { display: inline-block; padding: 2px 8px; border-radius: 5px; font-size: 11.5px; font-weight: 600; line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ui-v2 .content.pg-rf .svc-expose.open { background: rgba(201,134,43,.14); color: var(--v2-amber, #c9862b); }
+.ui-v2 .content.pg-rf .svc-expose.limited { background: rgba(20,145,92,.12); color: var(--v2-green, #14915c); }
+
+/* ---------- 14. DHCP 服务端/DNS 静态/脚本/系统包 真实字段展示 ---------- */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-pool-link { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11.5px; font-weight: 600; color: var(--v2-blue, #2f6ae8); background: rgba(47,106,232,.1); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-dur { color: var(--v2-ink); font-variant-numeric: tabular-nums; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-rr { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 1.5; color: var(--v2-blue, #2f6ae8); background: rgba(47,106,232,.1); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-rr.v6 { color: #7c3aed; background: rgba(124,58,237,.1); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) tr.dh-disabled { opacity: .5; }
+.ui-v2 .content.pg-sys .sy-rel { color: var(--v2-ink); font-variant-numeric: tabular-nums; }
+.ui-v2 .content.pg-sys .sy-rel.stale { color: var(--v2-amber, #c9862b); }
+.ui-v2 .content.pg-sys .sy-runcount { display: inline-block; min-width: 22px; padding: 1px 7px; border-radius: 5px; text-align: center; font-size: 11.5px; font-weight: 600; color: var(--v2-muted, #6b7482); background: var(--v2-surface-3, #eef0f4); font-variant-numeric: tabular-nums; }
+.ui-v2 .content.pg-sys .sy-pkg-ver { font-family: var(--v2-mono, monospace); color: var(--v2-ink); }
+.ui-v2 .content.pg-sys .sy-pkg-ver.mismatch { color: var(--v2-amber, #c9862b); }
+.ui-v2 .content.pg-sys .iv-tag { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11.5px; font-weight: 600; }
+.ui-v2 .content.pg-sys .iv-tag.teal { color: var(--v2-green, #14915c); background: rgba(20,145,92,.12); }
+.ui-v2 .content.pg-sys .iv-tag.gray { color: var(--v2-muted, #6b7482); background: var(--v2-surface-3, #eef0f4); }
+
+/* ---------- 15. NAT 映射箭头 / 连接上下行 / DHCP 客户端徽章 / 脚本权限胶囊 ---------- */
+.ui-v2 .content.pg-rf .nat-map { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; font-size: 11.5px; white-space: nowrap; }
+.ui-v2 .content.pg-rf .nat-map .nat-from { color: var(--v2-ink); font-family: var(--v2-mono, monospace); font-weight: 600; }
+.ui-v2 .content.pg-rf .nat-map .nat-arrow { color: var(--v2-muted, #6b7482); }
+.ui-v2 .content.pg-rf .nat-map .nat-to { color: var(--v2-blue, #2f6ae8); font-family: var(--v2-mono, monospace); font-weight: 600; }
+.ui-v2 .content.dash .ipm-flow { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.ui-v2 .content.dash .ipm-flow .up { color: var(--v2-blue, #2f6ae8); }
+.ui-v2 .content.dash .ipm-flow .down { color: var(--v2-green, #14915c); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-cap { display: inline-block; padding: 1px 8px; border-radius: 5px; font-size: 11.5px; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-cap.on { color: var(--v2-blue, #2f6ae8); background: rgba(47,106,232,.1); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-cap.off { color: var(--v2-faint, #8b95a5); background: var(--v2-surface-3, #eef0f4); }
+.ui-v2 .content.pg-sys .sy-policies { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.ui-v2 .content.pg-sys .sy-policy { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600; line-height: 1.6; color: var(--v2-muted, #6b7482); background: var(--v2-surface-3, #eef0f4); }
+.ui-v2 .content.pg-sys .sy-policy.hot { color: var(--v2-amber, #c9862b); background: rgba(201,134,43,.14); }
+.ui-v2 .content.pg-sys .sy-perm { display: inline-block; margin-left: 2px; padding: 0 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600; line-height: 1.6; }
+.ui-v2 .content.pg-sys .sy-perm.need { color: var(--v2-green, #14915c); background: rgba(20,145,92,.12); }
+.ui-v2 .content.pg-sys .sy-perm.free { color: var(--v2-amber, #c9862b); background: rgba(201,134,43,.14); }
+
+/* ---------- 16. Mangle 标记胶囊 / 队列树层级与优先级 ---------- */
+.ui-v2 .content.pg-rf .rf-mark { display: inline-block; padding: 1px 8px; border-radius: 5px; font-size: 11.5px; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.ui-v2 .content.pg-wvn .q-parent { display: inline-flex; align-items: center; gap: 4px; color: var(--v2-muted, #6b7482); font-family: var(--v2-mono, monospace); font-size: 11.5px; }
+.ui-v2 .content.pg-wvn .q-parent-arrow { color: var(--v2-accent, var(--v2-blue, #2f6ae8)); font-weight: 700; }
+.ui-v2 .content.pg-wvn .q-mark { display: inline-block; padding: 1px 8px; border-radius: 5px; font-size: 11.5px; font-weight: 600; color: var(--v2-blue, #2f6ae8); background: rgba(47,106,232,.1); }
+.ui-v2 .content.pg-wvn .q-prio { display: inline-block; min-width: 24px; padding: 1px 7px; border-radius: 5px; text-align: center; font-size: 11.5px; font-weight: 700; color: var(--v2-amber, #c9862b); background: rgba(201,134,43,.13); font-variant-numeric: tabular-nums; }
+.ui-v2 .content.pg-wvn .q-prio.plain { color: var(--v2-muted, #6b7482); background: var(--v2-surface-3, #eef0f4); font-weight: 600; }
+.ui-v2 .content.pg-rf .rf-mark.conn { color: #7c3aed; background: rgba(124,58,237,.12); }
+.ui-v2 .content.pg-rf .rf-mark.pkt { color: #7c3aed; background: rgba(124,58,237,.12); }
+.ui-v2 .content.pg-rf .rf-mark.pass { color: var(--v2-blue, #2f6ae8); background: rgba(47,106,232,.1); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-req { display: inline-block; padding: 1px 8px; border-radius: 5px; font-size: 11.5px; font-weight: 600; color: var(--v2-muted, #6b7482); background: var(--v2-surface-3, #eef0f4); }
+
+/* ---------- 17. 桥接端口 RSTP 角色胶囊 / EDGE 标 / 状态灯 ---------- */
+.ui-v2 .content.pg-interfaces .br-role { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 1.6; white-space: nowrap; }
+.ui-v2 .content.pg-interfaces .br-role.amber { color: var(--v2-amber, #c47b0a); background: var(--v2-amber-soft, #fdf3e3); }
+.ui-v2 .content.pg-interfaces .br-role.blue { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-interfaces .br-role.grey { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-interfaces .br-role.red { color: var(--v2-red, #d92d20); background: var(--v2-red-soft, #fef1f0); }
+.ui-v2 .content.pg-interfaces .br-edge { display: inline-block; padding: 1px 7px; border-radius: 5px; font: 600 9.5px/1.6 var(--v2-mono, monospace); letter-spacing: .03em; color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-interfaces .br-edge.off { color: var(--v2-faint, #8b95a5); background: transparent; font-family: var(--v2-font, sans-serif); font-weight: 500; }
+
+/* ---------- 18. 路由默认路由徽章 / AD 圆点，地址列表倒计时 ---------- */
+.ui-v2 .content.pg-rf .dt .rf-defroute { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 5px; font-size: 10px; font-weight: 600; color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-rf .dt .rf-ad { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--v2-surface-3, #f2f4f7); color: var(--v2-ink-2, #3b4250); font: 600 11px/1 var(--v2-mono, monospace); font-variant-numeric: tabular-nums; }
+.ui-v2 .content.pg-rf .dt .rf-cd { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 6px; font: 600 11px/1.4 var(--v2-mono, monospace); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ui-v2 .content.pg-rf .dt .rf-cd.grey { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-rf .dt .rf-cd.amber { color: var(--v2-amber, #c47b0a); background: var(--v2-amber-soft, #fdf3e3); }
+.ui-v2 .content.pg-rf .dt .rf-cd.red { color: var(--v2-red, #d92d20); background: var(--v2-red-soft, #fef1f0); }
+.ui-v2 .content.pg-rf .dt .rf-cd-pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--v2-red, #d92d20); animation: rf-pulse 1.4s ease-in-out infinite; }
+@keyframes rf-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* ---------- 19. DHCP 选项号语义胶囊 / 原始值展开 / DNS 服务商标签 ---------- */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-optcode { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 1.6; white-space: nowrap; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-optcode.teal { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-optcode.blue { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-optcode.violet { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-optcode.grey { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-raw .rf-expand-text { font-family: var(--v2-mono, monospace); font-size: 10.5px; line-height: 1.45; word-break: break-all; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .rail .dh-upstream { display: flex; flex-wrap: wrap; gap: 6px; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .rail .dh-dns-srv { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 7px; background: var(--v2-surface-3, #f2f4f7); font: 500 11px/1.4 var(--v2-mono, monospace); color: var(--v2-ink); white-space: nowrap; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .rail .dh-dns-srv i { width: 6px; height: 6px; border-radius: 50%; background: var(--v2-faint, #8b95a5); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .rail .dh-dns-srv small { font-family: var(--v2-font, sans-serif); font-size: 10px; color: var(--v2-muted, #697180); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .rail .dh-dns-srv.ali i { background: #ff6a00; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .rail .dh-dns-srv.tencent i { background: #07c160; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .rail .dh-dns-srv.google i { background: #4285f4; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .rail .dh-dns-srv.cf i { background: #f6821f; }
+
+/* ---------- 20. 在线会话：服务商胶囊分色 + 时长等宽 ---------- */
+.ui-v2 .content.pg-wvn .dt .svc-pill.pppoe { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-wvn .dt .svc-pill.l2tp { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-wvn .dt .svc-pill.wireguard { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-wvn .dt .svc-pill.pptp { color: var(--v2-amber, #c47b0a); background: var(--v2-amber-soft, #fdf3e3); }
+.ui-v2 .content.pg-wvn .dt .wv-uptime { font-variant-numeric: tabular-nums; }
+
+/* ---------- 21. 在线 AP 状态灯 / 队列限速上下行 / DHCP 状态与选项集 ---------- */
+.ui-v2 .content.pg-wvn .wv-ap-state { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--v2-ink-2, #3b4250); }
+.ui-v2 .content.pg-wvn .dt .q-rate-pair { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .q-rate-pair small { color: var(--v2-faint, #8b95a5); font-size: 10px; font-weight: 500; }
+.ui-v2 .content.pg-wvn .dt .q-rate { display: inline-block; padding: 1px 7px; border-radius: 5px; font: 600 11px/1.5 var(--v2-mono, monospace); font-variant-numeric: tabular-nums; }
+.ui-v2 .content.pg-wvn .dt .q-rate.down { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-wvn .dt .q-rate.up { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-status { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-status .dot { width: 6px; height: 6px; border-radius: 50%; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-status.ok { color: var(--v2-green, #0f9d6e); } .ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-status.ok .dot { background: var(--v2-green, #0f9d6e); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-status.busy { color: var(--v2-accent, #0b63f6); } .ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-status.busy .dot { background: var(--v2-accent, #0b63f6); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-status.bad { color: var(--v2-red, #d92d20); } .ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-status.bad .dot { background: var(--v2-red, #d92d20); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-status.idle { color: var(--v2-muted, #697180); } .ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-status.idle .dot { background: var(--v2-faint, #8b95a5); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-status.info { color: var(--v2-ink-2, #3b4250); } .ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-status.info .dot { background: var(--v2-muted, #697180); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-optlist { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-optchip { display: inline-block; padding: 1px 7px; border-radius: 5px; font: 600 11px/1.5 var(--v2-mono, monospace); color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+
+/* ---------- 22. 系统服务全网开放 / 用户最近登录 / 地址类别 / 静态DNS禁用行 ---------- */
+/* 系统服务：available-from 为空 = 全网开放，红色警示；白名单灰胶囊 */
+.ui-v2 .content.pg-sys .sy-open { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; color: var(--v2-red, #d92d20); background: var(--v2-red-soft, #fef1f0); white-space: nowrap; }
+.ui-v2 .content.pg-sys .sy-open::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--v2-red, #d92d20); }
+.ui-v2 .content.pg-sys .sy-scope { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 500 11px/1.6 var(--v2-mono, monospace); color: var(--v2-ink-2, #3b4250); background: var(--v2-surface-3, #f2f4f7); }
+/* 用户最近登录：相对时间，久未登录（>30d）琥珀 */
+.ui-v2 .content.pg-users .usr-login, .ui-v2 .content.pg-webui .usr-login { color: var(--v2-ink-2, #3b4250); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ui-v2 .content.pg-users .usr-login.stale, .ui-v2 .content.pg-webui .usr-login.stale { color: var(--v2-amber, #c9862b); }
+/* 地址列表：列表名按封禁 / 放行 / 其它分色 */
+.ui-v2 .content.pg-rf .dt .rf-alist { display: inline-block; padding: 2px 9px; border-radius: 6px; font: 600 11px/1.6 var(--v2-mono, monospace); white-space: nowrap; }
+.ui-v2 .content.pg-rf .dt .rf-alist.bad { color: var(--v2-red, #d92d20); background: var(--v2-red-soft, #fef1f0); }
+.ui-v2 .content.pg-rf .dt .rf-alist.good { color: var(--v2-green, #0f9d6e); background: var(--v2-green-soft, #e7f7f0); }
+.ui-v2 .content.pg-rf .dt .rf-alist.info { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+/* 静态 DNS 禁用行：淡化 + 左侧灰条 + 名称/地址删除线（覆盖原有 opacity） */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) tr.dh-disabled { opacity: .58; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) tr.dh-disabled td:first-child { box-shadow: inset 3px 0 0 var(--v2-faint, #8b95a5); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) tr.dh-disabled .cell b,
+.ui-v2 .content.pg-dhcp:not(.pg-sys) tr.dh-disabled .addr { text-decoration: line-through; text-decoration-color: var(--v2-faint, #8b95a5); }
+
+/* ---------- 23. 计划任务下次执行 / 网段DNS / 单例同步状态 / PPP地址 / WG握手 ---------- */
+.ui-v2 .content.pg-sys .sy-interval { display: inline-block; padding: 2px 9px; border-radius: 6px; font-size: 11px; font-weight: 600; color: var(--v2-ink-2, #3b4250); background: var(--v2-surface-3, #f2f4f7); white-space: nowrap; }
+.ui-v2 .content.pg-sys .sy-nextrun { color: var(--v2-teal, #0ea5a5); font-size: 11px; }
+.ui-v2 .content.pg-sys .kv .sy-sync, .ui-v2 .content.pg-sys .kv .sy-ddns { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; }
+.ui-v2 .content.pg-sys .kv .sy-sync .dot, .ui-v2 .content.pg-sys .kv .sy-ddns .dot { width: 6px; height: 6px; border-radius: 50%; }
+.ui-v2 .content.pg-sys .kv .sy-sync.ok, .ui-v2 .content.pg-sys .kv .sy-ddns.on { color: var(--v2-green, #0f9d6e); }
+.ui-v2 .content.pg-sys .kv .sy-sync.ok .dot, .ui-v2 .content.pg-sys .kv .sy-ddns.on .dot { background: var(--v2-green, #0f9d6e); }
+.ui-v2 .content.pg-sys .kv .sy-sync.wait { color: var(--v2-amber, #c9862b); }
+.ui-v2 .content.pg-sys .kv .sy-sync.wait .dot { background: var(--v2-amber, #c9862b); }
+.ui-v2 .content.pg-sys .kv .sy-sync.off, .ui-v2 .content.pg-sys .kv .sy-ddns.off { color: var(--v2-muted, #697180); }
+.ui-v2 .content.pg-sys .kv .sy-sync.off .dot, .ui-v2 .content.pg-sys .kv .sy-ddns.off .dot { background: var(--v2-faint, #8b95a5); }
+.ui-v2 .content.pg-sys .kv .sy-ddns-age { font-variant-numeric: tabular-nums; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-netdns { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-netdns-ip { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 500 11px/1.5 var(--v2-mono, monospace); color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-wvn .dt .wv-pppip { display: inline-flex; align-items: center; gap: 5px; font: 500 11.5px/1.5 var(--v2-mono, monospace); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-pppip.local { color: var(--v2-accent, #0b63f6); }
+.ui-v2 .content.pg-wvn .dt .wv-pppip.remote { color: var(--v2-teal, #0ea5a5); }
+.ui-v2 .content.pg-wvn .dt .wv-pppip .wv-arrow { color: var(--v2-faint, #8b95a5); font-style: normal; font-family: var(--v2-font, sans-serif); }
+.ui-v2 .content.pg-wvn .dt .wv-hs { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-hs .dot { width: 6px; height: 6px; border-radius: 50%; }
+.ui-v2 .content.pg-wvn .dt .wv-hs.ok { color: var(--v2-green, #0f9d6e); } .ui-v2 .content.pg-wvn .dt .wv-hs.ok .dot { background: var(--v2-green, #0f9d6e); }
+.ui-v2 .content.pg-wvn .dt .wv-hs.idle { color: var(--v2-amber, #c9862b); } .ui-v2 .content.pg-wvn .dt .wv-hs.idle .dot { background: var(--v2-amber, #c9862b); }
+.ui-v2 .content.pg-wvn .dt .wv-hs.off { color: var(--v2-muted, #697180); } .ui-v2 .content.pg-wvn .dt .wv-hs.off .dot { background: var(--v2-faint, #8b95a5); }
+
+/* ---------- 24. 桥接帧类型PVID / IPv6 SLAAC标 / 会话登录时间 / 脚本次数分级 / DNS缓存单位 ---------- */
+.ui-v2 .content.pg-interfaces .br-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 4px; }
+.ui-v2 .content.pg-interfaces .br-meta-chip { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; line-height: 1.5; color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-interfaces .br-meta-chip.warn { color: var(--v2-amber, #c9862b); background: var(--v2-amber-soft, #fdf3e3); }
+.ui-v2 .content.pg-interfaces .br-meta-chip.info { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-interfaces .br-meta-pvid { display: inline-block; padding: 1px 6px; border-radius: 4px; font: 600 10px/1.5 var(--v2-mono, monospace); color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-interfaces .dt .iv-slaac { display: inline-block; margin-left: 5px; padding: 1px 7px; border-radius: 5px; font: 700 9.5px/1.6 var(--v2-mono, monospace); letter-spacing: .03em; color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); vertical-align: middle; }
+.ui-v2 .content.pg-webui .usr-when { display: inline-flex; flex-direction: column; gap: 1px; line-height: 1.35; }
+.ui-v2 .content.pg-webui .usr-when .mono { font-size: 11px; color: var(--v2-ink-2, #3b4250); }
+.ui-v2 .content.pg-webui .usr-when small { font-size: 10px; color: var(--v2-muted, #697180); }
+.ui-v2 .content.pg-sys .dt .sy-runcount.hot { color: var(--v2-red, #d92d20); background: var(--v2-red-soft, #fef1f0); }
+.ui-v2 .content.pg-sys .dt .sy-runcount.mid { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-sys .dt .sy-runcount.low { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-cache { font: 600 11.5px/1.4 var(--v2-mono, monospace); font-variant-numeric: tabular-nums; color: var(--v2-teal, #0ea5a5); }
+
+/* ---------- 25. 呼叫方来源 / PPP DNS / MTU巨帧 / 服务协议 / WG端口公钥 / 频段 ---------- */
+.ui-v2 .content.pg-wvn .dt .wv-caller { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-caller .mono { font-size: 11px; color: var(--v2-ink-2, #3b4250); }
+.ui-v2 .content.pg-wvn .dt .wv-caller-tag { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 10px; font-weight: 600; }
+.ui-v2 .content.pg-wvn .dt .wv-caller.pub .wv-caller-tag { color: var(--v2-amber, #c9862b); background: var(--v2-amber-soft, #fdf3e3); }
+.ui-v2 .content.pg-wvn .dt .wv-caller.priv .wv-caller-tag { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-wvn .dt .wv-dnssrv { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-dnssrv .mono { font-size: 11px; color: var(--v2-ink-2, #3b4250); }
+.ui-v2 .content.pg-wvn .dt .wv-dns-tag { display: inline-block; padding: 1px 6px; border-radius: 5px; font: 700 9.5px/1.6 var(--v2-mono, monospace); color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-interfaces .iv-mtu { display: inline-block; padding: 0 6px; border-radius: 4px; font: 500 10.5px/1.6 var(--v2-mono, monospace); color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-interfaces .iv-mtu.jumbo { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); font-weight: 600; }
+.ui-v2 .content.pg-interfaces .iv-mtu.odd { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-sys .dt .sy-proto { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 600 10.5px/1.6 var(--v2-mono, monospace); letter-spacing: .02em; }
+.ui-v2 .content.pg-sys .dt .sy-proto.tcp { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-sys .dt .sy-proto.udp { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-sys .dt .sy-proto.both { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-wvn .dt .wv-lport { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.5 var(--v2-mono, monospace); color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-wvn .dt .wv-pubkey.ok { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 10.5px; font-weight: 600; color: var(--v2-green, #0f9d6e); background: var(--v2-green-soft, #e7f7f0); }
+.ui-v2 .content.pg-wvn .dt .wv-bands { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ui-v2 .content.pg-wvn .dt .wv-band { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 700 10px/1.6 var(--v2-mono, monospace); }
+.ui-v2 .content.pg-wvn .dt .wv-band.teal { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-wvn .dt .wv-band.blue { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-wvn .dt .wv-band.violet { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+
+/* ---------- 26. 用户组角色徽章 / 脚本所有者 / 时钟强调 / 服务多端口 / 地址池区间 / PPP引用 ---------- */
+/* 用户与权限：RouterOS 用户组徽章，full 红 / write 琥珀 / read 蓝 / api 紫 / 自定义灰 */
+.ui-v2 .content.pg-users .dt .usr-role { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.ui-v2 .content.pg-users .dt .usr-role i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.ui-v2 .content.pg-users .dt .usr-role small { font-size: 10px; font-weight: 500; opacity: .75; }
+.ui-v2 .content.pg-users .dt .usr-role.full { color: var(--v2-red, #d92d20); background: var(--v2-red-soft, #fef1f0); }
+.ui-v2 .content.pg-users .dt .usr-role.write { color: var(--v2-amber, #c9862b); background: var(--v2-amber-soft, #fdf3e3); }
+.ui-v2 .content.pg-users .dt .usr-role.read { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-users .dt .usr-role.api { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-users .dt .usr-role.custom { color: var(--v2-ink-2, #3b4250); background: var(--v2-surface-3, #f2f4f7); }
+/* 系统-脚本所有者：admin 蓝 / 其它中性 / 系统内置灰 */
+.ui-v2 .content.pg-sys .dt .sy-owner { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.6 var(--v2-mono, monospace); color: var(--v2-ink-2, #3b4250); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-sys .dt .sy-owner.admin { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-sys .dt .sy-owner.sys { color: var(--v2-muted, #697180); background: transparent; font-family: var(--v2-font, sans-serif); }
+/* 系统-时钟卡强调：时间等宽放大 */
+.ui-v2 .content.pg-sys .card.kpi.sy-clock-card .sy-clock { font: 700 clamp(20px, 2.4vw, 28px)/1.1 var(--v2-mono, monospace); font-variant-numeric: tabular-nums; letter-spacing: .01em; color: var(--v2-teal, #0ea5a5); }
+/* 系统-服务多端口胶囊 */
+.ui-v2 .content.pg-sys .dt .sy-ports { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ui-v2 .content.pg-sys .dt .sy-port { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.6 var(--v2-mono, monospace); font-variant-numeric: tabular-nums; color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+/* DHCP 地址池区间：起 → 止 · 地址数 */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-ranges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-ranges.none { color: var(--v2-faint, #8b95a5); font-size: 11px; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-range { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 7px; font-size: 11px; color: var(--v2-ink-2, #3b4250); background: var(--v2-surface-3, #f2f4f7); white-space: nowrap; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-range .mono { font: 500 11px/1.4 var(--v2-mono, monospace); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-range i { color: var(--v2-faint, #8b95a5); font-style: normal; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-range small { padding: 0 5px; border-radius: 4px; font: 600 10px/1.5 var(--v2-mono, monospace); color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+/* VPN-PPP 账号 profile 引用标：default 青 / 已引用绿 / 悬空红 */
+.ui-v2 .content.pg-wvn .dt .wv-profile { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.6 var(--v2-mono, monospace); white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-profile .wv-ref-ico { font-style: normal; font-size: 10px; opacity: .7; }
+.ui-v2 .content.pg-wvn .dt .wv-profile.default { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-wvn .dt .wv-profile.ok { color: var(--v2-green, #0f9d6e); background: var(--v2-green-soft, #e7f7f0); }
+.ui-v2 .content.pg-wvn .dt .wv-profile.missing { color: var(--v2-red, #d92d20); background: var(--v2-red-soft, #fef1f0); }
+
+/* ---------- 27. 防火墙匹配胶囊 / 路由表来源 / 桥接速率双工HW / 地址列表分色 / 计划日期 ---------- */
+/* 防火墙 Filter：匹配条件拆协议/端口/地址/接口胶囊 */
+.ui-v2 .content.pg-rf .dt .rf-match-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ui-v2 .content.pg-rf .dt .rf-mchip { display: inline-block; padding: 1px 7px; border-radius: 5px; font: 500 10.5px/1.5 var(--v2-mono, monospace); white-space: nowrap; }
+.ui-v2 .content.pg-rf .dt .rf-mchip.blue { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-rf .dt .rf-mchip.teal { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-rf .dt .rf-mchip.gray { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-rf .dt .rf-mchip.port { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-rf .dt .rf-mchip.iface { color: var(--v2-ink-2, #3b4250); background: var(--v2-surface-3, #f2f4f7); }
+/* 路由表来源：main 灰 / dynamic 青 / connected 绿 */
+.ui-v2 .content.pg-rf .dt .rf-rtable { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.6 var(--v2-mono, monospace); }
+.ui-v2 .content.pg-rf .dt .rf-rtable.main { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-rf .dt .rf-rtable.dynamic { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-rf .dt .rf-rtable.connected { color: var(--v2-green, #0f9d6e); background: var(--v2-green-soft, #e7f7f0); }
+/* 桥接端口：速率蓝胶囊 + 双工灰标 + HW 角标 */
+.ui-v2 .content.pg-interfaces .br-rate-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.ui-v2 .content.pg-interfaces .br-rate { display: inline-block; padding: 1px 7px; border-radius: 5px; font: 600 10.5px/1.5 var(--v2-mono, monospace); color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-interfaces .br-duplex { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-interfaces .br-duplex.half { color: var(--v2-amber, #c9862b); background: var(--v2-amber-soft, #fdf3e3); }
+.ui-v2 .content.pg-interfaces .br-hw { display: inline-block; padding: 0 5px; border-radius: 4px; font: 700 9px/1.6 var(--v2-mono, monospace); letter-spacing: .03em; color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+/* 地址列表：单IP蓝 / CIDR青 / 段琥珀 / IPv6紫 / 折叠灰 */
+.ui-v2 .content.pg-interfaces .iv-addr-list { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ui-v2 .content.pg-interfaces .iv-addr { display: inline-block; padding: 1px 7px; border-radius: 5px; font: 500 10.5px/1.5 var(--v2-mono, monospace); white-space: nowrap; }
+.ui-v2 .content.pg-interfaces .iv-addr.ip { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-interfaces .iv-addr.cidr { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-interfaces .iv-addr.range { color: var(--v2-amber, #c9862b); background: var(--v2-amber-soft, #fdf3e3); }
+.ui-v2 .content.pg-interfaces .iv-addr.v6 { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-interfaces .iv-addr.more { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+/* 计划任务开始日期：今天/明天青，过期灰 */
+.ui-v2 .content.pg-sys .sy-sdate { font-size: 11.5px; font-weight: 600; color: var(--v2-teal, #0ea5a5); white-space: nowrap; }
+.ui-v2 .content.pg-sys .sy-sdate.past { color: var(--v2-muted, #697180); }
+
+/* ---------- 28. 地址池区间 / WG允许地址 / DNS动态下发 / 通配DNS / 防火墙命中 ---------- */
+/* 接口-地址池 ranges：起→止 · N 个 胶囊 */
+.ui-v2 .content.pg-interfaces .iv-pranges { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.ui-v2 .content.pg-interfaces .iv-prange { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; background: var(--v2-surface-3, #f2f4f7); white-space: nowrap; }
+.ui-v2 .content.pg-interfaces .iv-prange.na { color: var(--v2-faint, #8b95a5); font-size: 11px; }
+.ui-v2 .content.pg-interfaces .iv-prange.raw { font: 500 11px/1.6 var(--v2-mono, monospace); color: var(--v2-ink-2, #3b4250); }
+.ui-v2 .content.pg-interfaces .iv-prange-ips { display: inline-flex; align-items: center; gap: 4px; font: 500 11px/1.6 var(--v2-mono, monospace); color: var(--v2-ink, #1a2030); }
+.ui-v2 .content.pg-interfaces .iv-prange-ips i { color: var(--v2-faint, #8b95a5); font-style: normal; }
+.ui-v2 .content.pg-interfaces .iv-prange small { font: 600 10px/1.5 var(--v2-mono, monospace); color: var(--v2-teal, #0ea5a5); }
+/* VPN-WG 对端 allowed-address：主机蓝 / 网段青 / IPv6 紫 */
+.ui-v2 .content.pg-wvn .wv-allowed-list { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ui-v2 .content.pg-wvn .wv-allowed { display: inline-block; padding: 1px 7px; border-radius: 5px; font: 500 10.5px/1.5 var(--v2-mono, monospace); white-space: nowrap; }
+.ui-v2 .content.pg-wvn .wv-allowed.host { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-wvn .wv-allowed.net { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-wvn .wv-allowed.v6 { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+/* DHCP-DNS 动态下发：下发小标 + 服务商胶囊 */
+.ui-v2 .content.pg-dhcp .dh-dyn-srv { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.ui-v2 .content.pg-dhcp .dh-dyn-tag { padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+/* DHCP-DNS 静态记录通配标 */
+.ui-v2 .content.pg-dhcp .dh-wild { display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 600; color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); vertical-align: 1px; }
+/* 防火墙命中计数：包数为主 + 流量副行 */
+.ui-v2 .content.pg-rf .dt .rf-hits { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.3; white-space: nowrap; }
+.ui-v2 .content.pg-rf .dt .rf-hits b { font: 600 11.5px/1.3 var(--v2-mono, monospace); font-variant-numeric: tabular-nums; color: var(--v2-ink, #1a2030); }
+.ui-v2 .content.pg-rf .dt .rf-hits small { font: 500 10px/1.3 var(--v2-mono, monospace); color: var(--v2-muted, #697180); }
+.ui-v2 .content.pg-rf .dt .rf-hits.na { color: var(--v2-faint, #8b95a5); }
+
+/* ---------- 29. 会话方式 / 权限策略 / DNS服务商 / 地址池引用 / 公网地址复制 / IPv4掩码 ---------- */
+/* 用户与权限-活跃会话方式：Web蓝 / WinBox青 / API紫 / SSH琥珀 / FTP紫罗兰 / 本机灰 */
+.ui-v2 .content.pg-users .dt .usr-via { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.6 var(--v2-font, sans-serif); white-space: nowrap; }
+.ui-v2 .content.pg-users .dt .usr-via.blue { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-users .dt .usr-via.teal { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-users .dt .usr-via.purple { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-users .dt .usr-via.amber { color: var(--v2-amber, #c9862b); background: var(--v2-amber-soft, #fdf3e3); }
+.ui-v2 .content.pg-users .dt .usr-via.violet { color: var(--v2-pink, #d6248c); background: var(--v2-pink-soft, #fdeef7); }
+.ui-v2 .content.pg-users .dt .usr-via.gray { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+/* 用户组权限策略：危险红 / 写入琥珀 / 测试青 / 读取蓝 / 中性灰 */
+.ui-v2 .content.pg-users .dt .pg-policy .usr-pol { display: inline-block; padding: 2px 6px; border-radius: 4px; font: 600 9.5px/1.3 var(--v2-mono, monospace); text-transform: uppercase; letter-spacing: .02em; }
+.ui-v2 .content.pg-users .dt .pg-policy .usr-pol.danger { color: var(--v2-red, #d92d20); background: var(--v2-red-soft, #fef1f0); }
+.ui-v2 .content.pg-users .dt .pg-policy .usr-pol.warn { color: var(--v2-amber, #c9862b); background: var(--v2-amber-soft, #fdf3e3); }
+.ui-v2 .content.pg-users .dt .pg-policy .usr-pol.amber { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-users .dt .pg-policy .usr-pol.info { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-users .dt .pg-policy .usr-pol.neutral,
+.ui-v2 .content.pg-users .dt .pg-policy .usr-pol.more { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+/* DHCP 网络 DNS 服务商：复用 dh-dns-srv，容器内补间距 */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-netdns { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+/* DHCP 服务端地址池引用：已引用绿 / 悬空红 */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-pool-ref { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; font: 600 11.5px/1.6 var(--v2-mono, monospace); white-space: nowrap; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-pool-ref i { font-style: normal; font-size: 10px; opacity: .7; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-pool-ref.ok { color: var(--v2-green, #0f9d6e); background: var(--v2-green-soft, #e7f7f0); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-pool-ref.missing { color: var(--v2-red, #d92d20); background: var(--v2-red-soft, #fef1f0); }
+/* 系统-云服务公网地址：紫色胶囊 + 公网标 + 复制按钮 */
+.ui-v2 .content.pg-sys .sy-pubip { display: inline-flex; align-items: center; gap: 6px; }
+.ui-v2 .content.pg-sys .sy-pubip-tag { padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-sys .sy-pubip .mono { font: 500 12px/1.5 var(--v2-mono, monospace); color: var(--v2-ink, #1a2030); }
+.ui-v2 .content.pg-sys .sy-pubip-copy { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--v2-muted, #697180); cursor: pointer; }
+.ui-v2 .content.pg-sys .sy-pubip-copy:hover { background: var(--v2-surface-3, #f2f4f7); color: var(--v2-accent, #0b63f6); }
+.ui-v2 .content.pg-sys .sy-pubip-copy.copied { color: var(--v2-green, #0f9d6e); }
+.ui-v2 .content.pg-sys .sy-pubip-copy .i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+/* 接口-IPv4 地址：主 IP 蓝 + 掩码灰 */
+.ui-v2 .content.pg-interfaces .iv-ip { display: inline-flex; align-items: baseline; gap: 3px; }
+.ui-v2 .content.pg-interfaces .iv-ip b { font: 600 12px/1.5 var(--v2-mono, monospace); font-variant-numeric: tabular-nums; color: var(--v2-accent, #0b63f6); }
+.ui-v2 .content.pg-interfaces .iv-ip small { font: 500 11px/1.5 var(--v2-mono, monospace); color: var(--v2-muted, #697180); }
+
+/* ---------- 30. NTP服务器胶囊 / IPv6掩码 / 域名胶囊 / 信道徽章 ---------- */
+/* 系统-NTP卡：主/备服务器 NTP小标 + 地址胶囊 + 状态灯 */
+.ui-v2 .content.pg-sys .sy-ntpsrv { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px; font: 500 11px/1.6 var(--v2-mono, monospace); color: var(--v2-ink-2, #3b4250); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-sys .sy-ntpsrv i { font: 700 9px/1.4 var(--v2-font, sans-serif); font-style: normal; letter-spacing: .04em; padding: 0 4px; border-radius: 3px; color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-sys .sy-ntpsrv b { font-weight: 600; }
+.ui-v2 .content.pg-sys .sy-ntpsrv .dot { width: 6px; height: 6px; border-radius: 50%; }
+.ui-v2 .content.pg-sys .sy-ntpsrv .dot.is-green { background: var(--v2-green, #0f9d6e); }
+.ui-v2 .content.pg-sys .sy-ntpsrv .dot.is-amber { background: var(--v2-amber, #c9862b); }
+.ui-v2 .content.pg-sys .sy-ntpsrv .dot.is-muted { background: var(--v2-faint, #8b95a5); }
+/* 接口-IPv6地址：紫色地址 + 灰色掩码（IPv4 的 .iv-ip 复用，仅换主色） */
+.ui-v2 .content.pg-interfaces .iv-ip.v6 b { color: var(--v2-violet, #7a5af8); }
+/* DHCP-网络域名：域名小标 + 值 */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-domain { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px; background: var(--v2-teal-soft, #e6f7f7); white-space: nowrap; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-domain i { font: 700 9px/1.4 var(--v2-font, sans-serif); font-style: normal; padding: 0 4px; border-radius: 3px; color: var(--v2-teal, #0ea5a5); background: rgba(255,255,255,.6); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-domain b { font: 600 11.5px/1.6 var(--v2-mono, monospace); color: var(--v2-ink, #1a2030); }
+/* VPN-射频信道徽章：5GHz 蓝 / 2.4GHz 琥珀 / auto 灰 */
+.ui-v2 .content.pg-wvn .wv-chan { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.6 var(--v2-mono, monospace); white-space: nowrap; }
+.ui-v2 .content.pg-wvn .wv-chan i { font: 700 9px/1.4 var(--v2-font, sans-serif); font-style: normal; margin-right: 3px; opacity: .7; }
+.ui-v2 .content.pg-wvn .wv-chan.five { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-wvn .wv-chan.two { color: var(--v2-amber, #c9862b); background: var(--v2-amber-soft, #fdf3e3); }
+.ui-v2 .content.pg-wvn .wv-chan.gray { color: var(--v2-ink-2, #3b4250); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-wvn .wv-chan.auto { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); font-family: var(--v2-font, sans-serif); font-size: 10.5px; }
+
+/* ---------- 31. 软件包待重启 / IPv6 SLAAC 状态 / DHCP强制 / 脚本命令预览 ---------- */
+/* 系统-软件包：scheduled 待重启琥珀标 */
+.ui-v2 .content.pg-sys .dt .sy-sched { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.6 var(--v2-font, sans-serif); color: var(--v2-amber, #c9862b); background: var(--v2-amber-soft, #fdf3e3); white-space: nowrap; }
+.ui-v2 .content.pg-sys .dt .sy-sched.none { color: var(--v2-faint, #8b95a5); background: transparent; }
+/* 系统-脚本/计划任务：名称下方命令预览（等宽截断） */
+.ui-v2 .content.pg-sys .dt .sy-cmd { display: block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 10.5px/1.5 var(--v2-mono, monospace); color: var(--v2-muted, #697180); opacity: .85; }
+/* 接口-IPv6 SLAAC 状态胶囊：开启绿点 / 关闭灰点 */
+.ui-v2 .content.pg-interfaces .dt .iv-slaac { display: inline-flex; align-items: center; gap: 4px; margin-left: 5px; padding: 1px 7px; border-radius: 5px; font: 600 10px/1.6 var(--v2-font, sans-serif); vertical-align: middle; }
+.ui-v2 .content.pg-interfaces .dt .iv-slaac .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.ui-v2 .content.pg-interfaces .dt .iv-slaac.on { color: var(--v2-green, #0f9d6e); background: var(--v2-green-soft, #e7f7f0); }
+.ui-v2 .content.pg-interfaces .dt .iv-slaac.off { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+/* DHCP 选项 force 强制下发紫标 */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-force { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.6 var(--v2-font, sans-serif); color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); white-space: nowrap; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-force.none { color: var(--v2-faint, #8b95a5); background: transparent; }
+
+/* ===== 第 32 节：无线收发速率 / WG 端点 / PPP 摘要 / 静态域名胶囊 ===== */
+/* 无线客户端收发速率：上行↑琥珀 / 下行↓青 */
+.ui-v2 .content.pg-wvn .dt .wv-rate { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 5px; border-radius: 6px; font: 600 11px/1.6 var(--v2-font, sans-serif); white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-rate i { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 4px; font-style: normal; font-size: 10px; font-weight: 800; }
+.ui-v2 .content.pg-wvn .dt .wv-rate b { font: 600 11px/1.6 var(--v2-mono, monospace); }
+.ui-v2 .content.pg-wvn .dt .wv-rate.up { color: var(--v2-amber, #c2830a); background: var(--v2-amber-soft, #fdf3dc); }
+.ui-v2 .content.pg-wvn .dt .wv-rate.up i { color: #fff; background: var(--v2-amber, #c2830a); }
+.ui-v2 .content.pg-wvn .dt .wv-rate.down { color: var(--v2-teal, #0e8f96); background: var(--v2-teal-soft, #e2f5f5); }
+.ui-v2 .content.pg-wvn .dt .wv-rate.down i { color: #fff; background: var(--v2-teal, #0e8f96); }
+/* PPP 账号摘要：名称下方服务·配置小字 */
+.ui-v2 .content.pg-wvn .dt .wv-pppsub small { display: block; margin-top: 1px; font: 500 10.5px/1.5 var(--v2-font, sans-serif); color: var(--v2-muted, #697180); opacity: .85; }
+/* WireGuard 对端端点：IPv4 蓝 / IPv6 紫 / 未设置灰 */
+.ui-v2 .content.pg-wvn .dt .wv-ep { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px 1px 3px; border-radius: 6px; font: 600 10.5px/1.6 var(--v2-font, sans-serif); white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-ep-ico { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 4px; font-style: normal; font-size: 9px; font-weight: 800; color: #fff; }
+.ui-v2 .content.pg-wvn .dt .wv-ep.v4 { color: var(--v2-blue, #2563eb); background: var(--v2-blue-soft, #e8f0ff); }
+.ui-v2 .content.pg-wvn .dt .wv-ep.v4 .wv-ep-ico { background: var(--v2-blue, #2563eb); }
+.ui-v2 .content.pg-wvn .dt .wv-ep.v6 { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-wvn .dt .wv-ep.v6 .wv-ep-ico { background: var(--v2-violet, #7a5af8); }
+.ui-v2 .content.pg-wvn .dt .wv-ep.none { color: var(--v2-faint, #8b95a5); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-wvn .dt .wv-ep-port { opacity: .75; }
+/* 静态 DNS 域名胶囊：青色 FQDN + 指向 IP */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-fqdn { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 6px; font: 600 11px/1.6 var(--v2-mono, monospace); color: var(--v2-teal, #0e8f96); background: var(--v2-teal-soft, #e2f5f5); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-fqdn i { font-style: normal; opacity: .7; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-fqdn-rr { color: var(--v2-blue, #2563eb); font: 500 10.5px/1.6 var(--v2-mono, monospace); }
+
+/* ===== 第 33 节：WiFi配置引用 / Provision引用 / 频段胶囊 / DNS TTL ===== */
+/* WiFi 配置 security/datapath 引用胶囊：安全紫 / 数据青 */
+.ui-v2 .content.pg-wvn .dt .wv-cfgref { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 6px; font: 600 11px/1.6 var(--v2-font, sans-serif); white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-cfgref .wv-ref-ico { font-style: normal; opacity: .6; }
+.ui-v2 .content.pg-wvn .dt .wv-cfgref-tag { font-style: normal; font-size: 9.5px; padding: 0 4px; border-radius: 3px; background: rgba(127,127,127,.16); }
+.ui-v2 .content.pg-wvn .dt .wv-cfgref .mono { font: 500 11px/1.6 var(--v2-mono, monospace); }
+.ui-v2 .content.pg-wvn .dt .wv-cfgref.security { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-wvn .dt .wv-cfgref.datapath { color: var(--v2-teal, #0e8f96); background: var(--v2-teal-soft, #e2f5f5); }
+/* WiFi Provision 主从配置引用：存在绿 / 悬空红 */
+.ui-v2 .content.pg-wvn .dt .wv-provref { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ui-v2 .content.pg-wvn .dt .wv-provref-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 6px; font: 600 11px/1.6 var(--v2-mono, monospace); white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-provref-chip .wv-ref-ico { font-style: normal; opacity: .6; }
+.ui-v2 .content.pg-wvn .dt .wv-provref-chip.ok { color: var(--v2-green, #0f9d6e); background: var(--v2-green-soft, #e7f7f0); }
+.ui-v2 .content.pg-wvn .dt .wv-provref-chip.missing { color: var(--v2-red, #d64545); background: var(--v2-red-soft, #fdeaea); }
+/* WiFi 射频频段胶囊：5G 蓝 / 2.4G 琥珀 / 6G 紫 */
+.ui-v2 .content.pg-wvn .dt .wv-band-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.6 var(--v2-font, sans-serif); white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-band-pill i { font-style: normal; font-size: 9px; font-weight: 800; padding: 0 4px; border-radius: 3px; background: rgba(127,127,127,.16); }
+.ui-v2 .content.pg-wvn .dt .wv-band-pill.blue { color: var(--v2-blue, #2563eb); background: var(--v2-blue-soft, #e8f0ff); }
+.ui-v2 .content.pg-wvn .dt .wv-band-pill.amber { color: var(--v2-amber, #c2830a); background: var(--v2-amber-soft, #fdf3dc); }
+.ui-v2 .content.pg-wvn .dt .wv-band-pill.violet { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-wvn .dt .wv-band-pill.gray { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); }
+/* DNS 缓存最大 TTL 中文时长 */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-ttl { color: var(--v2-violet, #7a5af8); font: 600 11px/1.6 var(--v2-font, sans-serif); }
+
+/* ===== 第 34 节：邻居设备名 / 租约静态动态 / 网关 / 服务端接口 ===== */
+/* 邻居设备名：按 platform 推断的类型图标（纯 CSS 形状） */
+.ui-v2 .content.pg-interfaces .dt .iv-nb-id { display: inline-flex; align-items: center; gap: 6px; }
+.ui-v2 .content.pg-interfaces .dt .iv-nb-ico { display: inline-block; width: 13px; height: 13px; flex: none; border: 1.5px solid var(--v2-muted, #697180); border-radius: 3px; position: relative; }
+.ui-v2 .content.pg-interfaces .dt .iv-nb-ico.router { border-color: var(--v2-violet, #7a5af8); border-radius: 3px; }
+.ui-v2 .content.pg-interfaces .dt .iv-nb-ico.router::after { content: ''; position: absolute; left: 2px; right: 2px; bottom: 2px; height: 3px; border-left: 1.5px solid var(--v2-violet, #7a5af8); border-right: 1.5px solid var(--v2-violet, #7a5af8); }
+.ui-v2 .content.pg-interfaces .dt .iv-nb-ico.server { border-color: var(--v2-teal, #0e8f96); border-radius: 2px; }
+.ui-v2 .content.pg-interfaces .dt .iv-nb-ico.server::after { content: ''; position: absolute; left: 2px; right: 2px; top: 3px; height: 1px; background: var(--v2-teal, #0e8f96); box-shadow: 0 3px 0 var(--v2-teal, #0e8f96); }
+.ui-v2 .content.pg-interfaces .dt .iv-nb-ico.host { border-color: var(--v2-blue, #2563eb); border-radius: 50%; }
+/* DHCP 租约静态/动态标 */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-lease-tag { display: inline-block; padding: 1px 7px; border-radius: 6px; font: 600 10.5px/1.6 var(--v2-font, sans-serif); vertical-align: middle; white-space: nowrap; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-lease-tag.dyn { color: var(--v2-blue, #2563eb); background: var(--v2-blue-soft, #e8f0ff); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-lease-tag.static { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #efeaff); }
+/* DHCP 网络网关胶囊：蓝 */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-gw { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; color: var(--v2-blue, #2563eb); background: var(--v2-blue-soft, #e8f0ff); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-gw i { font-style: normal; opacity: .7; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-gw .mono { font: 600 11px/1.6 var(--v2-mono, monospace); }
+/* DHCP 服务端接口胶囊：灰蓝 */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-srv-if { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; font: 600 11px/1.6 var(--v2-mono, monospace); color: var(--v2-blue, #2563eb); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-srv-if i { font-style: normal; opacity: .6; }
+/* AC/AP 单例设置卡：接口/地址/证书/升级策略语义化（第35节） */
+.ui-v2 .content.pg-wvn .wv-singleton-grid .kv b { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; justify-content: flex-end; }
+.ui-v2 .content.pg-wvn .wv-singleton-grid .kv b .wv-none { color: var(--v2-faint, #8b95a5); }
+.ui-v2 .content.pg-wvn .wv-singleton-grid .kv b .wv-if { display: inline-block; padding: 2px 9px; border-radius: 6px; font: 600 11px/1.6 var(--v2-mono, monospace); color: var(--v2-blue, #2563eb); background: var(--v2-blue-soft, #e8f0ff); }
+.ui-v2 .content.pg-wvn .wv-singleton-grid .kv b .wv-addr { display: inline-block; padding: 2px 9px; border-radius: 6px; font: 600 11px/1.6 var(--v2-mono, monospace); }
+.ui-v2 .content.pg-wvn .wv-singleton-grid .kv b .wv-addr.v4 { color: var(--v2-blue, #2563eb); background: var(--v2-blue-soft, #e8f0ff); }
+.ui-v2 .content.pg-wvn .wv-singleton-grid .kv b .wv-addr.v6 { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #efeaff); }
+.ui-v2 .content.pg-wvn .wv-singleton-grid .kv b .wv-cert { display: inline-block; padding: 2px 9px; border-radius: 6px; font: 600 11px/1.6 var(--v2-font, sans-serif); }
+.ui-v2 .content.pg-wvn .wv-singleton-grid .kv b .wv-cert.auto { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #dff5f2); }
+.ui-v2 .content.pg-wvn .wv-singleton-grid .kv b .wv-cert.none { color: var(--v2-faint, #8b95a5); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-wvn .wv-singleton-grid .kv b .wv-policy { display: inline-block; padding: 2px 9px; border-radius: 6px; font: 600 11px/1.6 var(--v2-font, sans-serif); color: var(--v2-amber, #c2830a); background: var(--v2-amber-soft, #fdf3dc); }
+/* 系统-NTP 频率中文化 / 时区友好名（第36节） */
+.ui-v2 .content.pg-sys .sy-freq { display: inline-block; padding: 2px 9px; border-radius: 6px; font: 600 11px/1.6 var(--v2-font, sans-serif); color: var(--v2-blue, #2563eb); background: var(--v2-blue-soft, #e8f0ff); }
+.ui-v2 .content.pg-sys .sy-tz { display: inline-flex; align-items: center; gap: 6px; }
+.ui-v2 .content.pg-sys .sy-tz b { font: 600 11px/1.6 var(--v2-font, sans-serif); color: var(--v2-green, #0f9d6e); }
+.ui-v2 .content.pg-sys .sy-tz i { font: 600 9.5px/1.5 var(--v2-mono, monospace); font-style: normal; padding: 0 5px; border-radius: 4px; color: var(--v2-green, #0f9d6e); background: var(--v2-green-soft, #e3f6ee); }
+/* 无线-WireGuard MTU / 认证方式 chip */
+.ui-v2 .content.pg-wvn .dt .wv-mtu { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 8px; border-radius: 6px; background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-wvn .dt .wv-mtu b { font: 600 11px/1.5 var(--v2-mono, monospace); color: var(--v2-teal, #0ea5a5); }
+.ui-v2 .content.pg-wvn .dt .wv-mtu i { font: 500 9.5px/1.5 var(--v2-font, sans-serif); font-style: normal; color: var(--v2-faint, #8b95a5); }
+.ui-v2 .content.pg-wvn .dt .wv-mtu.warn b { color: var(--v2-amber, #c2830a); }
+.ui-v2 .content.pg-wvn .dt .wv-auths { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ui-v2 .content.pg-wvn .dt .wv-auth { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 700 9.5px/1.5 var(--v2-font, sans-serif); letter-spacing: .02em; }
+.ui-v2 .content.pg-wvn .dt .wv-auth.green { color: var(--v2-green, #0f9d6e); background: var(--v2-green-soft, #e3f6ee); }
+.ui-v2 .content.pg-wvn .dt .wv-auth.amber { color: var(--v2-amber, #c2830a); background: var(--v2-amber-soft, #fdf3dc); }
+.ui-v2 .content.pg-wvn .dt .wv-auth.blue { color: var(--v2-blue, #2563eb); background: var(--v2-blue-soft, #e8f0ff); }
+.ui-v2 .content.pg-wvn .dt .wv-auth.gray { color: var(--v2-faint, #8b95a5); background: var(--v2-surface-3, #f2f4f7); }
+/* IPv4 网段胶囊 / DHCP 租约 IP+MAC / 选项值（第37节） */
+.ui-v2 .content.pg-interfaces .dt .iv-net { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px; background: var(--v2-blue-soft, #e8f0ff); }
+.ui-v2 .content.pg-interfaces .dt .iv-net b { font: 600 11px/1.5 var(--v2-mono, monospace); color: var(--v2-blue, #2563eb); }
+.ui-v2 .content.pg-interfaces .dt .iv-net i { font: 600 9.5px/1.5 var(--v2-font, sans-serif); font-style: normal; color: var(--v2-blue, #2563eb); opacity: .75; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-lease-ip { display: inline-block; padding: 2px 9px; border-radius: 6px; font: 600 11px/1.5 var(--v2-mono, monospace); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-lease-ip.dyn { color: var(--v2-blue, #2563eb); background: var(--v2-blue-soft, #e8f0ff); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-lease-ip.static { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #efeaff); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-mac-pill { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 500 10px/1.5 var(--v2-mono, monospace); letter-spacing: .01em; color: var(--v2-ink-2, #3b4250); background: var(--v2-surface-3, #f2f4f7); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-optval { font: 500 11px/1.5 var(--v2-mono, monospace); color: var(--v2-ink-2, #3b4250); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-optval.hex { display: inline-flex; align-items: center; gap: 5px; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-optval.hex i { font: 600 9.5px/1.5 var(--v2-font, sans-serif); font-style: normal; padding: 0 5px; border-radius: 4px; color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #efeaff); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dt .dh-optval.hex b { font-weight: 500; font-size: 10.5px; }
+
+/* 38. 无线在线 AP 身份列 + SSID 配置卡信道语义化 */
+.ui-v2 .content.pg-wvn .dt .wv-ap-id { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.ui-v2 .content.pg-wvn .dt .wv-ap-id .i { width: 14px; height: 14px; flex: none; color: var(--v2-teal, #0ea5a5); }
+.ui-v2 .content.pg-wvn .dt .wv-ap-id b { font: 600 11.5px/1.5 var(--v2-font, sans-serif); color: var(--v2-ink, #1f2733); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-ap-ver { display: inline-block; padding: 2px 8px; border-radius: 6px; font: 500 10.5px/1.5 var(--v2-font, sans-serif); color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-ap-ver b { font: 600 11px/1.5 var(--v2-mono, monospace); color: var(--v2-ink-2, #3b4250); }
+.ui-v2 .content.pg-wvn .dt .wv-ap-board { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 8px 2px 5px; border-radius: 6px; background: var(--v2-surface-3, #f2f4f7); white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-ap-board i { font: 700 9px/1.5 var(--v2-font, sans-serif); font-style: normal; padding: 0 5px; border-radius: 4px; color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-wvn .dt .wv-ap-board b { font: 600 11px/1.5 var(--v2-mono, monospace); color: var(--v2-ink-2, #3b4250); overflow: hidden; text-overflow: ellipsis; }
+.ui-v2 .content.pg-wvn .ssid-foot .ssid-chan { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 8px; border-radius: 6px; font: 500 10.5px/1.5 var(--v2-font, sans-serif); white-space: nowrap; }
+.ui-v2 .content.pg-wvn .ssid-foot .ssid-chan i { font: 700 9px/1.4 var(--v2-mono, monospace); font-style: normal; opacity: .65; }
+.ui-v2 .content.pg-wvn .ssid-foot .ssid-chan b { font: 600 10.5px/1.5 var(--v2-mono, monospace); overflow: hidden; text-overflow: ellipsis; }
+.ui-v2 .content.pg-wvn .ssid-foot .ssid-chan em { font-size: 9.5px; font-style: normal; opacity: .78; }
+.ui-v2 .content.pg-wvn .ssid-foot .ssid-chan.five { color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); }
+.ui-v2 .content.pg-wvn .ssid-foot .ssid-chan.two { color: var(--v2-amber, #c9862b); background: var(--v2-amber-soft, #fdf3e3); }
+.ui-v2 .content.pg-wvn .ssid-foot .ssid-chan.six { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+
+/* ---- 桥接端口：路径开销 / 边缘自动胶囊（第 38 批，均为中性灰蓝，避免与阻塞琥珀撞色） ---- */
+.ui-v2 .content.pg-interfaces .dt .br-cost { display: inline-block; padding: 1px 8px; border-radius: 5px; font: 600 11px/1.5 var(--v2-mono, monospace); color: var(--v2-accent, #0b63f6); background: var(--v2-accent-soft, #edf3ff); white-space: nowrap; }
+.ui-v2 .content.pg-interfaces .dt .br-cost.auto { color: var(--v2-faint, #8b95a5); background: var(--v2-surface-3, #f2f4f7); font-family: var(--v2-font, sans-serif); }
+.ui-v2 .content.pg-interfaces .dt .br-edge.auto-cap { color: var(--v2-muted, #697180); background: var(--v2-surface-3, #f2f4f7); font-family: var(--v2-font, sans-serif); font-weight: 500; font-size: 10.5px; }
+/* DHCP 客户端能力徽章分色：DNS 蓝 / 默认路由紫 / NTP 青；关闭态统一灰（覆盖默认蓝） */
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-cap.on { background: transparent; }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-cap.dns.on { color: var(--v2-blue, #2563eb); background: var(--v2-blue-soft, #e8f0ff); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-cap.route.on { color: var(--v2-violet, #7a5af8); background: var(--v2-violet-soft, #f0edff); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-cap.ntp.on { color: var(--v2-teal, #0ea5a5); background: var(--v2-teal-soft, #e6f7f7); }
+.ui-v2 .content.pg-dhcp:not(.pg-sys) .dh-cap.off { color: var(--v2-faint, #8b95a5) !important; background: var(--v2-surface-3, #eef0f4) !important; }
+
+/* WireGuard 对端保活：配置的显示「⟳ 保活 Ns」青色胶囊，与 wv-rate 同风格；未配置为灰「—」 */
+.ui-v2 .content.pg-wvn .dt .wv-ka { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 5px; border-radius: 6px; font: 500 11px/1.6 var(--v2-font, sans-serif); color: var(--v2-teal, #0e8f96); background: var(--v2-teal-soft, #e2f5f5); white-space: nowrap; }
+.ui-v2 .content.pg-wvn .dt .wv-ka i { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 4px; font-style: normal; font-size: 11px; font-weight: 700; color: #fff; background: var(--v2-teal, #0e8f96); }
+.ui-v2 .content.pg-wvn .dt .wv-ka b { font: 600 11px/1.6 var(--v2-mono, monospace); }
+
+/* ---- 结构性体验增强（第 39 批）---- */
+/* A) 宽表横向滚动提示：绝对定位在表格容器右下，滚动后淡出 */
+.ui-v2 .tsc-hint { position: absolute; right: 18px; z-index: 4; padding: 2px 8px; border-radius: 5px; font: 500 10.5px/1.6 var(--v2-font, sans-serif); color: var(--v2-faint, #8b95a5); background: var(--v2-accent-soft, #eef4ff); opacity: .85; pointer-events: none; transition: opacity .25s ease; white-space: nowrap; }
+.ui-v2 .tsc-hint.gone { opacity: 0; }
+/* B) 空表状态：图标 + 主标题 + 副提示 */
+.ui-v2 .content .dt .ui-empty-cell { padding: 30px 12px !important; }
+.ui-v2 .content .dt .ui-empty { display: inline-flex; flex-direction: column; align-items: center; gap: 6px; color: var(--v2-faint, #8b95a5); }
+.ui-v2 .content .dt .ui-empty svg { color: var(--v2-soft-3, #cdd4de); }
+.ui-v2 .content .dt .ui-empty b { font: 600 13px/1.4 var(--v2-font, sans-serif); color: var(--v2-muted, #697180); }
+.ui-v2 .content .dt .ui-empty small { font: 400 11px/1.4 var(--v2-font, sans-serif); color: var(--v2-faint, #8b95a5); }
+/* C) KPI 口径标 ⓘ：hover 显示数据来源（原生 title，无弹窗） */
+.ui-v2 .card.kpi .kpi-src { margin-left: 6px; font: 500 12px/1 var(--v2-font, sans-serif); color: var(--v2-faint, #9aa3b2); cursor: help; opacity: .7; vertical-align: 1px; transition: color .15s, opacity .15s; }
+.ui-v2 .card.kpi .kpi-src:hover { color: var(--v2-accent, #0b63f6); opacity: 1; }
+
+/* ---- 宽表横滚增强（第 40 批）---- */
+/* 1) 首列固定：仅 .tsc-sticky（JS 判定为表格模式且真实溢出）生效，避开移动端卡片模式 */
+.ui-v2 .content .table-scroll.tsc-sticky > table.dt th:first-child,
+.ui-v2 .content .table-scroll.tsc-sticky > table.dt td:first-child { position: sticky; left: 0; z-index: 2; background: var(--v2-surface, #fff); }
+.ui-v2 .content .table-scroll.tsc-sticky > table.dt th:first-child { z-index: 3; box-shadow: 1px 0 0 var(--v2-line-soft, #e8ecf2); }
+.ui-v2 .content .table-scroll.tsc-sticky > table.dt td:first-child { box-shadow: 1px 0 0 var(--v2-line-soft, #e8ecf2); }
+.ui-v2 .content .table-scroll.tsc-sticky > table.dt tbody tr:hover td:first-child { background: var(--v2-surface-2, #fafbfc); }
+/* 2) 表头分层：sticky 表头底部随横滚保持一道淡分隔，区分表头与滚动数据 */
+.ui-v2 .content .table-scroll > table.dt thead th { box-shadow: inset 0 -2px 0 var(--v2-line-soft, #eef1f5); }
+.ui-v2 .content .table-scroll.tsc-sticky > table.dt thead th:first-child { box-shadow: inset 0 -2px 0 var(--v2-line-soft, #eef1f5), 1px 0 0 var(--v2-line-soft, #e8ecf2); }
+/* ---- 行内交互增强（第 41 批）---- */
+/* D) 地址胶囊可点击复制：轻微手型 + hover 高亮，不改变原有配色 */
+.ui-v2 .content .ui-copyable { cursor: pointer; transition: filter .15s ease; }
+.ui-v2 .content .ui-copyable:hover { filter: brightness(1.12); text-decoration: underline dotted; text-underline-offset: 2px; }
+/* E) 表头点击排序：淡色箭头指示，hover 才明显；当前排序列淡色高亮 */
+.ui-v2 .content .table-scroll > table.dt thead th.ui-sortable { cursor: pointer; user-select: none; }
+.ui-v2 .content .table-scroll > table.dt thead th.ui-sortable .ui-sort-ind {
+  display: inline-block; margin-left: 4px; font: 400 10px/1 var(--v2-font, sans-serif);
+  color: var(--v2-faint, #9aa3b2); opacity: .45; transition: opacity .15s ease, color .15s ease;
+}
+.ui-v2 .content .table-scroll > table.dt thead th.ui-sortable:hover .ui-sort-ind { opacity: 1; }
+.ui-v2 .content .table-scroll > table.dt thead th.ui-sortable.sorted .ui-sort-ind { color: var(--v2-accent, #0b63f6); opacity: 1; }
+.ui-v2 .content .table-scroll > table.dt thead th.ui-sortable.sorted { color: var(--v2-accent, #0b63f6); }
+/* 相对时间精确提示：加轻微点线下划线，提示可悬停 */
+.ui-v2 .content .ui-rt { cursor: help; text-decoration: underline dotted; text-underline-offset: 2px; text-decoration-color: var(--v2-line, #d8dee8); }

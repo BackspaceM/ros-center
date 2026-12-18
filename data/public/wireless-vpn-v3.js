@@ -184,6 +184,49 @@
     if (/2g|2\.4|24g/.test(s)) return '2.4 GHz';
     return s ? String(v) : '—';
   }
+  /* 射频信道：num → CH 徽章按频段分色（5GHz 蓝 / 2.4GHz 琥珀 / auto 灰），与频段副行并列 */
+  function chanBadge(r) {
+    const raw = String(r.channel == null ? '' : r.channel).trim();
+    const band = bandLabel(r.band);
+    if (!raw || raw === '*' || /^auto(?:-channel)?$/i.test(raw))
+      return `<span class="wv-chan auto" title="${esc(L('自动信道', 'Auto channel'))}">${esc(raw || 'auto')}</span>`;
+    const tone = band === '5 GHz' ? 'five' : (band === '2.4 GHz' ? 'two' : 'gray');
+    const num = raw.match(/\d+/);
+    return `<span class="wv-chan ${tone}" title="${esc(raw)}"><i>CH</i>${ex(num ? num[0] : raw)}</span>`;
+  }
+  /* SSID 配置卡信道：数值/auto 用 CH 徽章；channel-5g / channel-2g 这类配置引用保留原名并补频段语义 */
+  function ssidChannelHtml(r) {
+    const raw = String(r.channel == null ? '' : r.channel).trim();
+    if (!raw || raw === '*') return '<span class="mono">—</span>';
+    const m = raw.match(/^(?:channel-)?(2(?:\.4)?|24|5|6)g(?:hz)?$/i);
+    if (m) {
+      const g = m[1].toLowerCase();
+      const band = (g === '2' || g === '2.4' || g === '24') ? '2.4 GHz' : (g === '6' ? '6 GHz' : '5 GHz');
+      const tone = band === '5 GHz' ? 'five' : (band === '2.4 GHz' ? 'two' : 'six');
+      return '<span class="wv-ssid-chan ' + tone + '" title="' + esc(L('信道配置', 'Channel set') + ': ' + raw) + '">' +
+        '<i>CH</i><b>' + ex(raw) + '</b><em>' + esc(band) + '</em></span>';
+    }
+    return chanBadge({ channel: raw, band: r.band });
+  }
+  /* 在线 AP：设备标识 / RouterOS 版本 / 板型三列做身份富值，title 保留原值 */
+  function apIdentityHtml(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '<span class="mono">—</span>';
+    return '<span class="wv-ap-id" title="' + esc(L('CAP 设备标识', 'CAP identity') + ': ' + s) + '">' +
+      ic('device') + '<b>' + ex(s) + '</b></span>';
+  }
+  function apVersionHtml(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '<span class="mono">—</span>';
+    return '<span class="wv-ap-ver" title="RouterOS ' + ex(s) + '">' +
+      esc(L('RouterOS', 'RouterOS')) + ' <b>v' + ex(/^v/i.test(s) ? s.slice(1) : s) + '</b></span>';
+  }
+  function apBoardHtml(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '<span class="mono">—</span>';
+    return '<span class="wv-ap-board" title="' + esc(L('硬件型号', 'Hardware board') + ': ' + s) + '">' +
+      '<i>' + esc(L('型号', 'Board')) + '</i><b>' + ex(s) + '</b></span>';
+  }
   function bandOfClient(r) {
     const iface = String(r.interface || '');
     const radio = rows('wifi').find((x) => String(x.name) === iface);
@@ -241,6 +284,19 @@
     if (h) return h + L(' 小时', 'h');
     if (mi) return mi + L(' 分钟', 'min');
     return se + L(' 秒', 's');
+  }
+  /* 在线时长紧凑格式：1w2d3h4m5s → 1d 4h；保留最多两个单位，秒补零 */
+  function uptimeCompact(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '—';
+    const m = s.match(/^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
+    if (!m || !m[0]) return s;
+    const w = Number(m[1] || 0), d = Number(m[2] || 0), h = Number(m[3] || 0), mi = Number(m[4] || 0), se = Number(m[5] || 0);
+    if (w) return w + 'w ' + (d || h ? (d || '') + (d ? 'd' : '') + (h ? ' ' + h + 'h' : '') : '');
+    if (d) return d + 'd ' + (h ? h + 'h' : mi ? mi + 'm' : '');
+    if (h) return h + 'h ' + String(mi).padStart(2, '0') + 'm';
+    if (mi) return mi + 'm ' + String(se).padStart(2, '0') + 's';
+    return se + 's';
   }
   function radioShort(name) {
     const s = String(name || '—');
@@ -358,6 +414,42 @@
     if (f && (f.type === 'bool' || f.type === 'bool-invert')) return boolOn(v) ? L('是', 'Yes') : L('否', 'No');
     if (f && SECRET_KEYS.indexOf(f.key) >= 0) return '••••••••';
     return String(v);
+  }
+  /* AC/AP 单例设置卡：接口/地址/证书/升级策略语义化富值（仅用于 singletonHtml，不改详情弹窗） */
+  function ifPills(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '<span class="wv-none">—</span>';
+    return s.split(/[\s,]+/).filter(Boolean).map((n) => '<span class="wv-if">' + esc(n) + '</span>').join('');
+  }
+  function addressPills(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '<span class="wv-none">—</span>';
+    return s.split(/[\s,]+/).filter(Boolean).map((a) => {
+      const v6 = a.indexOf(':') >= 0;
+      return '<span class="wv-addr ' + (v6 ? 'v6' : 'v4') + '">' + esc(a) + '</span>';
+    }).join('');
+  }
+  const UPGRADE_POLICY_LABEL = {
+    'none': ['不自动升级', 'None'],
+    'suggest-same-version': ['提示同版本', 'Suggest same version'],
+    'require-same-version': ['要求同版本', 'Require same version']
+  };
+  function singletonValueHtml(sec, f, v) {
+    if (v == null || v === '') return '—';
+    const k = f && f.key;
+    if (k === 'interfaces' || k === 'discovery-interface' || k === 'bridge' || k === 'capsman-names') return ifPills(v);
+    if (k === 'capsman-addresses') return addressPills(v);
+    if (k === 'certificate' || k === 'ca-certificate') {
+      const s = String(v);
+      if (s === 'auto') return '<span class="wv-cert auto">' + esc(L('自动签发', 'Auto')) + '</span>';
+      if (s === 'none') return '<span class="wv-cert none">' + esc(L('不使用', 'None')) + '</span>';
+      return '<span class="wv-cert auto">' + esc(s) + '</span>';
+    }
+    if (k === 'upgrade-policy') {
+      const p = UPGRADE_POLICY_LABEL[String(v)] || [String(v), String(v)];
+      return '<span class="wv-policy">' + esc(L(p[0], p[1])) + '</span>';
+    }
+    return esc(displayValue(f, v));
   }
   function formFields(sec, row, adding) {
     return editableFields(sec).map((f) => {
@@ -549,6 +641,19 @@
   function columnsFor(sec) {
     return (COLS[sec] || [['name', 'chain']]).map(([k, cls]) => ({ k, l: labelOf(sec, k), cls: cls || '' }));
   }
+  /* PPP 在线用户地址：IPv4 判公网 / 内网分色，与呼叫方同款；非 IP 保持原样 */
+  function pppAddrHtml(v) {
+    const raw = String(v == null ? '' : v).trim();
+    if (!raw || raw === '-') return '<span class="mono">—</span>';
+    const ipm = raw.match(/^(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/);
+    if (!ipm) return '<span class="mono">' + esc(raw) + '</span>';
+    const o = ipm[1].split('.').map(Number);
+    const priv = o[0] === 10 || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) ||
+      (o[0] === 192 && o[1] === 168) || (o[0] === 127) || (o[0] === 169 && o[1] === 254);
+    const tag = priv ? L('内网', 'Private') : L('公网', 'Public');
+    return '<span class="wv-caller ' + (priv ? 'priv' : 'pub') + '" title="' + esc(raw) + '">' +
+      '<span class="wv-caller-tag">' + esc(tag) + '</span><span class="mono">' + esc(raw) + '</span></span>';
+  }
   function signalCell(v) {
     const n = signalNum(v);
     const bars = n == null ? 0 : n >= -60 ? 4 : n >= -68 ? 3 : 2;
@@ -561,17 +666,166 @@
     const v = r[c.k], k = c.k;
     if (k === 'disabled') return '<span class="status"><span class="dot ' + (isOn(r) ? 'is-green' : 'is-muted') + '"></span>' + esc(isOn(r) ? L('启用', 'Enabled') : L('禁用', 'Disabled')) + '</span>';
     if (k === 'signal') return signalCell(v);
+    /* 无线客户端收发速率：上行↑琥珀 / 下行↓青，数值原样保留（866Mbps 等） */
+    if (sec === 'wifiReg' && (k === 'tx-rate' || k === 'rx-rate')) {
+      const s = String(v == null ? '' : v).trim();
+      if (!s) return '<span class="mono">—</span>';
+      const up = k === 'tx-rate';
+      const tip = up ? L('上行速率', 'TX rate') : L('下行速率', 'RX rate');
+      return '<span class="wv-rate ' + (up ? 'up' : 'down') + '" title="' + esc(tip + ': ' + s) + '"><i>' + (up ? '↑' : '↓') + '</i><b>' + ex(s) + '</b></span>';
+    }
+    /* PPP 账号名：下方补服务+配置摘要，一眼看出该账号用途 */
+    if (sec === 'pppSecrets' && k === 'name') {
+      const svc = String(r.service == null ? '' : r.service).trim();
+      const prof = String(r.profile == null ? '' : r.profile).trim();
+      const bits = [svc, prof].filter(Boolean).map((x) => esc(x));
+      return '<div class="cell wv-pppsub"><b>' + ex(v == null || v === '' ? '—' : v) + '</b><small>' + (bits.join(' · ') || esc(secTitle(sec))) + '</small></div>';
+    }
     /* 服务列：浅灰圆角胶囊 + 全大写（WireGuard→WIREGUARD、l2tp/ipsec→L2TP/IPSEC）。
        仅展示层转大写，数据原值不变；放在 chain 分支之前以覆盖 service 列。 */
-    if (k === 'service') return '<span class="svc-pill">' + esc(v == null || v === '' ? '—' : v) + '</span>';
+    if (k === 'service') {
+      const s = String(v == null ? '' : v).trim().toLowerCase();
+      let tone = '';
+      if (/pppoe/.test(s)) tone = 'pppoe';
+      else if (/l2tp/.test(s)) tone = 'l2tp';
+      else if (/wireguard|wg/.test(s)) tone = 'wireguard';
+      else if (/pptp/.test(s)) tone = 'pptp';
+      return '<span class="svc-pill ' + tone + '">' + esc(v == null || v === '' ? '—' : v) + '</span>';
+    }
+    /* 在线会话时长：紧凑格式 2h 13m / 1d 4h，完整时长放 title */
+    if (k === 'uptime' && (sec === 'pppActive' || sec === 'wifiReg')) {
+      const raw = String(v == null ? '' : v).trim();
+      return '<span class="mono wv-uptime" title="' + esc(uptimeHuman(raw)) + '">' + esc(uptimeCompact(raw)) + '</span>';
+    }
+    /* 在线用户呼叫方：IPv4 自动判公网 / 内网并分色，非 IP 保持原样 */
+    if (sec === 'pppActive' && k === 'caller-id') return pppAddrHtml(v);
+    /* WireGuard 隧道：监听端口做 :端口胶囊；公钥配了就标「已配置」，未配显示 — */
+    if (sec === 'wireguard' && k === 'listen-port') {
+      const s = String(v == null ? '' : v).trim();
+      return s && s !== '0' ? '<span class="wv-lport" title="' + esc(L('监听端口', 'Listen port')) + '">:' + ex(s) + '</span>' : '<span class="mono">—</span>';
+    }
+    /* WireGuard MTU：数值 + bytes 单位胶囊，超范围(≤1280 或 >1500)标琥珀提示 */
+    if (sec === 'wireguard' && k === 'mtu') {
+      const s = String(v == null ? '' : v).trim();
+      if (!s || !/^\d+$/.test(s)) return '<span class="mono">' + ex(s || '—') + '</span>';
+      const n = Number(s);
+      const warn = n <= 1280 || n > 1500;
+      return '<span class="wv-mtu' + (warn ? ' warn' : '') + '" title="' + esc(L('隧道 MTU', 'Tunnel MTU')) + '"><b>' + ex(s) + '</b><i>bytes</i></span>';
+    }
+    /* 无线安全认证方式：wpa2-psk,wpa3-psk → WPA2/WPA3 分色 chip */
+    if (sec === 'wirelessSec' && k === 'authentication-types') {
+      const s = String(v == null || v === '' ? '' : v).trim();
+      if (!s) return '<span class="mono">—</span>';
+      const parts = s.split(/[\s,]+/).filter(Boolean);
+      const chip = (t, tone) => '<span class="wv-auth ' + tone + '">' + t + '</span>';
+      return '<span class="wv-auths">' + parts.map((p) => {
+        const low = p.toLowerCase();
+        if (/wpa3/.test(low)) return chip('WPA3', 'green');
+        if (/wpa2/.test(low)) return chip('WPA2', 'blue');
+        if (/wpa/.test(low)) return chip('WPA', 'amber');
+        if (/wep/.test(low)) return chip('WEP', 'gray');
+        return chip(esc(p), 'gray');
+      }).join('') + '</span>';
+    }
+    if (sec === 'wireguard' && k === 'public-key') {
+      const s = String(v == null ? '' : v).trim();
+      return s ? '<span class="wv-pubkey ok" title="' + esc(s) + '">' + esc(L('已配置', 'Configured')) + '</span>' : '<span class="mono">—</span>';
+    }
     if (SECRET_KEYS.indexOf(k) >= 0 || k === 'public-key') {
       const s = String(v == null ? '' : v);
       return '<span class="mono">' + esc(SECRET_KEYS.indexOf(k) >= 0 ? '••••••••' : (s.length > 14 ? s.slice(0, 6) + '…' + s.slice(-4) : s || '—')) + '</span>';
+    }
+    if (sec === 'wifiRemote' && k === 'identity') return apIdentityHtml(v);
+    if (sec === 'wifiRemote' && k === 'version') return apVersionHtml(v);
+    if (sec === 'wifiRemote' && k === 'board') return apBoardHtml(v);
+    if (k === 'state' && sec === 'wifiRemote') {
+      const s = String(v == null ? '' : v).trim().toLowerCase();
+      const offline = /down|error|disable|none|offline|lost/.test(s);
+      const label = offline ? L('离线', 'Offline') : /run|online|up|active/.test(s) ? L('运行中', 'Running') : (v || '—');
+      return '<span class="wv-ap-state"><span class="dot ' + (offline ? 'is-red' : 'is-green') + '"></span>' + esc(label) + '</span>';
     }
     if (k === 'ssid' || k === 'state' || k === 'action' || k === 'mode') {
       const s = String(v == null ? '' : v);
       return '<span class="badge ' + (/down|error|disable|none/i.test(s) ? 'drop' : 'info') + '">' + esc(s || '—') + '</span>';
     }
+    /* WiFi 配置：security / datapath 是对 /interface/wifi/security、/datapath 的引用。
+       当前数据未加载这两张表，故不判定悬空，只做引用胶囊 + 类型小标，避免全部误标红。 */
+    if (sec === 'wifiConfig' && (k === 'security' || k === 'datapath')) {
+      const s = String(v == null ? '' : v).trim();
+      if (!s) return '<span class="mono">—</span>';
+      const tag = k === 'security' ? L('安全', 'Sec') : L('数据', 'Path');
+      const tip = k === 'security' ? L('引用 WiFi 安全配置', 'References WiFi security profile') : L('引用 WiFi 数据路径', 'References WiFi datapath');
+      return '<span class="wv-cfgref ' + k + '" title="' + esc(tip + ': ' + s) + '">' +
+        '<i class="wv-ref-ico">↗</i><i class="wv-cfgref-tag">' + esc(tag) + '</i><span class="mono">' + ex(s) + '</span></span>';
+    }
+    /* WiFi Provision：master/slave-configuration 引用 SSID 配置（wifiConfig.name）。
+       校验存在性：引用到标绿，未找到标红提示悬空；slave 为逗号分隔多值。 */
+    if (sec === 'wifiProv' && (k === 'master-configuration' || k === 'slave-configurations')) {
+      const raw = String(v == null ? '' : v).trim();
+      if (!raw) return '<span class="mono">—</span>';
+      const names = rows('wifiConfig').map((p) => String(p.name || ''));
+      const parts = raw.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
+      if (!parts.length) return '<span class="mono">—</span>';
+      return '<span class="wv-provref">' + parts.map((p) => {
+        const exists = names.indexOf(p) >= 0;
+        return '<span class="wv-provref-chip ' + (exists ? 'ok' : 'missing') + '" title="' +
+          esc(exists ? L('引用 /interface/wifi/configuration', 'References WiFi configuration') : L('未找到该配置', 'Configuration not found')) + '">' +
+          '<i class="wv-ref-ico">↗</i>' + ex(p) + '</span>';
+      }).join('') + '</span>';
+    }
+    /* WiFi 射频频段：5ghz-ax / 2ghz / 6ghz 做分色胶囊，Wi-Fi 代际（ax/ac/n）小标 */
+    if (sec === 'wifi' && k === 'band') {
+      const s = String(v == null ? '' : v).trim();
+      if (!s) return '<span class="mono">—</span>';
+      let tone = 'gray', band = ex(s);
+      if (/6\s*g/i.test(s)) { tone = 'violet'; band = '6 GHz'; }
+      else if (/5\s*g/i.test(s)) { tone = 'blue'; band = '5 GHz'; }
+      else if (/2\.4|2g|24g/i.test(s)) { tone = 'amber'; band = '2.4 GHz'; }
+      const gen = /ax/i.test(s) ? 'AX' : /ac/i.test(s) ? 'AC' : /n$/i.test(s) ? 'N' : '';
+      return '<span class="wv-band-pill ' + tone + '" title="' + esc(s) + '">' + esc(band) +
+        (gen ? '<i>' + gen + '</i>' : '') + '</span>';
+    }
+    if ((sec === 'pppSecrets' || sec === 'pppProfiles') && (k === 'local-address' || k === 'remote-address')) {
+      const local = k === 'local-address';
+      const addr = String(v == null ? '' : v).trim();
+      if (!addr || addr === '0.0.0.0') return '<span class="mono">—</span>';
+      return '<span class="wv-pppip ' + (local ? 'local' : 'remote') + '">' +
+        (local ? '' : '<i class="wv-arrow">→</i>') + esc(addr) + '</span>';
+    }
+    /* PPP 账号的 profile：是对 /ppp/profile 的引用，引用到的标绿色，
+       default 高亮，指向不存在的配置标红提示悬空引用 */
+    if (sec === 'pppSecrets' && k === 'profile') {
+      const s = String(v == null ? '' : v).trim();
+      if (!s) return '<span class="mono">—</span>';
+      const names = rows('pppProfiles').map((p) => String(p.name || ''));
+      const exists = names.indexOf(s) >= 0;
+      const isDefault = /^default$/i.test(s);
+      const tone = exists ? (isDefault ? 'default' : 'ok') : 'missing';
+      const tip = exists
+        ? (isDefault ? L('默认 PPP 配置', 'Default PPP profile') : L('引用 /ppp/profile', 'References /ppp/profile'))
+        : L('未找到该 PPP 配置', 'Referenced profile not found');
+      return '<span class="wv-profile ' + tone + '" title="' + esc(tip) + '">' +
+        '<i class="wv-ref-ico">↗</i><span>' + esc(s) + '</span></span>';
+    }
+    /* PPP 配置的 DNS 服务器：拆多值做蓝色胶囊 + DNS 小标 */
+    if (sec === 'pppProfiles' && k === 'dns-server') {
+      const parts = String(v == null ? '' : v).split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
+      if (!parts.length) return '<span class="mono">—</span>';
+      return '<span class="wv-dnssrv">' + parts.map((ip) =>
+        '<span class="wv-dns-tag">DNS</span><span class="mono">' + esc(ip) + '</span>').join('') + '</span>';
+    }
+    /* AC 自动配置支持频段：拆 2.4GHz / 5GHz / 6GHz 做分色胶囊 */
+    if (sec === 'wifiProv' && k === 'supported-bands') {
+      const s = String(v == null ? '' : v);
+      const bands = [];
+      if (/2\.4/i.test(s)) bands.push(['2.4G', 'teal']);
+      if (/(^|[^\d])5(\.0)?\s*g/i.test(s) || /5ghz/i.test(s)) bands.push(['5G', 'blue']);
+      if (/6ghz/i.test(s)) bands.push(['6G', 'violet']);
+      if (!bands.length) return '<span>' + esc(s || '—') + '</span>';
+      return '<span class="wv-bands">' + bands.map(([t, tone]) =>
+        '<span class="wv-band ' + tone + '">' + t + '</span>').join('') + '</span>';
+    }
+    if (sec === 'pppActive' && k === 'address') return pppAddrHtml(v);
     if (c.cls === 'addr') return '<span class="addr">' + esc(v == null || v === '' ? '—' : v) + '</span>';
     if (c.cls === 'num' || c.cls === 'r num') return '<span class="num">' + esc(v == null || v === '' ? '—' : v) + '</span>';
     if (c.cls === 'chain') return '<span class="cell"><b>' + esc(v == null || v === '' ? '—' : v) + '</b></span>';
@@ -698,7 +952,7 @@
       const rate = bestRateFor((c) => String(c.interface) === String(r.name));
       return '<tr>' +
         '<td><div class="if-name"><span class="if-badge ap">' + ic('wifi') + '</span><span><b>' + esc(r.name || '—') + '</b><small>' + esc(r.ssid || '—') + '</small></span></div></td>' +
-        '<td><span class="cell"><b>' + esc(r.channel || 'auto') + '</b><small>' + esc(bandLabel(r.band)) + ' · ' + esc(r.mode || 'ap') + '</small></span></td>' +
+        '<td><span class="cell"><span>' + chanBadge(r) + '</span><small>' + esc(bandLabel(r.band)) + ' · ' + esc(r.mode || 'ap') + '</small></span></td>' +
         '<td class="r"><span class="num">' + count + '</span></td>' +
         '<td class="r"><span class="cell-num"><b>' + (rate ? rate + ' Mbps' : '—') + '</b><small>' + esc(L('客户端峰值', 'client peak')) + '</small></span></td>' +
         '<td><span class="status"><span class="dot ' + (isOn(r) ? 'is-green' : 'is-muted') + '"></span>' + esc(isOn(r) ? L('启用', 'Enabled') : L('禁用', 'Disabled')) + '</span></td>' +
@@ -733,6 +987,7 @@
       const peak = bestRateFor((c) => String(c.ssid) === String(r.ssid));
       const radios = rows('wifi').filter((w) => String(w.ssid) === String(r.ssid));
       const avatars = clients.slice(0, 4).map((c) => '<i class="mini-av">' + esc(initialsOf(clientName(c), c['mac-address'])) + '</i>').join('');
+      const chan = ssidChannelHtml(r);
       const sub = [authSummary() || r.security, bandLabel(r.band), radios.length ? radios.length + ' ' + L('个射频', 'radios') : ''].filter(Boolean).join(' · ');
       return '<div class="ssid-card"><div class="ssid-head"><span class="ssid-ico">' + ic('wifi') + '</span>' +
         '<div class="ssid-name"><b title="' + esc(r.ssid || r.name || '—') + '">' + esc(r.ssid || r.name || '—') + '</b><small>' + esc(sub || '—') + '</small></div>' +
@@ -742,7 +997,7 @@
         '<div><small>' + esc(L('峰值速率', 'Peak rate')) + '</small><b>' + (peak ? peak + ' Mbps' : '—') + '</b></div>' +
         '<div><small>' + esc(L('最大终端', 'Max stations')) + '</small><b>' + esc(r['max-station-count'] || '—') + '</b></div></div>' +
         '<div class="ssid-foot"><span class="clients">' + (avatars || esc(L('暂无客户端', 'No clients'))) + '</span>' +
-        '<span>' + esc((radios.length ? radios.length + ' ' + L('个射频', 'radios') : (r.channel || '—'))) + '</span></div></div>';
+        '<span class="ssid-chan">' + (radios.length ? esc(radios.length + ' ' + L('个射频', 'radios')) + ' · ' : '') + chan + '</span></div></div>';
     }).join('');
     const empty = '<div class="pg-empty" style="padding:24px">' + ic('wifi') + '<div>' + esc(L('暂无 SSID 模板', 'No SSID profiles')) + '</div></div>';
     return '<div class="ssid-grid">' + (cards || empty) + '</div>' +
@@ -760,6 +1015,19 @@
   function endpointText(p) {
     if (!p) return '';
     return String(p.endpoint || '') + (p['endpoint-port'] ? ':' + p['endpoint-port'] : '');
+  }
+  /* WireGuard 对端端点：IPv4/IPv6 分色胶囊 + 端口拆分，一眼看清协议族与端口。
+     没有端点显示「未设置」灰胶囊；动态对端（空 endpoint）同样处理。 */
+  function endpointHtml(p) {
+    const ep = String(p.endpoint || '').trim();
+    const port = String(p['endpoint-port'] == null ? '' : p['endpoint-port']).trim();
+    if (!ep) return '<span class="wv-ep none">' + esc(L('未设置', 'Not set')) + '</span>';
+    const v6 = ep.indexOf(':') >= 0;
+    const full = ep + (port ? ':' + port : '');
+    return '<span class="wv-ep ' + (v6 ? 'v6' : 'v4') + '" title="' + esc(full) + '">' +
+      '<i class="wv-ep-ico">' + (v6 ? '6' : '4') + '</i>' +
+      '<span class="mono">' + ex(ep) + '</span>' +
+      (port ? '<span class="wv-ep-port">:' + ex(port) + '</span>' : '') + '</span>';
   }
   function tunnelRows() {
     let rs = rows('wireguard').slice();
@@ -812,21 +1080,37 @@
     const m = String(v == null ? '' : v).match(/\d+/);
     return m ? m[0] : '';
   }
+  /* WireGuard 对端 allowed-address：逗号分隔的多网段拆胶囊，主机(/32 或无掩码)蓝、网段青、IPv6 紫 */
+  function allowedAddrHtml(str) {
+    const parts = String(str == null ? '' : str).split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean);
+    if (!parts.length) return '<span class="mono">—</span>';
+    return '<span class="wv-allowed-list">' + parts.map((a) => {
+      const isV6 = a.indexOf(':') >= 0;
+      const isHost = isV6 ? /(?:128)$/.test(a) || !/\//.test(a) : /(?:32)$/.test(a) || !/\//.test(a);
+      const tone = isV6 ? 'v6' : (isHost ? 'host' : 'net');
+      return '<span class="wv-allowed ' + tone + '" title="' + esc(a) + '">' + esc(a) + '</span>';
+    }).join('') + '</span>';
+  }
   function peerTable() {
     const rs = peerRows();
     const body = rs.map((r) => {
-      const ep = endpointText(r);
       return '<tr>' +
-        '<td><div class="cell"><b>' + esc(r.name || '—') + '</b><small class="mono">' + esc(r['allowed-address'] || '—') + '</small></div></td>' +
-        '<td><span class="cell"><b>' + esc(r.interface || '—') + '</b><small class="mono">' + esc(ep || '—') + '</small></span></td>' +
-        '<td class="r"><span class="num">' + (kaSeconds(r['persistent-keepalive']) ? esc(kaSeconds(r['persistent-keepalive'])) + ' s' : '—') + '</span></td>' +
+        '<td><div class="cell"><b>' + esc(r.name || '—') + '</b><small>' + allowedAddrHtml(r['allowed-address']) + '</small></div></td>' +
+        '<td><span class="cell"><b>' + esc(r.interface || '—') + '</b><small>' + endpointHtml(r) + '</small></span></td>' +
+        '<td class="r">' + (function () {
+          const ka = kaSeconds(r['persistent-keepalive']);
+          return ka
+            ? '<span class="wv-ka" title="' + esc(L('持久保活间隔', 'Persistent keepalive')) + '"><i>⟳</i>' + esc(L('保活', 'Keepalive')) + ' <b>' + ex(ka) + 's</b></span>'
+            : '<span class="mono">—</span>';
+        })() + '</td>' +
         '<td>' + (boolOn(r.responder) ? '<span class="badge neutral">' + esc(L('仅响应', 'Responder')) + '</span>' : '<span class="badge info">' + esc(L('主动', 'Active')) + '</span>') + '</td>' +
+        '<td>' + wgHandshakeState(r) + '</td>' +
         '<td><span class="status"><span class="dot ' + (isOn(r) ? 'is-green' : 'is-muted') + '"></span>' + esc(isOn(r) ? L('启用', 'Enabled') : L('禁用', 'Disabled')) + '</span></td>' +
         '<td><button class="row-more" type="button" data-act="wv-more" data-sec="wgPeers" data-id="' + ex(r['.id'] || '') + '" title="' + esc(L('更多', 'More')) + '">' + ic('more') + '</button></td>' +
         '</tr>';
     }).join('');
-    const empty = '<tr><td colspan="6" style="text-align:center;color:var(--v2-faint);padding:28px">' + esc(L('暂无对端', 'No peers')) + '</td></tr>';
-    const labels = [L('对端', 'Peer'), L('隧道 / 端点', 'Tunnel / endpoint'), L('保活', 'Keepalive'), L('模式', 'Mode'), L('状态', 'Status'), ''];
+    const empty = '<tr><td colspan="7" style="text-align:center;color:var(--v2-faint);padding:28px">' + esc(L('暂无对端', 'No peers')) + '</td></tr>';
+    const labels = [L('对端', 'Peer'), L('隧道 / 端点', 'Tunnel / endpoint'), L('保活', 'Keepalive'), L('模式', 'Mode'), L('握手', 'Handshake'), L('状态', 'Status'), ''];
     return '<div class="table-scroll"><table class="dt"><thead><tr>' + labels.map((l, i) => '<th' + (i === 2 ? ' class="r"' : '') + '>' + esc(l) + '</th>').join('') + '</tr></thead>' +
       '<tbody>' + (body || empty) + '</tbody></table></div>' +
       '<div class="table-foot"><span>' + esc(rs.length + ' ' + L('个对端', 'peers') + ' · ' + L('密钥不在页面展示', 'keys hidden')) + '</span>' +
@@ -866,9 +1150,18 @@
     if (!pick) return null;
     return ((Number(pick.rxBps) || 0) + (Number(pick.txBps) || 0)) / 1e6;
   }
-  function limitPairCell(v) {
-    return '<span class="cell-num"><b>' + esc(v || L('未限速', 'Unlimited')) + '</b>' +
-      (v && v.indexOf('/') >= 0 ? '<small>' + esc(L('双向', 'both directions')) + '</small>' : '') + '</span>';
+  /* RouterOS max-limit / limit-at 格式：rx/tx（下行/上行，如 10M/10M）。
+     拆成 ↓下行 / ↑上行 两个色标，一眼区分方向；无值显示未限速。 */
+  function limitPairCell(v, kind) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '<span class="cell-num"><b>' + esc(L('未限速', 'Unlimited')) + '</b></span>';
+    const parts = s.split('/').map((x) => x.trim()).filter(Boolean);
+    if (parts.length < 2) return '<span class="cell-num"><b>' + esc(s) + '</b></span>';
+    const down = parts[0], up = parts[1];
+    const gap = kind === 'at' ? '<small>' + esc(L('保障', 'guaranteed')) + '</small>' : '';
+    return '<span class="q-rate-pair">' + gap +
+      '<span class="q-rate down" title="' + esc(L('下行', 'Download')) + '">↓' + esc(down) + '</span>' +
+      '<span class="q-rate up" title="' + esc(L('上行', 'Upload')) + '">↑' + esc(up) + '</span></span>';
   }
   function queueRows(sec) {
     let rs = rows(sec).slice();
@@ -886,13 +1179,12 @@
       const sub = tree ? L('队列树', 'Queue tree') : L('简单队列', 'Simple queue');
       const head = '<td><div class="cell"><b>' + (tree ? '<span class="tree-indent"></span>' : '') + esc(r.name || '—') + '</b><small>' + esc(sub) + '</small></div></td>';
       const target = tree
-        ? '<td><span class="addr">' + esc(r.parent || '—') + '</span></td><td><span class="badge info">' + esc(r['packet-mark'] || '—') + '</span></td>'
+        ? '<td><span class="q-parent" title="' + esc(L('父级', 'Parent')) + '"><span class="q-parent-arrow">←</span>' + esc(r.parent || '—') + '</span></td><td><span class="q-mark">' + esc(r['packet-mark'] || '—') + '</span></td>'
         : '<td><span class="cell"><b class="mono">' + esc(r.target || '—') + '</b><small>' + esc(r.comment || L('简单队列', 'Simple queue')) + '</small></span></td>';
       return '<tr>' + head + target +
-        '<td class="r">' + limitPairCell(r['max-limit']) + '</td>' +
-        '<td class="r"><span class="cell-num"><b>' + esc(r['limit-at'] || '—') + '</b>' +
-        (r['limit-at'] && String(r['limit-at']).indexOf('/') >= 0 ? '<small>' + esc(L('双向', 'both directions')) + '</small>' : '') + '</span></td>' +
-        '<td class="r"><span class="num">' + esc(r.priority || '—') + '</span></td>' +
+        '<td class="r">' + limitPairCell(r['max-limit'], 'max') + '</td>' +
+        '<td class="r">' + limitPairCell(r['limit-at'], 'at') + '</td>' +
+        '<td class="r"><span class="q-prio' + (tree ? '' : ' plain') + '">' + (tree ? 'P' : '') + esc(r.priority || '—') + '</span></td>' +
         '<td><span class="status"><span class="dot ' + (isOn(r) ? 'is-green' : 'is-muted') + '"></span>' + esc(isOn(r) ? L('启用', 'Enabled') : L('禁用', 'Disabled')) + '</span></td>' +
         more(r) + '</tr>';
     }).join('');
@@ -1029,7 +1321,10 @@
   function singletonHtml(sec) {
     const r = rows(sec)[0] || null;
     const fs = fieldsOf(sec).filter((f) => f.key !== '.id');
-    const body = fs.map((f) => kvRow(L(f.label && f.label.zh || f.key, f.label && f.label.en || f.key), displayValue(f, r ? r[f.key] : ''))).join('');
+    const body = fs.map((f) => {
+      const label = L(f.label && f.label.zh || f.key, f.label && f.label.en || f.key);
+      return '<div class="kv"><span>' + esc(label) + '</span><b>' + singletonValueHtml(sec, f, r ? r[f.key] : '') + '</b></div>';
+    }).join('');
     const btn = canWrite(sec)
       ? '<button class="btn" type="button" data-act="wv-singleton-edit" data-sec="' + sec + '">' + ic('gear') + esc(r ? L('编辑配置', 'Edit config') : L('初始化配置', 'Initialize')) + '</button>'
       : '';
@@ -1096,6 +1391,27 @@
     if (!m || !m[0]) return Infinity;
     return (Number(m[1]) || 0) * 604800 + (Number(m[2]) || 0) * 86400 + (Number(m[3]) || 0) * 3600
       + (Number(m[4]) || 0) * 60 + (Number(m[5]) || 0);
+  }
+  /* WG 对端握手状态：最近（≤3min）绿、活跃（≤2min 保活窗口外）琥珀、从未/过期灰 */
+  function wgHandshakeState(r) {
+    const raw = String(r['last-handshake'] == null ? '' : r['last-handshake']).trim();
+    const sec = handshakeSec(raw);
+    const tone = sec <= 180 ? 'ok' : sec <= 600 ? 'idle' : 'off';
+    const label = sec <= 180
+      ? relTimeShort(raw, L('刚刚握手', 'Just now'))
+      : sec <= 600 ? relTimeShort(raw, L('较早', 'Earlier'))
+      : (raw && raw !== 'never' ? esc(raw) : L('未握手', 'No handshake'));
+    return '<span class="wv-hs ' + tone + '" title="' + esc(raw || L('无握手记录', 'No handshake')) + '"><span class="dot"></span>' + label + '</span>';
+  }
+  function relTimeShort(raw, fallback) {
+    const s = String(raw || '').trim();
+    if (!s) return esc(fallback);
+    const sec = handshakeSec(s);
+    if (!Number.isFinite(sec)) return esc(fallback);
+    if (sec < 60) return esc(L('刚刚', 'Just now'));
+    if (sec < 3600) return Math.floor(sec / 60) + esc(L(' 分钟前', ' min ago'));
+    if (sec < 86400) return Math.floor(sec / 3600) + esc(L(' 小时前', ' h ago'));
+    return Math.floor(sec / 86400) + esc(L(' 天前', ' d ago'));
   }
   function vpnKpis() {
     const wg = rows('wireguard'), peers = rows('wgPeers'), secrets = rows('pppSecrets'), active = rows('pppActive'), profiles = rows('pppProfiles');

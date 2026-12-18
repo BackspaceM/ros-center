@@ -848,6 +848,13 @@
     if (m < 60) return m + L(' 分钟前', 'm ago');
     return Math.floor(m / 60) + L(' 小时前', 'h ago');
   }
+  /* 相对时间 + 精确时刻 title（悬停显示），纯展示，不改变相对文本 */
+  function relTimeT(ts) {
+    if (!ts) return esc(relTime(ts));
+    const d = new Date(ts), p = (n) => String(n).padStart(2, '0');
+    const abs = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    return '<span class="ui-rt" title="' + esc(abs) + '">' + esc(relTime(ts)) + '</span>';
+  }
   /* 局域网 HTTP 下 navigator.clipboard 不可用，回退到 execCommand 复制 */
   function legacyCopy(s) {
     const ta = document.createElement('textarea');
@@ -1394,7 +1401,7 @@
       <colgroup><col style="width:24%"><col style="width:12%"><col style="width:17%"><col style="width:19%"><col style="width:13%"><col style="width:11%"><col></colgroup>
       <thead><tr><th>${esc(L('设备', 'Device'))}</th><th>${esc(L('类型', 'Type'))}</th><th>${esc(L('IP 地址', 'IP address'))}</th><th>${esc(L('系统 / 固件', 'System / firmware'))}</th><th class="r">${esc(L('在线时长', 'Uptime'))}</th><th>${esc(L('状态', 'Status'))}</th><th></th></tr></thead>
       <tbody>${body || empty}</tbody></table></div>
-      <div class="table-foot"><span>${L('显示', 'Showing')} ${rows.length} / ${(DV.rows || []).length} ${L('台', 'devices')} · ${L('ro-center 设备注册表', 'ros-center device registry')}</span><span class="mono">${esc(relTime(DV.loadedAt))}</span></div>`;
+      <div class="table-foot"><span>${L('显示', 'Showing')} ${rows.length} / ${(DV.rows || []).length} ${L('台', 'devices')} · ${L('ro-center 设备注册表', 'ros-center device registry')}</span><span class="mono">${relTimeT(DV.loadedAt)}</span></div>`;
   }
   function firmwarePanel() {
     /* 设计稿固件 tab：按设备列出固件版本与可更新状态，不罗列软件包。
@@ -1521,7 +1528,7 @@
           <div class="kv"><span>${esc(L('当前版本', 'Current'))}</span><b class="mono">${ex(ver)}</b></div>
           <div class="kv"><span>${esc(L('待更新设备', 'Pending'))}</span><b>${pendingUpdates()}</b></div>
           <div class="kv"><span>${esc(L('控制台版本', 'Console'))}</span><b class="mono">${ex((DV.up && DV.up.runtime && DV.up.runtime.version) || '—')}</b></div>
-          <div class="kv"><span>${esc(L('上次检查', 'Checked'))}</span><b>${esc(relTime(DV.loadedAt))}</b></div>
+          <div class="kv"><span>${esc(L('上次检查', 'Checked'))}</span><b>${relTimeT(DV.loadedAt)}</b></div>
           ${hasUp ? `<div class="notice blue">${ic('download')}<div>${L('控制台有新版本，可在「更新」页查看详情。', 'A new console version is available on the Updates page.')}</div></div>
           <a class="link" href="javascript:void 0" data-act="dev-open-updates">${esc(L('查看更新', 'View update'))}${ic('chevron')}</a>`
           : `<div class="notice green">${ic('check')}<div>${esc(L('所有组件均已同步。', 'All components are in sync.'))}</div></div>`}
@@ -2185,9 +2192,9 @@
       const disabled = u.disabled === 'true';
       return `<tr data-act="row-open" data-row="usr-user" data-id="${ex(u['.id'] || u.name)}" title="${esc(L('点击编辑', 'Click to edit'))}">
         <td data-label="${esc(L('用户', 'User'))}"><div class="user-cell">${avatarHtml(u.name, u.group)}<span class="cell"><b>${ex(u.name)}</b><small>${ex(u.comment || L('无备注', 'No comment'))}</small></span></div></td>
-        <td data-label="${esc(L('角色', 'Role'))}"><span class="chain">${ex(u.group || '—')}</span></td>
+        <td data-label="${esc(L('角色', 'Role'))}">${usrGroupBadge(u.group)}</td>
         <td data-label="${esc(L('来源', 'Source'))}"><span class="addr">${ex(u.address || L('任意来源', 'Any'))}</span></td>
-        <td data-label="${esc(L('最近登录', 'Last login'))}"><span class="num">${ex(lastLoginOf(u))}</span></td>
+        <td data-label="${esc(L('最近登录', 'Last login'))}">${lastLoginRelHtml(u)}</td>
         <td data-label="${esc(L('状态', 'Status'))}">${disabled ? st('muted', L('已禁用', 'Disabled')) : st('green', L('启用', 'Enabled'))}</td>
         <td class="row-actions-cell" data-label="${esc(L('操作', 'Actions'))}"><button class="row-more" type="button" data-act="usr-more" data-kind="users" data-id="${ex(u['.id'] || u.name)}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td>
       </tr>`;
@@ -2196,16 +2203,15 @@
       <colgroup><col style="width:26%"><col style="width:16%"><col style="width:22%"><col style="width:20%"><col style="width:10%"><col></colgroup>
       <thead><tr><th>${esc(L('用户', 'User'))}</th><th>${esc(L('角色', 'Role'))}</th><th>${esc(L('来源', 'Source'))}</th><th>${esc(L('最近登录', 'Last login'))}</th><th>${esc(L('状态', 'Status'))}</th><th></th></tr></thead>
       <tbody>${body || `<tr><td colspan="6">${emptyBox(L('没有匹配的用户', 'No matching users'), L('调整搜索关键词', 'Adjust your search'))}</td></tr>`}</tbody></table></div>
-      <div class="table-foot"><span>${(US.users || []).length} ${L('个账户', 'accounts')} · ${L('最小权限', 'Least privilege')}</span><span class="mono">${esc(relTime(US.loadedAt))}</span></div>`;
+      <div class="table-foot"><span>${(US.users || []).length} ${L('个账户', 'accounts')} · ${L('最小权限', 'Least privilege')}</span><span class="mono">${relTimeT(US.loadedAt)}</span></div>`;
   }
   function rolesTable() {
     const groups = US.groups || [];
     const body = groups.map((g) => {
       const members = (US.users || []).filter((u) => u.group === g.name).length;
-      const policy = String(g.policy || '').split(',').filter(Boolean);
       return `<tr data-act="row-open" data-row="usr-group" data-id="${ex(g.name)}" title="${esc(L('点击编辑', 'Click to edit'))}">
         <td data-label="${esc(L('用户组', 'Group'))}"><div class="cell"><b>${ex(g.name || '—')}</b><small>${ex(g.comment || L('用户组', 'User group'))}</small></div></td>
-        <td data-label="${esc(L('权限策略', 'Policy'))}"><div class="pg-policy">${policy.slice(0, 8).map((p) => `<span>${ex(p)}</span>`).join('')}${policy.length > 8 ? `<span>+${policy.length - 8}</span>` : ''}${policy.length ? '' : '<span>—</span>'}</div></td>
+        <td data-label="${esc(L('权限策略', 'Policy'))}"><div class="pg-policy">${policyChips(g.policy)}</div></td>
         <td data-label="${esc(L('成员', 'Members'))}"><span class="num">${members}</span></td>
         <td class="row-actions-cell" data-label="${esc(L('操作', 'Actions'))}"><button class="row-more" type="button" data-act="usr-more" data-kind="groups" data-id="${ex(g.name)}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td>
       </tr>`;
@@ -2241,13 +2247,104 @@
     const d = new Date();
     return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${hit.when}`;
   }
+  /* 用户最近登录：绝对时间翻相对时间，兼容 demo 的 MM-DD HH:MM 与真实 ISO 串 */
+  function lastLoginRelHtml(u) {
+    const raw = lastLoginOf(u);
+    if (!raw || raw === '—') return '<span class="mono">—</span>';
+    const s = String(raw).trim();
+    let t = Date.parse(s.replace(' ', 'T'));
+    if (!Number.isFinite(t)) {
+      const m = s.match(/^(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})/);
+      if (m) {
+        const now = new Date();
+        t = new Date(now.getFullYear(), Number(m[1]) - 1, Number(m[2]), Number(m[3]), Number(m[4])).getTime();
+      }
+    }
+    if (!Number.isFinite(t)) return `<span class="mono">${ex(s)}</span>`;
+    const diff = Date.now() - t;
+    let label;
+    if (diff < 0 || diff < 60000) label = L('刚刚', 'Just now');
+    else if (diff < 3600000) label = Math.floor(diff / 60000) + L(' 分钟前', ' min ago');
+    else if (diff < 86400000) label = Math.floor(diff / 3600000) + L(' 小时前', ' h ago');
+    else label = Math.floor(diff / 86400000) + L(' 天前', ' d ago');
+    const stale = diff > 30 * 86400000;
+    return `<span class="usr-login${stale ? ' stale' : ''}" title="${ex(s)}">${esc(label)}</span>`;
+  }
+  /* RouterOS 用户组徽章：full 管理员 / write 运维 / read 只读 / api 接口 / 自定义中性，
+     与 WebUI 本机账户角色体系相互独立，颜色一眼区分权限级别 */
+  function usrGroupBadge(group) {
+    const g = String(group == null ? '' : group).trim();
+    if (!g) return '<span class="mono">—</span>';
+    const low = g.toLowerCase();
+    let tone = 'custom', zh = L('自定义', 'Custom');
+    if (low === 'full') { tone = 'full'; zh = L('管理员', 'Admin'); }
+    else if (low === 'write') { tone = 'write'; zh = L('运维', 'Operator'); }
+    else if (low === 'read') { tone = 'read'; zh = L('只读', 'Read-only'); }
+    else if (low === 'api') { tone = 'api'; zh = L('API', 'API'); }
+    return `<span class="usr-role ${tone}" title="${ex(g)}"><i></i>${esc(zh)}<small class="mono">${ex(g)}</small></span>`;
+  }
+  /* 活跃会话登录方式：RouterOS via 值（web/web-ssl/winbox/ssh/api/ftp/local）→ 分色胶囊 */
+  function viaBadge(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '<span class="mono">—</span>';
+    const low = s.toLowerCase();
+    let tone = 'gray', label = s;
+    if (/^web(-ssl|-webfig)?$|^webfig$/.test(low)) { tone = 'blue'; label = 'WebFig'; }
+    else if (/winbox/.test(low)) { tone = 'teal'; label = 'WinBox'; }
+    else if (/^api/.test(low)) { tone = 'purple'; label = 'API'; }
+    else if (/ssh/.test(low)) { tone = 'amber'; label = 'SSH'; }
+    else if (/ftp/.test(low)) { tone = 'violet'; label = 'FTP'; }
+    else if (/local|console|terminal/.test(low)) { tone = 'gray'; label = L('本机', 'Local'); }
+    return `<span class="usr-via ${tone}" title="${ex(s)}">${esc(label)}</span>`;
+  }
+  /* 用户组权限策略：按 ROS_POLICIES 语义分色，写/策略/重启等敏感权限更醒目 */
+  function policyChips(raw) {
+    const parts = String(raw == null ? '' : raw).split(',').map((x) => x.trim()).filter(Boolean);
+    if (!parts.length) return '<span>—</span>';
+    const TONE = {
+      full: 'danger', policy: 'danger', reboot: 'danger', sensitive: 'danger', password: 'danger',
+      write: 'warn', write_: 'warn', ftp: 'warn', sniff: 'warn',
+      test: 'amber', api: 'amber', winbox: 'amber', web: 'amber', local: 'amber', ssh: 'amber',
+      read: 'info',
+    };
+    const hit = ROS_POLICIES.find((p) => p[0] === String(raw).trim().toLowerCase());
+    return parts.slice(0, 8).map((p) => {
+      const low = p.toLowerCase();
+      const tone = TONE[low] || 'neutral';
+      const meta = ROS_POLICIES.find((m) => m[0] === low);
+      const zh = meta ? meta[1] : p;
+      return `<span class="usr-pol ${tone}" title="${esc(meta ? meta[2] : p)}">${esc(zh)}</span>`;
+    }).join('') + (parts.length > 8 ? `<span class="usr-pol more">+${parts.length - 8}</span>` : '');
+  }
+  /* 登录时间：完整时间戳翻「X 分钟前」；仅 HH:MM（当天）按今日零点换算 */
+  function sessionWhenHtml(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '<span class="mono">—</span>';
+    let t = Date.parse(s.replace(' ', 'T'));
+    if (!Number.isFinite(t)) {
+      const hm = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (hm) {
+        const d = new Date();
+        d.setHours(Number(hm[1]) || 0, Number(hm[2]) || 0, Number(hm[3]) || 0, 0);
+        t = d.getTime();
+      }
+    }
+    if (!Number.isFinite(t)) return `<span class="mono">${ex(s)}</span>`;
+    const diff = Date.now() - t;
+    let rel;
+    if (diff < 0 || diff < 60000) rel = L('刚刚', 'Just now');
+    else if (diff < 3600000) rel = Math.floor(diff / 60000) + L(' 分钟前', ' min ago');
+    else if (diff < 86400000) rel = Math.floor(diff / 3600000) + L(' 小时前', ' h ago');
+    else rel = Math.floor(diff / 86400000) + L(' 天前', ' d ago');
+    return `<span class="usr-when" title="${ex(s)}"><span class="mono">${ex(s)}</span><small>${esc(rel)}</small></span>`;
+  }
   function sessionsTable() {
     const list = sessionsRows();
     const body = list.map((a) => `<tr data-act="row-open" data-row="usr-active" data-id="${ex(a.name || '')}">
       <td data-label="${esc(L('用户', 'User'))}"><div class="user-cell"><span class="u-avatar ${avatarTone(a.name, a.group)}">${ex(initials(a.name))}</span><b>${ex(a.name || '—')}</b></div></td>
       <td data-label="${esc(L('来源', 'Address'))}"><span class="addr">${ex(a.address || '—')}</span></td>
-      <td data-label="${esc(L('类型', 'Via'))}"><span class="chain">${ex(a.via || '—')}</span></td>
-      <td data-label="${esc(L('登录时间', 'When'))}"><span class="num">${ex(a.when || '—')}</span></td>
+      <td data-label="${esc(L('类型', 'Via'))}">${viaBadge(a.via)}</td>
+      <td data-label="${esc(L('登录时间', 'When'))}">${sessionWhenHtml(a.when)}</td>
       <td data-label="${esc(L('状态', 'Status'))}">${st('green', L('活跃', 'Active'))}</td>
       <td class="row-actions-cell" data-label="${esc(L('操作', 'Actions'))}"><button class="row-more" type="button" data-act="usr-more" data-kind="active" data-id="${ex(a.name || '')}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td>
     </tr>`).join('');
@@ -2313,7 +2410,7 @@
     const users = US.users || [];
     return `<div class="page-head">
       <div><h1>${esc(L('用户与权限', 'Users & access'))}</h1><div class="meta"><span>${esc(L('主路由', 'Primary'))}</span><span class="sep"></span><span>${users.length} ${esc(L('个账户', 'accounts'))}</span><span class="sep"></span><span>${US.groups.length} ${esc(L('个用户组', 'groups'))}</span></div></div>
-      <div class="actions"><span class="live"><span class="dot"></span>${esc(relTime(US.loadedAt))}</span></div>
+      <div class="actions"><span class="live"><span class="dot"></span>${relTimeT(US.loadedAt)}</span></div>
     </div>
     <div class="grid align-start">
       <section class="kpis" id="pgUsrKpis">${US.users ? usKpis() : ''}</section>
@@ -2622,7 +2719,7 @@
     return `<div class="table-scroll"><table class="dt"><colgroup><col style="width:24%"><col style="width:24%"><col style="width:12%"><col style="width:12%"><col style="width:20%"><col></colgroup>
       <thead><tr><th>${esc(L('用户', 'User'))}</th><th>${esc(L('用户组', 'Groups'))}</th><th>${esc(L('角色', 'Role'))}</th><th>${esc(L('来源', 'Source'))}</th><th>${esc(L('创建时间', 'Created'))}</th><th></th></tr></thead>
       <tbody>${body || `<tr><td colspan="6">${emptyBox(all.length ? L('没有匹配的账户', 'No matching accounts') : L('暂无 WebUI 账户', 'No WebUI account'), all.length ? L('调整搜索关键词或筛选', 'Adjust the search or filter') : L('当前为免登录模式', 'Authentication is off'))}</td></tr>`}</tbody></table></div>
-      <div class="table-foot"><span>${all.length} ${L('个账户 · 与 RouterOS 用户相互独立', 'accounts · independent from RouterOS users')}</span><span class="mono">${esc(relTime(WEBUI.loadedAt))}</span></div>`;
+      <div class="table-foot"><span>${all.length} ${L('个账户 · 与 RouterOS 用户相互独立', 'accounts · independent from RouterOS users')}</span><span class="mono">${relTimeT(WEBUI.loadedAt)}</span></div>`;
   }
   function webuiGroupsTable() {
     const groups = WEBUI.groups || [];

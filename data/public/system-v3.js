@@ -75,6 +75,37 @@
   function kvRow(k, v, cls) {
     return `<div class="kv"><span>${esc(k)}</span><b class="${cls || ''}">${esc(v == null || v === '' ? '—' : v)}</b></div>`;
   }
+  /* NTP 服务器地址：NTP 小标 + 地址胶囊 + 状态灯（主服务器按同步状态，备用按是否配置） */
+  function ntpSrvPill(addr, tone, tip) {
+    const a = String(addr == null ? '' : addr).trim();
+    if (!a) return '<span class="mono">—</span>';
+    return `<span class="sy-ntpsrv" title="${esc(tip)}"><i>NTP</i><b>${ex(a)}</b><span class="dot ${tone}"></span></span>`;
+  }
+  /* 同步频率中文化：daily/weekly/hourly/… → 每天/每周/每小时…（保留原值悬停） */
+  function ntpFreqPill(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '<span class="mono">—</span>';
+    const map = { hourly: '每小时', daily: '每天', weekly: '每周', monthly: '每月', yearly: '每年', once: '仅一次' };
+    const low = s.toLowerCase();
+    const zh = L(map[low] || s, map[low] ? low.charAt(0).toUpperCase() + low.slice(1) : s);
+    return `<span class="sy-freq" title="${esc(s)}">${esc(zh)}</span>`;
+  }
+  /* 时区友好名：Asia/Shanghai → 中国标准时间 UTC+8（保留原值悬停） */
+  function tzPill(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '<span class="mono">—</span>';
+    const map = {
+      'Asia/Shanghai': [L('中国标准时间 UTC+8', 'China Standard Time UTC+8'), 'UTC+8'],
+      'Asia/Hong_Kong': [L('中国香港时间 UTC+8', 'Hong Kong Time UTC+8'), 'UTC+8'],
+      'Asia/Tokyo': [L('日本时间 UTC+9', 'Japan Time UTC+9'), 'UTC+9'],
+      'Europe/London': [L('伦敦时间', 'London Time'), 'UTC+0'],
+      'UTC': [L('协调世界时 UTC', 'Coordinated Universal Time'), 'UTC+0']
+    };
+    const hit = map[s];
+    return hit
+      ? `<span class="sy-tz" title="${esc(s)}"><b>${esc(hit[0])}</b><i>${esc(hit[1])}</i></span>`
+      : `<span class="sy-tz" title="${esc(s)}"><b>${esc(s)}</b></span>`;
+  }
   function miniCard(title, sub, body, badge) {
     return `<section class="card"><div class="card-head"><div><h2 class="card-title">${esc(title)}</h2><div class="card-sub">${esc(sub)}</div></div>${badge || ''}</div><div class="rail-body">${body}</div></section>`;
   }
@@ -259,7 +290,7 @@
     scripts: [
       ['name', 'host', '名称', 'Name'], ['owner', 'plain', '所有者', 'Owner'],
       ['run-count', 'num', '运行次数', 'Runs'], ['last-started', 'plain', '上次运行', 'Last started'],
-      ['comment', 'plain', '备注', 'Comment'],
+      ['policy', 'plain', '权限策略', 'Policy'], ['comment', 'plain', '备注', 'Comment'],
     ],
     services: [
       ['name', 'host', '服务', 'Service'], ['port', 'num', '端口', 'Port'],
@@ -273,7 +304,7 @@
   };
   const COL_WIDTHS = {
     schedulers: ['20%', '14%', '12%', '12%', '26%', '16%'],
-    scripts: ['22%', '14%', '12%', '20%', '32%'],
+    scripts: ['20%', '12%', '11%', '18%', '22%', '17%'],
     services: ['18%', '12%', '10%', '34%', '26%'],
     systemPackage: ['34%', '22%', '22%', '22%'],
   };
@@ -286,12 +317,177 @@
       k, render, l: k === 'disabled' ? L('状态', 'Status') : colLabel(sec, k, zh, en),
     }));
   }
+  /* 相对时间：把绝对时间翻成"22 分钟前 / 31 天前"，无法解析则原样返回 */
+  function relTime(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '—';
+    const t = Date.parse(s.replace(' ', 'T'));
+    if (!Number.isFinite(t)) return s;
+    const diff = Date.now() - t;
+    if (diff < 0) return s;
+    const mins = Math.floor(diff / 60000);
+    if (mins < 1) return L('刚刚', 'Just now');
+    if (mins < 60) return mins + L(' 分钟前', ' min ago');
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return hours + L(' 小时前', ' h ago');
+    const days = Math.floor(hours / 24);
+    return days + L(' 天前', ' days ago');
+  }
+  /* 计划任务：RouterOS interval（1d / 00:05:00 / 5m30s）翻中文 */
+  function intervalSec(s) {
+    const t = String(s || '').trim();
+    if (!t) return 0;
+    const clock = t.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (clock) return (Number(clock[1]) || 0) * 3600 + (Number(clock[2]) || 0) * 60 + (Number(clock[3]) || 0);
+    let sec = 0, hit = false;
+    const re = /(\d+(?:\.\d+)?)\s*(w|d|h|m|s)/gi; let m;
+    while ((m = re.exec(t))) {
+      hit = true;
+      const n = Number(m[1]) || 0;
+      const u = m[2].toLowerCase();
+      sec += n * (u === 'w' ? 604800 : u === 'd' ? 86400 : u === 'h' ? 3600 : u === 'm' ? 60 : 1);
+    }
+    return hit ? sec : 0;
+  }
+  function intervalText(s) {
+    const t = String(s || '').trim();
+    if (!t) return '';
+    const sec = intervalSec(t);
+    if (!sec) return t;
+    if (sec % 604800 === 0) return L('每 ', 'Every ') + (sec / 604800) + L(' 周', ' w');
+    if (sec % 86400 === 0) return L('每 ', 'Every ') + (sec / 86400) + L(' 天', ' d');
+    if (sec % 3600 === 0) return L('每 ', 'Every ') + (sec / 3600) + L(' 小时', ' h');
+    if (sec % 60 === 0) return L('每 ', 'Every ') + (sec / 60) + L(' 分钟', ' min');
+    return L('每 ', 'Every ') + Math.round(sec) + L(' 秒', ' s');
+  }
+  function nextRunText(start, iv) {
+    const sm = String(start || '').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    const period = intervalSec(iv);
+    if (!sm || !period) return '';
+    const base = new Date();
+    base.setHours(Number(sm[1]) || 0, Number(sm[2]) || 0, Number(sm[3]) || 0, 0);
+    let next = base.getTime();
+    if (next <= Date.now()) next += Math.floor((Date.now() - next) / (period * 1000) + 1) * period * 1000;
+    const mins = Math.floor((next - Date.now()) / 60000);
+    const txt = mins < 1 ? L('即将执行', 'Due soon')
+      : mins < 60 ? mins + L(' 分钟后', ' min')
+      : mins < 1440 ? Math.floor(mins / 60) + L(' 小时后', ' h')
+      : Math.floor(mins / 1440) + L(' 天后', ' d');
+    return `<span class="sy-nextrun">${esc(L('下次 ', 'Next ') + txt)}</span>`;
+  }
+  function hostVersion() {
+    const p = rows('systemPackage').find((x) => String(x.name || '') === 'routeros') || {};
+    return String(p.version || '');
+  }
   function cellHtml(sec, c, r) {
     const v = r[c.k];
     const empty = v == null || v === '' ? '—' : v;
     if (c.render === 'host') {
       const sub = r.comment || r.protocol || secTitle(sec);
-      return `<div class="cell"><b>${ex(empty === '—' ? (r['.id'] || '—') : empty)}</b><small>${ex(sub)}</small></div>`;
+      let subHtml = `<small>${ex(sub)}</small>`;
+      /* 脚本 / 计划任务：名称下方追加命令预览（source / on-event），等宽截断，完整命令放 title，静态不展开 */
+      const cmd = sec === 'scripts' ? String(r.source || '').trim() : sec === 'schedulers' ? String(r['on-event'] || '').trim() : '';
+      if (cmd) {
+        const short = cmd.length > 46 ? cmd.slice(0, 46) + '…' : cmd;
+        subHtml += `<small class="sy-cmd" title="${ex(cmd)}">${ex(short)}</small>`;
+      }
+      return `<div class="cell"><b>${ex(empty === '—' ? (r['.id'] || '—') : empty)}</b>${subHtml}</div>`;
+    }
+    /* 脚本所有者：owner 为空 = 系统内置脚本，否则显示创建者（admin 等）胶囊 */
+    if (sec === 'scripts' && c.k === 'owner') {
+      const s = String(v == null ? '' : v).trim();
+      if (!s || s === '*0') return `<span class="sy-owner sys" title="${esc(L('系统内置脚本', 'Built-in system script'))}">${esc(L('系统', 'System'))}</span>`;
+      const admin = s.toLowerCase() === 'admin';
+      return `<span class="sy-owner${admin ? ' admin' : ''}" title="${esc(L('脚本所有者', 'Script owner'))}">${ex(s)}</span>`;
+    }
+    /* 脚本：最近运行翻相对时间，久未运行（>30 天）标琥珀 */
+    if (sec === 'scripts' && c.k === 'last-started') {
+      const s = String(v == null ? '' : v).trim();
+      let stale = false;
+      const t = s ? Date.parse(s.replace(' ', 'T')) : NaN;
+      if (Number.isFinite(t) && Date.now() - t > 30 * 86400000) stale = true;
+      return `<span class="sy-rel${stale ? ' stale' : ''}" title="${esc(s || '')}">${esc(relTime(v))}</span>`;
+    }
+    if (sec === 'scripts' && c.k === 'run-count') {
+      const n = Number(String(v == null ? '' : v).trim());
+      if (!Number.isFinite(n) || String(v == null ? '' : v).trim() === '') return `<span class="sy-runcount">—</span>`;
+      const tone = n >= 100 ? 'hot' : n >= 10 ? 'mid' : 'low';
+      const tag = tone === 'hot' ? L('高频', 'Frequent') : tone === 'mid' ? L('常用', 'Regular') : L('偶发', 'Rare');
+      return `<span class="sy-runcount ${tone}" title="${esc(tag)}">${ex(v)}</span>`;
+    }
+    /* 计划任务：开始日期翻「今天 / 明天 / 昨天 / M月D日」，原日期放 title；
+       RouterOS start-date 形如 2026-01-01，长期计划（纯度日期）不做相对时间 */
+    if (sec === 'schedulers' && c.k === 'start-date') {
+      const s = String(v == null ? '' : v).trim();
+      const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return `<span class="sy-sdate">${ex(s || '—')}</span>`;
+      const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      const now = new Date(); const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const days = Math.round((d.getTime() - today.getTime()) / 86400000);
+      const label = days === 0 ? L('今天', 'Today') : days === 1 ? L('明天', 'Tomorrow')
+        : days === -1 ? L('昨天', 'Yesterday') : L(Number(m[2]) + ' 月 ' + Number(m[3]) + ' 日', Number(m[2]) + '/' + Number(m[3]));
+      return `<span class="sy-sdate${days < 0 ? ' past' : ''}" title="${ex(s)}">${esc(label)}</span>`;
+    }
+    /* 计划任务：start-time/interval 翻中文，并按 start-time + interval 推算下次执行倒计时 */
+    if (sec === 'schedulers' && (c.k === 'start-time' || c.k === 'interval')) {
+      const start = String(r['start-time'] == null ? '' : r['start-time']).trim();
+      const iv = String(r.interval == null ? '' : r.interval).trim();
+      if (c.k === 'start-time') {
+        const next = nextRunText(start, iv);
+        return `<div class="cell"><b class="mono">${ex(start || '—')}</b>${next ? `<small>${next}</small>` : ''}</div>`;
+      }
+      return `<span class="sy-interval" title="${ex(iv)}">${esc(intervalText(iv) || '—')}</span>`;
+    }
+    /* 系统服务端口：RouterOS 支持多端口（80,443,8291），拆成等宽胶囊 */
+    if (sec === 'services' && c.k === 'port') {
+      const parts = String(v == null ? '' : v).split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean);
+      if (!parts.length) return `<span class="mono">—</span>`;
+      return `<span class="sy-ports">${parts.map((p) => `<span class="sy-port">${ex(p)}</span>`).join('')}</span>`;
+    }
+    /* 系统服务：允许来源为空 = 全网可达，红色警示；有白名单显示受限范围 */
+    if (sec === 'services' && c.k === 'protocol') {
+      const s = String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, '');
+      if (!s) return `<span class="mono">—</span>`;
+      const both = /udp/.test(s) && /tcp/.test(s);
+      const label = both ? 'TCP+UDP' : s.replace(/tcp/gi, 'TCP').replace(/udp/gi, 'UDP');
+      return `<span class="sy-proto ${both ? 'both' : /udp/.test(s) ? 'udp' : 'tcp'}">${esc(label)}</span>`;
+    }
+    if (sec === 'services' && c.k === 'available-from') {
+      const src = String(v == null ? '' : v).trim();
+      if (!src || /^(0\.0\.0\.0\/0|::\/0|any|all)$/i.test(src))
+        return `<span class="sy-open" title="${esc(L('任意来源均可访问本服务', 'Reachable from any source'))}">${esc(L('全网开放', 'Open to all'))}</span>`;
+      return `<span class="sy-scope">${ex(src)}</span>`;
+    }
+    /* 脚本权限策略：policy 拆胶囊，write/sensitive 标琥珀；免权限校验单列标记 */
+    if (sec === 'scripts' && c.k === 'policy') {
+      const parts = String(v == null ? '' : v).split(',').map((x) => x.trim()).filter(Boolean);
+      const chips = parts.length
+        ? parts.map((p) => {
+            const low = p.toLowerCase();
+            const hot = /write|sensitive|ftp|ssh|local|reboot|shutdown/.test(low);
+            return `<span class="sy-policy${hot ? ' hot' : ''}">${ex(p)}</span>`;
+          }).join('')
+        : `<span class="sy-policy">${esc(L('无', 'none'))}</span>`;
+      const noPerm = boolOn(r['dont-require-permissions']);
+      const perm = `<span class="sy-perm ${noPerm ? 'free' : 'need'}" title="${esc(L('免权限校验', 'Skip permission check'))}">${esc(noPerm ? L('免权限', 'No perm') : L('需权限', 'Perm'))}</span>`;
+      return `<span class="sy-policies">${chips}${perm}</span>`;
+    }
+    /* 系统包：版本与主机（routeros）不一致标琥珀提醒升级 */
+    if (sec === 'systemPackage' && c.k === 'version') {
+      const ver = String(v == null ? '' : v).trim();
+      const host = hostVersion();
+      const mismatch = host && ver && ver !== host;
+      return `<span class="sy-pkg-ver${mismatch ? ' mismatch' : ''}" title="${mismatch ? esc(L('主机版本', 'Host version') + ': ' + host) : ''}">v${ex(ver || '—')}</span>`;
+    }
+    if (sec === 'systemPackage' && c.k === 'enabled') {
+      const on = boolOn(v);
+      return `<span class="iv-tag ${on ? 'teal' : 'gray'}">${esc(on ? L('已启用', 'Enabled') : L('已禁用', 'Disabled'))}</span>`;
+    }
+    /* 系统包：scheduled = 升级已排期、待重启生效，琥珀提醒；否则灰「—」 */
+    if (sec === 'systemPackage' && c.k === 'scheduled') {
+      return boolOn(v)
+        ? `<span class="sy-sched" title="${esc(L('升级已排期，重启后生效', 'Scheduled, applies after reboot'))}">${esc(L('待重启', 'Pending reboot'))}</span>`
+        : `<span class="sy-sched none">—</span>`;
     }
     if (c.render === 'num') return `<span class="num">${ex(empty)}</span>`;
     if (c.render === 'bool') return `<span class="badge ${boolOn(v) ? 'teal' : 'neutral'}">${esc(boolOn(v) ? L('是', 'Yes') : L('否', 'No'))}</span>`;
@@ -387,8 +583,8 @@
   }
 
   /* ---------- KPI ---------- */
-  function kpiCard(iconName, color, title, value, statusHtml, footLeft, footRight) {
-    return `<article class="card kpi"><div class="kpi-top"><span class="kpi-ico ${color}">${ic(iconName)}</span>${esc(title)}</div>
+  function kpiCard(iconName, color, title, value, statusHtml, footLeft, footRight, cardCls) {
+    return `<article class="card kpi${cardCls ? ' ' + cardCls : ''}"><div class="kpi-top"><span class="kpi-ico ${color}">${ic(iconName)}</span>${esc(title)}</div>
       <div class="kpi-main"><div class="kpi-num">${value}</div>${statusHtml ? `<span class="status">${statusHtml}</span>` : ''}</div>
       <div class="kpi-foot"><span>${footLeft}</span><span>${footRight}</span></div></article>`;
   }
@@ -405,9 +601,9 @@
         statusDot(!!idr.name, L('已命名', 'Named')),
         L('时区', 'Time zone') + ' ' + esc(String(c['time-zone-name'] || '—')),
         L('主路由', 'Main router')),
-      kpiCard('clock', 'teal', L('系统时间', 'System time'), esc(String(c.time || '—')),
+      kpiCard('clock', 'teal', L('系统时间', 'System time'), `<span class="sy-clock">${esc(String(c.time || '—'))}</span>`,
         statusDot(boolOn(n.enabled), L('NTP 已启用', 'NTP on'), L('未启用', 'Inactive')),
-        esc(String(c.date || '—')), esc(String(c['time-zone-name'] || '—'))),
+        esc(String(c.date || '—')), esc(String(c['time-zone-name'] || '—')), 'sy-clock-card'),
       kpiCard('clockSync', 'violet', L('NTP 客户端', 'NTP client'), `<span class="sys-kpi-txt">${esc(String(n.server || '—'))}</span>`,
         statusDot(boolOn(n.enabled), L('同步中', 'Syncing'), L('未启用', 'Inactive')),
         esc(L('备用', 'Backup') + ' ' + String(n.server2 || '—')), esc(L('频率', 'Frequency') + ' ' + String(n.frequency || '—'))),
@@ -429,13 +625,27 @@
     const ntpOn = boolOn(n.enabled);
     const clockBody = `${kvRow(L('日期', 'Date'), c.date || '—')}
       ${kvRow(L('时间', 'Time'), c.time || '—', 'mono')}
-      ${kvRow(L('时区', 'Time zone'), c['time-zone-name'] || '—')}`;
-    const ntpBody = `${kvRow(L('主服务器', 'Primary'), n.server || '—', 'mono')}
-      ${kvRow(L('备用服务器', 'Secondary'), n.server2 || '—', 'mono')}
-      ${kvRow(L('同步频率', 'Frequency'), n.frequency || '—')}`;
+      <div class="kv"><span>${esc(L('时区', 'Time zone'))}</span><b>${tzPill(c['time-zone-name'])}</b></div>`;
+    const ntpSynced = boolOn(n['synced']) || (!n.server && ntpOn);
+    const ntpState = ntpOn
+      ? `<span class="sy-sync ${ntpSynced ? 'ok' : 'wait'}"><span class="dot"></span>${esc(ntpSynced ? L('已同步', 'Synced') : L('同步中', 'Syncing'))}</span>`
+      : `<span class="sy-sync off"><span class="dot"></span>${esc(L('未启用', 'Inactive'))}</span>`;
+    const srvTone = !ntpOn ? 'is-muted' : (ntpSynced ? 'is-green' : 'is-amber');
+    const srv2Tone = !n.server2 ? 'is-muted' : 'is-green';
+    const ntpBody = `<div class="kv"><span>${esc(L('主服务器', 'Primary'))}</span><b>${ntpSrvPill(n.server, srvTone, L('主 NTP 服务器', 'Primary NTP server'))}</b></div>
+      <div class="kv"><span>${esc(L('备用服务器', 'Secondary'))}</span><b>${ntpSrvPill(n.server2, srv2Tone, L('备用 NTP 服务器', 'Secondary NTP server'))}</b></div>
+      <div class="kv"><span>${esc(L('同步频率', 'Frequency'))}</span><b>${ntpFreqPill(n.frequency)}</b></div>
+      ${kvRow(L('同步状态', 'Status'), ntpState)}`;
+    const ddnsAge = cloud['update-time'] ? relTime(cloud['update-time']) : '—';
+    const ddnsState = `<span class="sy-ddns ${ddnsOn ? 'on' : 'off'}"><span class="dot"></span>${esc(ddnsOn ? L('已启用', 'Enabled') : L('未启用', 'Inactive'))}</span>`;
+    const pubAddr = String(cloud['public-address'] || '').trim();
+    const pubHtml = pubAddr
+      ? `<span class="sy-pubip" title="${esc(pubAddr)}"><span class="sy-pubip-tag">${esc(L('公网', 'Public'))}</span><span class="mono">${ex(pubAddr)}</span><button class="sy-pubip-copy" type="button" data-act="sys-copy" data-copy="${ex(pubAddr)}" title="${esc(L('复制地址', 'Copy address'))}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></span>`
+      : '—';
     const cloudBody = `${kvRow(L('DDNS 域名', 'DDNS name'), cloud['dns-name'] || '—', 'mono')}
-      ${kvRow(L('公网地址', 'Public address'), cloud['public-address'] || '—', 'mono')}
-      ${kvRow(L('上次更新', 'Last update'), cloud['update-time'] || '—')}`;
+      <div class="kv"><span>${esc(L('公网地址', 'Public address'))}</span><b>${pubHtml}</b></div>
+      ${kvRow(L('上次更新', 'Last update'), `<span class="sy-ddns-age">${esc(ddnsAge)}</span>`)}
+      ${kvRow(L('DDNS 状态', 'DDNS status'), ddnsState)}`;
     const pkgRows = pkg.slice(0, 4).map((p) => `<div class="kv"><span class="mono">${ex(p.name || '—')}</span><b class="mono">${ex(p.version || '—')}</b></div>`).join('');
     const pkgBody = pkgRows;
     return [
@@ -537,6 +747,13 @@
     if (a === 'sys-edit') { openEdit(el.dataset.sec || R.section, el.dataset.id || ''); return; }
     if (a === 'sys-more') { rowMenu(el.dataset.sec || R.section, el.dataset.id, el); return; }
     if (a === 'sys-menu') { openCardMenu(el); return; }
+    if (a === 'sys-copy') {
+      const txt = el.dataset.copy || '';
+      const done = () => { el.classList.add('copied'); setTimeout(() => el.classList.remove('copied'), 1200); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, () => {});
+      else { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (_) {} ta.remove(); }
+      return;
+    }
   }
   function exportCsv() {
     const sec = R.section;

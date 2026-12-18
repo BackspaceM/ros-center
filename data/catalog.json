@@ -1122,6 +1122,120 @@
       ]
     },
     {
+      "id": "dhcpClients6",
+      "group": "network",
+      "path": "/ipv6/dhcp-client",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "interface",
+          "label": {
+            "zh": "接口",
+            "en": "Interface"
+          },
+          "type": "interface",
+          "required": true
+        },
+        {
+          "key": "request",
+          "label": {
+            "zh": "请求类型",
+            "en": "Request"
+          },
+          "type": "text",
+          "placeholder": "address"
+        },
+        {
+          "key": "dhcp-options",
+          "label": {
+            "zh": "选项",
+            "en": "Options"
+          },
+          "type": "text"
+        },
+        {
+          "key": "use-peer-dns",
+          "label": {
+            "zh": "使用对端 DNS",
+            "en": "Use peer DNS"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "use-peer-ntp",
+          "label": {
+            "zh": "使用对端 NTP",
+            "en": "Use peer NTP"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "add-default-route",
+          "label": {
+            "zh": "添加默认路由",
+            "en": "Add default route"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "status",
+          "label": {
+            "zh": "状态",
+            "en": "Status"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "info",
+          "label": {
+            "zh": "状态信息",
+            "en": "Status info"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "IPv6 DHCP 客户端",
+        "en": "IPv6 DHCP clients"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        ".id",
+        "interface",
+        "request",
+        "use-peer-dns",
+        "use-peer-ntp",
+        "add-default-route",
+        "status",
+        "comment",
+        "disabled"
+      ]
+    },
+    {
       "id": "dhcpServers",
       "group": "network",
       "path": "/ip/dhcp-server",
@@ -2364,6 +2478,22 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "packets",
+          "label": {
+            "zh": "命中包数",
+            "en": "Hit packets"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "bytes",
+          "label": {
+            "zh": "命中流量",
+            "en": "Hit traffic"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -3027,6 +3157,22 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "packets",
+          "label": {
+            "zh": "命中包数",
+            "en": "Hit packets"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "bytes",
+          "label": {
+            "zh": "命中流量",
+            "en": "Hit traffic"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -6784,6 +6930,120 @@
         "disabled"
       ]
     },
+    "dhcpClients6": {
+      "id": "dhcpClients6",
+      "group": "network",
+      "path": "/ipv6/dhcp-client",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "interface",
+          "label": {
+            "zh": "接口",
+            "en": "Interface"
+          },
+          "type": "interface",
+          "required": true
+        },
+        {
+          "key": "request",
+          "label": {
+            "zh": "请求类型",
+            "en": "Request"
+          },
+          "type": "text",
+          "placeholder": "address"
+        },
+        {
+          "key": "dhcp-options",
+          "label": {
+            "zh": "选项",
+            "en": "Options"
+          },
+          "type": "text"
+        },
+        {
+          "key": "use-peer-dns",
+          "label": {
+            "zh": "使用对端 DNS",
+            "en": "Use peer DNS"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "use-peer-ntp",
+          "label": {
+            "zh": "使用对端 NTP",
+            "en": "Use peer NTP"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "add-default-route",
+          "label": {
+            "zh": "添加默认路由",
+            "en": "Add default route"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "status",
+          "label": {
+            "zh": "状态",
+            "en": "Status"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "info",
+          "label": {
+            "zh": "状态信息",
+            "en": "Status info"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "IPv6 DHCP 客户端",
+        "en": "IPv6 DHCP clients"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        ".id",
+        "interface",
+        "request",
+        "use-peer-dns",
+        "use-peer-ntp",
+        "add-default-route",
+        "status",
+        "comment",
+        "disabled"
+      ]
+    },
     "dhcpServers": {
       "id": "dhcpServers",
       "group": "network",
@@ -8027,6 +8287,22 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "packets",
+          "label": {
+            "zh": "命中包数",
+            "en": "Hit packets"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "bytes",
+          "label": {
+            "zh": "命中流量",
+            "en": "Hit traffic"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -8699,6 +8975,22 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "packets",
+          "label": {
+            "zh": "命中包数",
+            "en": "Hit packets"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "bytes",
+          "label": {
+            "zh": "命中流量",
+            "en": "Hit traffic"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
