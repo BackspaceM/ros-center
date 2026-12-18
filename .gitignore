@@ -20,3 +20,5 @@ internal/dpi/assets/apps.json
 internal/dpi/assets/apps_v2fly.yaml
 # 本地排查用的临时探针（//go:build ignore，不参与构建）
 internal/dpi/zz_*_test.go
+# 本地 UI 模拟预览草稿（不进发布）
+data/public/_sim/

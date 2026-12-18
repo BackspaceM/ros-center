@@ -75,10 +75,16 @@
 .ui-v2 .content.pg-dpi .dt .chips { gap: 4px; flex-wrap: nowrap; }
 .ui-v2 .content.pg-dpi .dpi-click { cursor: pointer; }
 .ui-v2 .content.pg-dpi .dpi-click:hover td { background: var(--v2-surface-2); }
+.ui-v2 .content.pg-dpi .dpi-click.ssid-card:hover { border-color: var(--v2-accent); }
+.ui-v2 .content.pg-dpi .dpi-click.ssid-card.is-ro { cursor: default; }
+.ui-v2 .content.pg-dpi .dpi-click.ssid-card.is-ro:hover { border-color: var(--v2-line-soft); }
 .ui-v2 .content.pg-dpi .dpi-empty-td { text-align: center; color: var(--v2-faint); padding: 30px 14px !important; font-size: 11.5px; }
 .ui-v2 .content.pg-dpi .dpi-barcell { width: 110px; }
 .ui-v2 .content.pg-dpi .dpi-bar { display: block; height: 5px; border-radius: 999px; background: var(--v2-surface-3); overflow: hidden; }
 .ui-v2 .content.pg-dpi .dpi-bar i { display: block; height: 100%; border-radius: 999px; background: var(--v2-accent); }
+/* 在线 KPI 头像堆叠：复用 mini-av 视觉规格，在 KPI 卡里做重叠头像 + 计数 */
+.ui-v2 .content.pg-dpi .kpi .clients .mini-av { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--v2-surface); font: 600 8px/1 var(--v2-font); display: grid; place-items: center; margin-left: -5px; }
+.ui-v2 .content.pg-dpi .kpi .clients .mini-av:first-child { margin-left: 0; }
 /* 列对齐统一：数值列（.num）表头与单元格一律右对齐，文本列一律左对齐 */
 .ui-v2 .content.pg-dpi .dt th.num,
 .ui-v2 .content.pg-dpi .dt td.num { text-align: right; }
@@ -404,6 +410,21 @@
 .ui-v2 .ui-modal .dpi-app-list::-webkit-scrollbar { width: 6px; }
 .ui-v2 .ui-modal .dpi-app-list::-webkit-scrollbar-thumb { background: var(--v2-surface-3); border-radius: 999px; }
 
+/* 时间范围分段控件：seg 类此前只在 dash 作用域有样式，pg-dpi 下为裸按钮，此处补齐 */
+.ui-v2 .content.pg-dpi .seg {
+  display: inline-flex; align-items: center; gap: 2px;
+  background: var(--v2-surface-3); border-radius: 7px; padding: 2px;
+}
+.ui-v2 .content.pg-dpi .seg button {
+  height: 24px; padding: 0 9px; border-radius: 5px;
+  font-size: 11px; font-weight: 550; color: var(--v2-muted); white-space: nowrap;
+}
+.ui-v2 .content.pg-dpi .seg button:hover { color: var(--v2-ink); }
+.ui-v2 .content.pg-dpi .seg button.on {
+  background: var(--v2-surface); color: var(--v2-ink);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .06);
+}
+
 @media (max-width: 980px) {
   .ui-v2 .content.pg-dpi .dpi-map-grid { grid-template-columns: 1fr; }
   .ui-v2 .content.pg-dpi .dpi-clist { max-height: 220px; }
@@ -543,6 +564,8 @@
 @media (max-width: 720px) {
   /* 筛选 chips 直接换行，不再横向滚动 */
   .ui-v2 .content.pg-dpi .chips { overflow: visible; flex-wrap: wrap; }
+  .ui-v2 .content.pg-dpi .seg { flex-wrap: wrap; }
+  .ui-v2 .content.pg-dpi .seg button { padding: 0 6px; font-size: 10px; }
   .ui-v2 .content.pg-dpi .toolbar { flex-wrap: wrap; }
   .ui-v2 .content.pg-dpi .toolbar .spacer { display: none; }
   .ui-v2 .content.pg-dpi .toolbar .field { flex: 1 1 100%; min-width: 0; }

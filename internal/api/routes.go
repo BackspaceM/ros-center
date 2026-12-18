@@ -18,6 +18,7 @@ var routeCaps = map[string]string{
 	"GET /api/schema":                   "view",
 	"GET /api/devices":                  "view",
 	"GET /api/usage":                    "view",
+	"GET /api/usage-heatmap":            "view",
 	"GET /api/history":                  "view",
 	"GET /api/config":                   "view",
 	"GET /api/ip-rates":                 "view",
@@ -477,6 +478,9 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 
 	case p == "/api/usage" && (r.Method == "GET" || r.Method == "POST"):
 		s.handleUsage(w, r)
+
+	case p == "/api/usage-heatmap" && r.Method == "GET":
+		s.handleUsageHeatmap(w, r)
 
 	case p == "/api/history" && r.Method == "GET":
 		s.handleHistory(w, r)

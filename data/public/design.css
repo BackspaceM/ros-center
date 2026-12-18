@@ -308,6 +308,12 @@ html[data-scheme="dark"] .ui-v2 .moon-ico{display:block}
 .ui-v2 .content.dash .kpi-foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:8px;
     font-size:11px;color:var(--v2-faint);min-height:16px}
 .ui-v2 .content.dash .kpi-foot .mini-bar{flex:1;height:5px;border-radius:999px;background:var(--v2-surface-3);overflow:hidden;display:flex;max-width:104px}
+.ui-v2 .content.dash .kpi-foot .kpi-delta{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:550;font-variant-numeric:tabular-nums;white-space:nowrap;padding:2px 7px;border-radius:999px;background:var(--v2-surface-3);color:var(--v2-muted)}
+.ui-v2 .content.dash .kpi-foot .kpi-delta i{width:0;height:0;border-left:3px solid transparent;border-right:3px solid transparent;flex:none}
+.ui-v2 .content.dash .kpi-foot .kpi-delta.is-up{color:var(--v2-accent);background:color-mix(in srgb,var(--v2-accent) 12%,transparent)}
+.ui-v2 .content.dash .kpi-foot .kpi-delta.is-up i{border-bottom:4px solid currentColor}
+.ui-v2 .content.dash .kpi-foot .kpi-delta.is-down{color:var(--v2-faint)}
+.ui-v2 .content.dash .kpi-foot .kpi-delta.is-down i{border-top:4px solid currentColor}
 .ui-v2 .content.dash .mini-bar i{height:100%;display:block}
 .ui-v2 .content.dash .mini-bar .ipv4{background:var(--v2-accent);width:39.6%}
 .ui-v2 .content.dash .mini-bar .ipv6{background:var(--v2-teal);width:60.4%}
@@ -470,6 +476,10 @@ html[data-scheme="dark"] .ui-v2 .if-badge.br{color:var(--v2-teal)}
     display:inline-block;font:9.5px/1 var(--v2-mono);color:var(--v2-muted);
     background:var(--v2-surface-3);border-radius:4px;padding:3px 5px;text-transform:uppercase;
   }
+/* 连接流量 TOP5 协议胶囊：按 tcp/udp/icmp 上色，与 IP 监控页配色一致 */
+.ui-v2 .content.dash .flow-table .proto-tag.tcp { color:var(--v2-accent); background:color-mix(in srgb, var(--v2-accent) 12%, var(--v2-surface-3)); }
+.ui-v2 .content.dash .flow-table .proto-tag.udp { color:var(--v2-amber); background:color-mix(in srgb, var(--v2-amber) 12%, var(--v2-surface-3)); }
+.ui-v2 .content.dash .flow-table .proto-tag.icmp { color:var(--v2-violet); background:color-mix(in srgb, var(--v2-violet) 12%, var(--v2-surface-3)); }
 .ui-v2 .content.dash .share{display:flex;align-items:center;gap:8px;justify-content:flex-end}
 .ui-v2 .content.dash .share .bar{width:60px;height:4px}
 .ui-v2 .content.dash .share span{font-size:10px;color:var(--v2-faint);width:30px;text-align:right;font-variant-numeric:tabular-nums}
@@ -812,6 +822,9 @@ html[data-scheme="dark"] .ui-v2 .if-badge.br{color:var(--v2-teal)}
 .ui-v2 .content.dash .ssid-head b{display:block;font-size:12px;font-weight:600;color:var(--v2-ink);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ui-v2 .content.dash .ssid-head small{display:block;font-size:10px;color:var(--v2-faint);line-height:1.4;margin-top:1px}
 .ui-v2 .content.dash .ssid-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:11px;padding-top:10px;border-top:1px solid var(--v2-line-soft)}
+/* WAN 卡片：地址整行完整显示（IPv6 可换行），下行/上行并排 */
+.ui-v2 .content.dash .ssid-stats.wan-stats .wan-rates{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ui-v2 .content.dash .ssid-stats.wan-stats .wan-addr b{overflow-wrap:anywhere;word-break:break-all;white-space:normal}
 .ui-v2 .content.dash .ssid-stats small{display:block;font-size:9px;color:var(--v2-faint)}
 .ui-v2 .content.dash .ssid-stats b{display:block;font-size:12px;font-weight:600;color:var(--v2-ink-2);margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ui-v2 .content.dash .ssid-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:9px;border-top:1px solid var(--v2-line-soft);font-size:10px;color:var(--v2-faint)}
@@ -852,15 +865,40 @@ html[data-scheme="dark"] .ui-v2 .if-badge.br{color:var(--v2-teal)}
 .ui-v2 .content.dash .tunnel-k b{display:block;font-size:12px;font-weight:600;color:var(--v2-ink-2);font-variant-numeric:tabular-nums;margin-top:2px}
 .ui-v2 .content.dash .tunnel-strip .badge{margin-left:auto}
 .ui-v2 .content.dash .bw-summary{padding:14px 18px 10px;border-top:1px solid var(--v2-line-soft);border-bottom:1px solid var(--v2-line-soft);background:linear-gradient(180deg,var(--v2-surface-2),transparent)}
+/* 摘要条置于 .rail-body 内时（DHCP 地址池 / DNS 缓存），抵消容器内边距，让背景与边框顶满卡片左右并紧贴卡头。 */
+.ui-v2 .content.dash .rail-body > .bw-summary:first-child{margin:-12px -18px 12px;background:transparent;border:0}
+@media (max-width:720px){.ui-v2 .content.dash .rail-body > .bw-summary:first-child{margin:-10px -14px 10px}}
 .ui-v2 .content.dash .bw-summary .usage-summary{margin-bottom:4px}
 .ui-v2 .content.dash .bw-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:10px;color:var(--v2-faint)}
 .ui-v2 .content.dash .bw-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .ui-v2 .content.dash .bw-legend i{width:6px;height:6px;border-radius:2px;flex:none}
+.ui-v2 .content.dash .ivrank-list{display:flex;flex-direction:column;gap:7px;margin-top:11px}
+.ui-v2 .content.dash .ivrank-row{display:flex;align-items:center;gap:10px;min-width:0}
+.ui-v2 .content.dash .ivrank-name{width:104px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--v2-ink)}
+.ui-v2 .content.dash .ivrank-track{flex:1 1 auto;min-width:40px;height:7px;border-radius:999px;overflow:hidden;background:var(--v2-surface-3)}
+.ui-v2 .content.dash .ivrank-track i{display:block;height:100%;border-radius:999px;transition:width .5s ease}
+.ui-v2 .content.dash .ivrank-val{width:74px;flex:none;text-align:right;font-size:11px;font-weight:550;color:var(--v2-ink);font-variant-numeric:tabular-nums}
+.ui-v2 .content.dash .ivrank-empty{padding:14px 0 6px;font-size:11px;color:var(--v2-faint)}
+.ui-v2 .content.dash .heatmap{padding:6px 18px 14px}
+.ui-v2 .content.dash .heat-row{display:flex;align-items:center;gap:10px;margin-bottom:5px}
+.ui-v2 .content.dash .heat-day{width:34px;flex:none;font-size:10px;color:var(--v2-faint);font-variant-numeric:tabular-nums}
+.ui-v2 .content.dash .heat-cells{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;flex:1;min-width:0}
+.ui-v2 .content.dash .heat-cell,.ui-v2 .content.dash .hc{display:block;height:16px;border-radius:3px;background:var(--v2-surface-3)}
+.ui-v2 .content.dash .hc.lv1{background:color-mix(in srgb,var(--v2-accent) 16%,var(--v2-surface-3))}
+.ui-v2 .content.dash .hc.lv2{background:color-mix(in srgb,var(--v2-accent) 34%,var(--v2-surface-3))}
+.ui-v2 .content.dash .hc.lv3{background:color-mix(in srgb,var(--v2-accent) 55%,var(--v2-surface-3))}
+.ui-v2 .content.dash .hc.lv4{background:color-mix(in srgb,var(--v2-accent) 76%,var(--v2-surface-3))}
+.ui-v2 .content.dash .hc.lv5{background:var(--v2-accent)}
+.ui-v2 .content.dash .heat-axis{display:flex;gap:10px;margin-top:6px}
+.ui-v2 .content.dash .heat-hours{flex:1;display:flex;justify-content:space-between;font-size:10px;color:var(--v2-faint)}
+.ui-v2 .content.dash .heat-legend{display:flex;align-items:center;justify-content:flex-end;gap:5px;margin-top:10px;font-size:10px;color:var(--v2-faint)}
+.ui-v2 .content.dash .heat-legend .hc{width:14px;height:10px}
 @media (max-width:720px){.ui-v2 .content.dash .tunnel-strip{gap:14px 20px;padding:10px 14px}.ui-v2 .content.dash .tunnel-strip .badge{margin-left:0}.ui-v2 .content.dash .bw-summary{padding:12px 14px 8px}.ui-v2 .content.dash .bw-legend{gap:8px}}
 .ui-v2 .content.dash .health-row{grid-template-columns:64px minmax(0,1fr) 50px}
 .ui-v2 .content.dash .rank-row{grid-template-columns:minmax(0,1fr) 64px}
-.ui-v2 .content.dash .hour-bars{display:flex;align-items:flex-end;gap:5px;height:104px;padding:6px 0 0}
-.ui-v2 .content.dash .hour-bars i{flex:1;min-height:5px;border-radius:3px 3px 1px 1px;background:color-mix(in srgb,var(--v2-accent) 28%,transparent)}
+.ui-v2 .content.dash .hour-bars{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));align-items:end;gap:2px;height:104px;padding:6px 0 0;position:relative}
+.ui-v2 .content.dash .hour-bars i{width:100%;min-height:0;border-radius:3px 3px 1px 1px;background:color-mix(in srgb,var(--v2-accent) 28%,transparent)}
+.ui-v2 .content.dash .hour-bars i.empty{background:transparent}
 .ui-v2 .content.dash .hour-bars i.peak{background:var(--v2-accent)}
 .ui-v2 .content.dash .hour-bars i.now{background:var(--v2-teal)}
 .ui-v2 .content.dash .hour-axis{display:flex;justify-content:space-between;margin-top:7px;font:9.5px/1 var(--v2-mono);color:var(--v2-faint)}

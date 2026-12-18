@@ -203,6 +203,33 @@ func (s *Server) demoApply(devID, section, action string, ids []string, values m
 		}
 		s.demoRows[devID][section] = rows
 		return map[string]any{"changed": n}, nil
+	case "move":
+		/* 把 ids[0] 移到 destination 之前，模拟 RouterOS /move 的排序语义 */
+		if len(ids) == 0 {
+			return nil, apiError("请至少选择一条记录 / no record selected")
+		}
+		from := find(ids[0])
+		destID := fmt.Sprint(values["destination"])
+		to := find(destID)
+		if from < 0 || to < 0 {
+			return nil, apiError("找不到该条目 / record not found")
+		}
+		moving := rows[from]
+		rows = append(rows[:from], rows[from+1:]...)
+		if to > from {
+			to--
+		}
+		if to < 0 {
+			to = 0
+		}
+		if to > len(rows) {
+			to = len(rows)
+		}
+		rows = append(rows, nil)
+		copy(rows[to+1:], rows[to:])
+		rows[to] = moving
+		s.demoRows[devID][section] = rows
+		return map[string]any{"changed": 1}, nil
 	case "run":
 		return nil, apiError("演示模式不能运行脚本 / Demo mode cannot run scripts")
 	}

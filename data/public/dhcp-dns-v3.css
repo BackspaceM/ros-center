@@ -95,3 +95,10 @@
   display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ui-v2 .content.pg-sys .kpi-main { align-items: flex-start; }
+
+/* 数据值加粗：IP 等数据值加粗（字号不变），与接口页 .iv-val 一致；名称(host 富单元格)层次不变 */
+.ui-v2 .content.pg-dhcp .dt .dh-val { font-weight: 600; color: var(--v2-ink); }
+/* 候选1：MAC 与 IP 同行时弱化——灰色常规等宽，IP 保持 .dh-val 加粗 */
+.ui-v2 .content.pg-dhcp .dt .dh-mac {
+  font-family: var(--v2-mono); font-size: 10.5px; font-weight: 400; color: var(--v2-faint);
+}

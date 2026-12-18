@@ -111,7 +111,27 @@
   function canToggle(sec) { return canWrite(sec) && !!sectionDef(sec) && sectionDef(sec).toggle !== false && hasDisabled(sec); }
   function hasDisabled(sec) { return fieldsOf(sec).some((f) => f.key === 'disabled'); }
   function isSingleton(sec) { return SINGLETONS.indexOf(sec) >= 0 || !!(sectionDef(sec) && sectionDef(sec).singleton); }
-  function rows(sec) { return W.data[sec] || []; }
+  function rows(sec) {
+    const base = W.data[sec] || [];
+    /* pppActive 是只读的 /ppp/active 会话表，WireGuard 对端握手不写这张表。
+       这里把「近期握手的 WG 在线对端」合并成虚拟行，让 tab 计数、表格、chips、KPI 口径一致。
+       WG 握手周期约 2 分钟，3 分钟内有握手视为在线。 */
+    if (sec === 'pppActive') {
+      const peers = W.data.wgPeers || [];
+      const extra = peers.filter((p) => !boolOn(p && p.disabled) && handshakeSec(p['last-handshake']) <= 180)
+        .map((p) => ({
+          '.id': 'wg-' + String(p.name || p['.id'] || ''),
+          name: p.name || '—',
+          service: 'WireGuard',
+          address: p.endpoint || p['allowed-address'] || '',
+          'caller-id': p['last-handshake'] || '',
+          uptime: p['last-handshake'] || '',
+          disabled: 'false'
+        }));
+      return base.concat(extra);
+    }
+    return base;
+  }
   function findRow(sec, id) { return rows(sec).find((r) => String(r['.id']) === String(id)) || null; }
   function isOn(r) { return !boolOn(r && r.disabled); }
   function rowLabel(sec, r) {
@@ -209,10 +229,39 @@
     if (mi) return mi + L(' 分钟', 'min');
     return se + L(' 秒', 's');
   }
+  /* 客户端表「在线」列只保留最大单位（3小时4分 → 3 小时），对齐设计稿的简洁样式；完整时长放 title */
+  function uptimeBrief(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return '—';
+    const m = s.match(/^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
+    if (!m || !m[0]) return s;
+    const w = Number(m[1] || 0), d = Number(m[2] || 0), h = Number(m[3] || 0), mi = Number(m[4] || 0), se = Number(m[5] || 0);
+    if (w) return w + L(' 周', 'w');
+    if (d) return (d + Math.round(h / 24)) + L(' 天', 'd');
+    if (h) return h + L(' 小时', 'h');
+    if (mi) return mi + L(' 分钟', 'min');
+    return se + L(' 秒', 's');
+  }
   function radioShort(name) {
     const s = String(name || '—');
     if (s.length <= 9) return s;
     return s.slice(0, 8) + '…';
+  }
+  /* 客户端表「接入点」列主值：优先用射频备注（如"客厅 AP"），其次 SSID，最后接口名。
+     设计稿该列显示位置名 + 协议（如"客厅 AP / 802.11ax"），这里只用真实字段。 */
+  function apDisplayName(r) {
+    const radio = rows('wifi').find((x) => String(x.name) === String(r.interface));
+    const comment = radio && String(radio.comment || '').trim();
+    if (comment) return comment;
+    return String(r.ssid || r.interface || '—');
+  }
+  /* 客户端表「接入点」列副值：优先 SSID（如 Home-5G），其次射频 mode，避免与主值重复 */
+  function apSubName(r) {
+    const radio = rows('wifi').find((x) => String(x.name) === String(r.interface));
+    const main = apDisplayName(r);
+    if (r.ssid && String(r.ssid) !== main) return String(r.ssid);
+    if (radio && radio.mode && String(radio.mode) !== main) return String(radio.mode).toUpperCase();
+    return String(r.interface || '—');
   }
   function maxClientRate(r) {
     return Math.max(rateNum(r['tx-rate']), rateNum(r['rx-rate']));
@@ -503,13 +552,18 @@
   function signalCell(v) {
     const n = signalNum(v);
     const bars = n == null ? 0 : n >= -60 ? 4 : n >= -68 ? 3 : 2;
+    /* 数值与单位之间留空格（-48dBm → -48 dBm），对齐设计稿的清爽排版 */
+    const shown = String(v == null || v === '' ? '—' : v).replace(/(-?\d+)\s*(dBm)/i, '$1 $2');
     return '<div class="sig-cell"><span class="sig ' + (bars === 4 ? '' : bars === 3 ? 'warn' : 'low') + '">' +
-      [0, 1, 2, 3].map((i) => '<i class="' + (i < bars ? 'on' : '') + '"></i>').join('') + '</span><span class="num">' + esc(v || '—') + '</span></div>';
+      [0, 1, 2, 3].map((i) => '<i class="' + (i < bars ? 'on' : '') + '"></i>').join('') + '</span><span class="num">' + esc(shown) + '</span></div>';
   }
   function cellHtml(sec, c, r) {
     const v = r[c.k], k = c.k;
     if (k === 'disabled') return '<span class="status"><span class="dot ' + (isOn(r) ? 'is-green' : 'is-muted') + '"></span>' + esc(isOn(r) ? L('启用', 'Enabled') : L('禁用', 'Disabled')) + '</span>';
     if (k === 'signal') return signalCell(v);
+    /* 服务列：浅灰圆角胶囊 + 全大写（WireGuard→WIREGUARD、l2tp/ipsec→L2TP/IPSEC）。
+       仅展示层转大写，数据原值不变；放在 chain 分支之前以覆盖 service 列。 */
+    if (k === 'service') return '<span class="svc-pill">' + esc(v == null || v === '' ? '—' : v) + '</span>';
     if (SECRET_KEYS.indexOf(k) >= 0 || k === 'public-key') {
       const s = String(v == null ? '' : v);
       return '<span class="mono">' + esc(SECRET_KEYS.indexOf(k) >= 0 ? '••••••••' : (s.length > 14 ? s.slice(0, 6) + '…' + s.slice(-4) : s || '—')) + '</span>';
@@ -546,7 +600,7 @@
     return '<div class="toolbar">' +
       '<label class="field">' + ic('search') + '<input id="wvSearch" placeholder="' + esc(L('搜索名称、地址或备注…', 'Search name, address or comment…')) + '" aria-label="' + esc(L('搜索', 'Search')) + '"></label>' +
       '<div class="chips">' + chips + '</div><span class="spacer"></span>' +
-      '<span class="toolbar-note">' + esc(secPath(sec) || L('真实配置', 'live configuration')) + '</span>' +
+      (sec === 'pppActive' ? '' : '<span class="toolbar-note">' + esc(secPath(sec) || L('真实配置', 'live configuration')) + '</span>') +
       (canWrite(sec) ? '<button class="btn" type="button" data-act="wv-add">' + ic('plus') + esc(L('新增', 'Add')) + '</button>' : '') +
       '</div>';
   }
@@ -568,7 +622,10 @@
     const head = cols.map((c) => '<th class="' + (c.cls === 'r num' ? 'r' : '') + '">' + esc(c.l) + '</th>').join('') + '<th></th>';
     const body = rs.map((r) => '<tr>' + cols.map((c) => '<td class="' + ex(tdClass(c.cls)) + '" data-label="' + esc(c.l) + '">' + cellHtml(sec, c, r) + '</td>').join('') +
       '<td><button class="row-more" type="button" data-act="wv-more" data-sec="' + sec + '" data-id="' + ex(r['.id'] || '') + '" title="' + esc(L('更多', 'More')) + '">' + ic('more') + '</button></td></tr>').join('');
-    const empty = '<tr><td colspan="' + (cols.length + 1) + '" style="text-align:center;color:var(--v2-faint);padding:28px">' + esc(L('暂无数据', 'No data')) + '</td></tr>';
+    const skRow = () => '<tr class="iv-skel">' + cols.map((_, j) => '<td><span class="sk sk-line w' + [55, 40, 70][j % 3] + '"></span></td>').join('') + '<td></td></tr>';
+    const empty = W.loading && !rows(sec).length
+      ? Array.from({ length: 5 }, skRow).join('')
+      : '<tr><td colspan="' + (cols.length + 1) + '" style="text-align:center;color:var(--v2-faint);padding:28px">' + esc(L('暂无数据', 'No data')) + '</td></tr>';
     return '<div class="table-scroll"><table class="dt">' + colgroup + '<thead><tr>' + head + '</tr></thead><tbody>' + (body || empty) + '</tbody></table></div>' +
       '<div class="table-foot"><span>' + esc(L('显示', 'Showing')) + ' ' + rs.length + ' / ' + rows(sec).length + ' ' + esc(L('条', 'entries')) + ' · ' + esc(secTitle(sec)) + '</span><span class="mono">' + esc(relTime(W.loadedAt)) + '</span></div>';
   }
@@ -604,11 +661,11 @@
       const band = bandOfClient(r), rate = maxClientRate(r);
       return '<tr>' +
         '<td><div class="if-name"><span class="if-badge ' + avatarClass(mac || name) + '">' + esc(initialsOf(name, mac)) + '</span>' +
-        '<span><b title="' + esc(name) + '">' + esc(name) + '</b><small>' + esc([band, r.ssid].filter(Boolean).join(' · ') || '—') + '</small></span></div></td>' +
-        '<td><span class="cell"><b>' + esc(r.interface || '—') + '</b><small>' + esc(r.ssid || '—') + '</small></span></td>' +
+        '<span><b title="' + esc(name) + '">' + esc(name) + '</b><small>' + esc(band || '—') + '</small></span></div></td>' +
+        '<td><span class="cell"><b>' + esc(apDisplayName(r)) + '</b><small>' + esc(apSubName(r)) + '</small></span></td>' +
         '<td>' + signalCell(r.signal) + '</td>' +
-        '<td class="r"><span class="cell-num"><b>' + (rate ? rate + ' Mbps' : '—') + '</b><small>' + esc('TX ' + fmtRate(r['tx-rate'] || '—') + ' · RX ' + fmtRate(r['rx-rate'] || '—')) + '</small></span></td>' +
-        '<td><span class="status"><span class="dot is-green"></span>' + esc(uptimeHuman(r.uptime)) + '</span></td>' +
+        '<td class="r"><span class="cell-num" title="' + esc('TX ' + fmtRate(r['tx-rate'] || '—') + ' · RX ' + fmtRate(r['rx-rate'] || '—')) + '"><b>' + (rate ? rate + ' Mbps' : '—') + '</b><small>' + esc(L('协商速率', 'Negotiated rate')) + '</small></span></td>' +
+        '<td><span class="status" title="' + esc(uptimeHuman(r.uptime)) + '"><span class="dot is-green"></span>' + esc(uptimeBrief(r.uptime)) + '</span></td>' +
         '<td><button class="row-more" type="button" data-act="wv-more" data-sec="wifiReg" data-id="' + ex(r['.id'] || '') + '" title="' + esc(L('更多', 'More')) + '">' + ic('more') + '</button></td>' +
         '</tr>';
     }).join('');
@@ -714,26 +771,25 @@
   }
   function tunnelTable() {
     const rs = tunnelRows();
-    const body = rs.map((r) => {
+    const cards = rs.map((r) => {
       const peers = peersOf(r.name);
-      const firstPeer = peers[0];
       const eps = peers.map(endpointText).filter(Boolean);
       const allowed = uniq(peers.map((p) => String(p['allowed-address'] || '')).filter(Boolean));
-      return '<tr>' +
-        '<td><div class="if-name"><span class="if-badge wg">wg</span><span><b>' + esc(r.name || '—') + '</b><small>' + esc(r.comment || 'WireGuard') + '</small></span></div></td>' +
-        '<td><span class="chain">WireGuard</span></td>' +
-        '<td><span class="cell"><b class="mono" title="' + esc(eps[0] || '') + '">' + esc(eps[0] || L('无对端端点', 'No peer endpoint')) + '</b><small title="' + esc(allowed.join(' · ')) + '">' + esc(allowed.slice(0, 2).join(' · ') || (firstPeer ? firstPeer.name : '—')) + '</small></span></td>' +
-        '<td><span class="cell"><b class="mono">' + esc((r['listen-port'] || '—') + ' / UDP') + '</b><small>MTU ' + esc(r.mtu || '—') + '</small></span></td>' +
-        '<td class="r"><span class="num">' + peers.length + '</span></td>' +
-        '<td><span class="status"><span class="dot ' + (isOn(r) ? 'is-green' : 'is-muted') + '"></span>' + esc(isOn(r) ? L('启用', 'Enabled') : L('禁用', 'Disabled')) + '</span></td>' +
-        '<td><button class="row-more" type="button" data-act="wv-more" data-sec="wireguard" data-id="' + ex(r['.id'] || '') + '" title="' + esc(L('更多', 'More')) + '">' + ic('more') + '</button></td>' +
-        '</tr>';
+      const avatars = peers.slice(0, 4).map((p) => '<i class="mini-av">' + esc(String(p.name || '?').trim().charAt(0).toUpperCase()) + '</i>').join('');
+      const sub = [L('WireGuard', 'WireGuard'), r['listen-port'] ? ':' + r['listen-port'] : ''].join('');
+      const endpointHint = eps.length ? eps.join(' · ') : (allowed.length ? allowed.join(' · ') : L('无对端端点', 'No peer endpoint'));
+      return '<div class="ssid-card"><div class="ssid-head">' +
+        '<div class="ssid-name"><b title="' + esc(r.name || '—') + '">' + esc(r.name || '—') + '</b><small>' + esc(r.comment || sub) + '</small></div>' +
+        '<span class="ssid-tools"><span class="badge ' + (isOn(r) ? 'allow' : 'neutral') + '">' + esc(isOn(r) ? L('启用', 'Enabled') : L('禁用', 'Disabled')) + '</span>' +
+        '<button class="row-more" type="button" data-act="wv-more" data-sec="wireguard" data-id="' + ex(r['.id'] || '') + '" title="' + esc(L('更多', 'More')) + '">' + ic('more') + '</button></span></div>' +
+        '<div class="ssid-stats"><div><small>' + esc(L('对端', 'Peers')) + '</small><b>' + peers.length + '</b></div>' +
+        '<div><small>' + esc(L('监听端口', 'Listen')) + '</small><b>' + esc(r['listen-port'] || '—') + '</b></div>' +
+        '<div><small>MTU</small><b>' + esc(r.mtu || '—') + '</b></div></div>' +
+        '<div class="ssid-foot"><span class="clients">' + (avatars || esc(L('暂无对端', 'No peers'))) + '</span>' +
+        '<span class="mono" title="' + esc(endpointHint) + '">' + esc(endpointHint) + '</span></div></div>';
     }).join('');
-    const empty = '<tr><td colspan="7" style="text-align:center;color:var(--v2-faint);padding:28px">' + esc(L('暂无 WireGuard 隧道', 'No WireGuard tunnels')) + '</td></tr>';
-    const labels = [L('隧道', 'Tunnel'), L('类型', 'Type'), L('端点 / 允许网段', 'Endpoint / allowed'), L('监听端口', 'Listen'), L('对端', 'Peers'), L('状态', 'Status'), ''];
-    return '<div class="table-scroll"><table class="dt"><colgroup><col style="width:20%"><col style="width:12%"><col style="width:26%"><col style="width:15%"><col style="width:8%"><col style="width:11%"><col></colgroup>' +
-      '<thead><tr>' + labels.map((l, i) => '<th' + (i === 4 ? ' class="r"' : '') + '>' + esc(l) + '</th>').join('') + '</tr></thead>' +
-      '<tbody>' + (body || empty) + '</tbody></table></div>' +
+    const empty = '<div class="pg-empty" style="padding:24px">' + ic('layers') + '<div>' + esc(L('暂无 WireGuard 隧道', 'No WireGuard tunnels')) + '</div></div>';
+    return '<div class="ssid-grid">' + (cards || empty) + '</div>' +
       '<div class="table-foot"><span>' + esc(rs.length + ' ' + L('条 WireGuard 隧道', 'WireGuard tunnels') + ' · ' + rows('wgPeers').length + ' ' + L('个对端', 'peers')) + '</span>' +
       '<span class="mono">' + esc(relTime(W.loadedAt)) + '</span></div>';
   }
@@ -925,7 +981,7 @@
   /* ---------- VPN：真实实时速率图（state.ifHistory 中的 WireGuard 接口） ---------- */
   function wgTraffic() {
     const names = rows('wireguard').map((r) => String(r.name || '')).filter(Boolean);
-    const hist = (window.state && state.ifHistory) || null;
+    const hist = (typeof state !== 'undefined' && state.ifHistory) || null;
     if (!names.length || !hist || typeof hist.get !== 'function') return { names: names, points: [] };
     const map = new Map();
     names.forEach((n) => {
@@ -1032,9 +1088,20 @@
         clients.length + ' ' + L('台客户端', 'clients')),
     ].join('');
   }
+  /* WireGuard 握手时长（RouterOS 形如 1m50s / 2d3h4m5s）转秒，用于判定对端是否近期在线 */
+  function handshakeSec(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s || /^never$/i.test(s)) return Infinity;
+    const m = s.match(/^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$/i);
+    if (!m || !m[0]) return Infinity;
+    return (Number(m[1]) || 0) * 604800 + (Number(m[2]) || 0) * 86400 + (Number(m[3]) || 0) * 3600
+      + (Number(m[4]) || 0) * 60 + (Number(m[5]) || 0);
+  }
   function vpnKpis() {
     const wg = rows('wireguard'), peers = rows('wgPeers'), secrets = rows('pppSecrets'), active = rows('pppActive'), profiles = rows('pppProfiles');
     const wgOn = wg.filter(isOn).length;
+    /* 在线用户：rows('pppActive') 已合并 PPP 会话 + 近期握手的 WG 在线对端，直接取数即可 */
+    const onlineUsers = active.length;
     return [
       kpiCard('lock', 'violet', L('隧道接口', 'Tunnels'), String(wg.length),
         statusDot(wgOn > 0, L('已启用', 'Enabled'), L('已启用', 'Enabled')),
@@ -1048,10 +1115,10 @@
         statusDot(secrets.filter(isOn).length > 0, L('已启用', 'Enabled'), L('已启用', 'Enabled')),
         L('配置模板', 'Profiles') + ' ' + profiles.length,
         L('来自 /ppp/secret', 'From /ppp/secret')),
-      kpiCard('check', 'teal', L('在线用户', 'Active users'), String(active.length),
-        statusDot(active.length > 0, L('在线', 'Online'), L('在线', 'Online')),
-        L('实时拨号会话', 'Live sessions'),
-        L('来自 /ppp/active', 'From /ppp/active')),
+      kpiCard('check', 'teal', L('在线用户', 'Active users'), String(onlineUsers),
+        statusDot(onlineUsers > 0, L('在线', 'Online'), L('在线', 'Online')),
+        L('实时在线会话', 'Live sessions'),
+        L('实时在线', 'Real-time')),
     ].join('');
   }
   function WG_PEER_LABEL() {
@@ -1174,7 +1241,7 @@
         first ? '<span class="badge ' + (isOn(first) ? 'allow' : 'neutral') + '">' + esc(isOn(first) ? L('已启用', 'Enabled') : L('已禁用', 'Disabled')) + '</span>' : ''),
       miniCard(L('对端配置', 'Peer configuration'), L('端点 / 允许网段', 'Endpoint / allowed address'), peerBody,
         '<span class="badge neutral">' + esc(peers.length + ' ' + L('个对端', 'peers')) + '</span>'),
-      miniCard(L('在线会话', 'Active sessions'), L('来自 /ppp/active', 'From /ppp/active'), tlBody,
+      miniCard(L('在线会话', 'Active sessions'), L('实时在线会话', 'Live sessions'), tlBody,
         '<span class="status"><span class="dot ' + (active.length ? 'is-green' : 'is-muted') + '"></span>' + esc(active.length + ' ' + L('在线', 'online')) + '</span>'),
       miniCard(L('配置检查', 'Configuration check'), L('隧道与账号状态', 'Tunnels and accounts'), checkBody,
         '<span class="status"><span class="dot ' + (wgOn && peers.length ? 'is-green' : 'is-amber') + '"></span>' + esc(wgOn && peers.length ? L('正常', 'OK') : L('待配置', 'Incomplete')) + '</span>'),
@@ -1303,6 +1370,7 @@
     const sigs = clients.map((r) => signalNum(r.signal)).filter((n) => n != null);
     const avg = sigs.length ? Math.round(sigs.reduce((a, b) => a + b, 0) / sigs.length) : null;
     const healthy = avg != null && avg >= -70;
+    const maxRate = clients.map(maxClientRate).filter((n) => n > 0).reduce((a, b) => Math.max(a, b), 0);
     const sub = [authSummary(), bands.join(' · '), (remotes.length || aps.length) + ' ' + L('个接入点', 'access points')].filter(Boolean).join(' · ');
     const status = clients.length
       ? '<span class="status"><span class="dot ' + (healthy ? 'is-green' : 'is-amber') + '"></span>' + esc(healthy ? L('信号良好', 'Healthy signal') : L('信号偏弱', 'Weak signal')) + '</span>'
@@ -1317,6 +1385,19 @@
       '<section class="card span8"><div class="card-head"><div><h2 class="card-title">' + esc(L('无线网络', 'Wireless network')) + '</h2>' +
       '<div class="card-sub">' + esc(sub || L('WiFi 接口 / 安全 / AC / 客户端', 'WiFi / security / AC / clients')) + '</div></div>' +
       '<div style="display:flex;align-items:center;gap:10px">' + status + wvMenuBtn() + '</div></div>' +
+      (function () {
+        /* 摘要条：主角客户端数，进度条按 5 GHz / 2.4 GHz 构成，徽章平均信号，尾注速率+AP 数。 */
+        const n5 = clientsOfBand('5 GHz').length, n24 = clientsOfBand('2.4 GHz').length;
+        const denom = n5 + n24 || 1;
+        const p5 = (n5 / denom * 100).toFixed(1), p24 = (n24 / denom * 100).toFixed(1);
+        return '<div class="bw-summary"><div class="usage-summary"><b>' + clients.length + '</b><span>' + esc(L('台客户端在线', 'clients online')) + '</span>' +
+          '<span class="badge info" style="margin-left:auto">' + (avg == null ? '—' : avg + ' dBm') + '</span></div>' +
+          '<div class="usage-bar" style="height:7px;margin:10px 0 8px"><i style="width:' + p5 + '%;background:var(--v2-accent)"></i><i style="width:' + p24 + '%;background:var(--v2-violet)"></i></div>' +
+          '<div class="bw-legend"><span><i style="background:var(--v2-accent)"></i>5 GHz <b>' + n5 + '</b></span>' +
+          '<span><i style="background:var(--v2-violet)"></i>2.4 GHz <b>' + n24 + '</b></span>' +
+          '<span style="margin-left:auto">' + esc(L('峰值', 'Peak') + ' ' + (maxRate ? maxRate + ' Mbps' : '—') + ' · ' + (remotes.length || aps.length) + ' ' + L('个 AP', 'access points')) + '</span></div>' +
+          '<div class="sub-note" style="margin-top:10px">' + esc(clients.length ? (healthy ? L('信号良好', 'Healthy signal') : L('信号偏弱', 'Weak signal')) : L('等待客户端', 'Waiting for clients')) + '</div></div>';
+      })() +
       tabsHtml(WIRELESS_SECS) +
       '<div class="tab-panel on" data-panel="' + W.section + '">' + panelBody(W.section) + '</div>' +
       '</section>' +
@@ -1337,12 +1418,22 @@
       '<section class="card"><div class="card-head"><div><h2 class="card-title">' + esc(L('VPN 隧道', 'VPN tunnels')) + '</h2>' +
       '<div class="card-sub">' + esc('WireGuard · PPP · ' + wg.length + L(' 条隧道', ' tunnels') + ' · ' + peers.length + L(' 个对端', ' peers')) + '</div></div>' +
       '<div style="display:flex;align-items:center;gap:10px"><span class="status"><span class="dot ' + (wgOn ? 'is-green' : 'is-muted') + '"></span>' + esc(wgOn + ' ' + L('条已启用', 'enabled')) + '</span>' + wvMenuBtn() + '</div></div>' +
-      '<div class="tunnel-strip">' +
-      '<div class="tunnel-k"><small>' + esc(L('监听端口', 'Listen port')) + '</small><b>' + esc(ports.join(' · ') || '—') + '</b></div>' +
-      '<div class="tunnel-k"><small>' + esc(L('隧道接口', 'Tunnels')) + '</small><b>' + wg.length + '</b></div>' +
-      '<div class="tunnel-k"><small>' + esc(L('对端', 'Peers')) + '</small><b>' + peers.length + '</b></div>' +
-      '<div class="tunnel-k"><small>' + esc(L('PPP 账号', 'PPP secrets')) + '</small><b>' + secrets.length + '</b></div>' +
-      '<span class="badge ' + (wgOn ? 'allow' : 'neutral') + '">' + esc(wgOn ? L('隧道已启用', 'Tunnels enabled') : L('未启用', 'Disabled')) + '</span></div>' +
+      (function () {
+        /* 摘要条：主角在线用户数（PPP 会话 + 近期握手 WG 对端），
+           进度条按 PPP / WireGuard 构成，徽章隧道数，尾注对端数+PPP 账号数。 */
+        const online = active.length;
+        const wgOnline = active.filter((r) => r.service === 'WireGuard').length;
+        const pppOnline = online - wgOnline;
+        const denom = online || 1;
+        const pppPct = (pppOnline / denom * 100).toFixed(1), wgPct = (wgOnline / denom * 100).toFixed(1);
+        return '<div class="bw-summary"><div class="usage-summary"><b>' + online + '</b><span>' + esc(L('位在线用户', 'active users')) + '</span>' +
+          '<span class="badge info" style="margin-left:auto">' + wg.length + ' ' + esc(L('条隧道', 'tunnels')) + '</span></div>' +
+          '<div class="usage-bar" style="height:7px;margin:10px 0 8px"><i style="width:' + pppPct + '%;background:var(--v2-accent)"></i><i style="width:' + wgPct + '%;background:var(--v2-teal)"></i></div>' +
+          '<div class="bw-legend"><span><i style="background:var(--v2-accent)"></i>PPP <b>' + pppOnline + '</b></span>' +
+          '<span><i style="background:var(--v2-teal)"></i>WireGuard <b>' + wgOnline + '</b></span>' +
+          '<span style="margin-left:auto">' + peers.length + ' ' + esc(L('个对端', 'peers')) + ' · ' + secrets.length + ' ' + esc(L('个 PPP 账号', 'PPP secrets')) + '</span></div>' +
+          '<div class="sub-note" style="margin-top:10px">' + esc(L('监听端口', 'Listen port') + ' ' + (ports.join(' · ') || '—') + ' · ' + (wgOn ? L('隧道已启用', 'Tunnels enabled') : L('未启用', 'Disabled'))) + '</div></div>';
+      })() +
       tabsHtml(VPN_SECS) +
       '<div class="tab-panel on" data-panel="' + W.section + '">' + panelBody(W.section) + '</div>' +
       '</section>' +

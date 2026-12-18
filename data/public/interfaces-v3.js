@@ -49,7 +49,56 @@
   const IV = {
     tab: 'ifaces', addrTab: 'addrs', q: '', aq: '', filter: 'all',
     data: {}, loadedAt: 0, ifLoadedAt: 0, loading: false, pending: false, err: '', ipRates: [],
+    spark: {}, sparkAt: 0,
+    sparkLive: {}, /* 每秒滚动的实时缓冲，优先于历史序列驱动迷你图 */
   };
+
+  /* ---------- 接口走势：实时缓冲优先，历史序列兜底 ---------- */
+  function sparkValues(name) {
+    const live = IV.sparkLive[name];
+    if (live && live.length >= 2) return live;
+    const s = IV.spark[name];
+    if (!s || s.length < 2) return [];
+    return s;
+  }
+  function downsample(arr, n) {
+    if (!arr || arr.length <= n) return arr || [];
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(arr[Math.floor(i * arr.length / n)]);
+    return out;
+  }
+  async function loadSpark() {
+    try {
+      const d = await api('/api/history?range=1h');
+      const pts = (d && d.points) || [];
+      const map = {};
+      pts.forEach((p) => {
+        const per = p.per || {};
+        Object.keys(per).forEach((name) => {
+          const v = num(per[name].rx) + num(per[name].tx);
+          (map[name] || (map[name] = [])).push(v);
+        });
+      });
+      Object.keys(map).forEach((k) => { map[k] = downsample(map[k], 24); });
+      IV.spark = map;
+      /* 首次用历史序列初始化实时缓冲，之后updateLive每秒滚动，不再被历史重载覆盖 */
+      Object.keys(map).forEach((k) => { if (!IV.sparkLive[k]) IV.sparkLive[k] = map[k].slice(); });
+      IV.sparkAt = Date.now();
+    } catch (e) { IV.spark = {}; }
+  }
+  function sparkSvg(vals) {
+    if (!vals || vals.length < 2) return '';
+    const w = 60, h = 15;
+    const max = Math.max.apply(null, vals) || 1;
+    const pts = vals.map((v, i) => ((i / (vals.length - 1)) * w).toFixed(1) + ',' + (h - (v / max) * (h - 2) - 1).toFixed(1)).join(' ');
+    return `<svg class="iv-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.4" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+  function sparkCard(name, vals) {
+    const peak = Math.max.apply(null, vals);
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const cur = vals[vals.length - 1];
+    return `<span class="iv-spark-card"><b>${ex(name)} · ${esc(L('实时走势', 'Live trend'))}</b><i>${esc(L('峰值', 'Peak'))} ${ex(fmtRate(peak))}</i><i>${esc(L('均值', 'Avg'))} ${ex(fmtRate(avg))}</i><i>${esc(L('当前', 'Now'))} ${ex(fmtRate(cur))}</i></span>`;
+  }
 
   /* ---------- 加载：接口优先出，其余 section 并行 ---------- */
   async function loadAll(force) {
@@ -63,12 +112,14 @@
     const rest = Promise.all(ALL_SECTIONS.slice(1).map(req));
     /* 与拓扑/IP监控共用全局速率源，不再单独请求 /api/ip-rates */
     const ipr = typeof window.loadRateData === 'function' ? window.loadRateData().then(() => null) : Promise.resolve(null);
+    /* 近 1 小时接口走势，与其余请求并发 */
+    const spr = loadSpark();
     try {
       const r = await prio;
       if (r && Array.isArray(r.rows)) { IV.data.interfaces = r.rows; IV.ifLoadedAt = Date.now(); }
       IV.err = '';
       if (firstLoad && state.section === 'interfacesCenter') paint(); /* 接口数据先渲染 */
-      const [results] = await Promise.all([rest, ipr]);
+      const [results] = await Promise.all([rest, ipr, spr]);
       ALL_SECTIONS.slice(1).forEach((s, i) => { IV.data[s] = (results[i] && results[i].rows) || []; });
       IV.ipRates = (state.ipRatesRows || []).slice();
       IV.loadedAt = Date.now();
@@ -363,9 +414,9 @@
   /* ---------- 面板 ---------- */
   function ifacesPanel() {
     if (!IV.ifLoadedAt && !(IV.data.interfaces || []).length && !liveIfaces().length) {
-      const head = `<colgroup><col style="width:25%"><col style="width:9%"><col style="width:21%"><col style="width:13%"><col style="width:13%"><col style="width:13%"><col></colgroup>
-        <thead><tr><th>${esc(L('接口', 'Interface'))}</th><th>${esc(L('状态', 'Status'))}</th><th>${esc(L('地址', 'Address'))}</th><th class="r">${esc(L('下行', 'RX'))}</th><th class="r">${esc(L('上行', 'TX'))}</th><th class="r">${esc(L('累计', 'Total'))}</th><th></th></tr></thead>`;
-      return `<div class="table-scroll"><table class="dt">${head}<tbody>${skeletonRows(6, 6)}</tbody></table></div>`;
+      const head = `<colgroup><col style="width:25%"><col style="width:9%"><col style="width:21%"><col style="width:16%"><col style="width:13%"><col></colgroup>
+        <thead><tr><th>${esc(L('接口', 'Interface'))}</th><th>${esc(L('状态', 'Status'))}</th><th>${esc(L('地址', 'Address'))}</th><th class="r">${esc(L('实时速率', 'Live rate'))}</th><th class="r">${esc(L('累计', 'Total'))}</th><th></th></tr></thead>`;
+      return `<div class="table-scroll"><table class="dt">${head}<tbody>${skeletonRows(6, 5)}</tbody></table></div>`;
     }
     const rows = ifaceRows();
     const body = rows.map((r) => {
@@ -376,18 +427,20 @@
       const addrSub = a.v4.length + a.v6.length ? (a.v4.length + a.v6.length) + ' ' + L('个地址', 'addresses') : (r.comment || r.type || '');
       const rx = fmtRate(live.rxBps), tx = fmtRate(live.txBps);
       const total = (live.rxBytes == null && live.txBytes == null) ? '—' : fmtBytes(num(live.rxBytes) + num(live.txBytes));
+      const vals = sparkValues(name);
+      const spark = vals.length > 1 ? `<span class="iv-spark-wrap" data-iv-spark="${ex(name)}">${sparkSvg(vals)}${sparkCard(name, vals)}</span>` : '';
       return `<tr>
         <td><div class="if-name">${ifaceBadge(name, r.type)}<div><b>${ex(name)}</b><small>${ex(r.type || 'Ethernet')} · MTU ${ex(r.mtu || '1500')}</small></div></div></td>
         <td><span class="status"><span class="dot ${st.d}"></span>${st.t}</span></td>
         <td><div class="cell"><b class="addr">${ex(addr)}</b><small>${ex(addrSub)}</small></div></td>
-        <td class="r num" data-iv-rx="${ex(name)}">${ex(rx)}</td><td class="r num" data-iv-tx="${ex(name)}">${ex(tx)}</td><td class="r num" data-iv-total="${ex(name)}">${ex(total)}</td>
+        <td class="r" data-iv-rate="${ex(name)}"><div class="cell-num"><b class="rate-down">↓ ${ex(rx)}</b><small class="rate-up">↑ ${ex(tx)}</small></div>${spark}</td><td class="r num" data-iv-total="${ex(name)}">${ex(total)}</td>
         <td><button class="row-more" type="button" data-act="iv-more" data-tab="ifaces" data-id="${ex(r['.id'] || '')}" data-name="${ex(name)}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td>
       </tr>`;
     }).join('');
     return `<div class="table-scroll"><table class="dt">
-      <colgroup><col style="width:25%"><col style="width:9%"><col style="width:21%"><col style="width:13%"><col style="width:13%"><col style="width:13%"><col></colgroup>
-      <thead><tr><th>${esc(L('接口', 'Interface'))}</th><th>${esc(L('状态', 'Status'))}</th><th>${esc(L('地址', 'Address'))}</th><th class="r">${esc(L('下行', 'RX'))}</th><th class="r">${esc(L('上行', 'TX'))}</th><th class="r">${esc(L('累计', 'Total'))}</th><th></th></tr></thead>
-      <tbody>${body || `<tr><td colspan="7" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无接口', 'No interfaces'))}</td></tr>`}</tbody></table></div>
+      <colgroup><col style="width:25%"><col style="width:9%"><col style="width:21%"><col style="width:16%"><col style="width:13%"><col></colgroup>
+      <thead><tr><th>${esc(L('接口', 'Interface'))}</th><th>${esc(L('状态', 'Status'))}</th><th>${esc(L('地址', 'Address'))}</th><th class="r">${esc(L('实时速率', 'Live rate'))}</th><th class="r">${esc(L('累计', 'Total'))}</th><th></th></tr></thead>
+      <tbody>${body || `<tr><td colspan="6" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无接口', 'No interfaces'))}</td></tr>`}</tbody></table></div>
       ${footFor('ifaces', rows)}`;
   }
   function bridgePanel(rows) {
@@ -426,7 +479,7 @@
       const dynamic = r.dynamic === 'true' || r.dynamic === true;
       const disabled = r.disabled === 'true' || r.disabled === true;
       return `<tr>
-        <td><span class="addr mono">${esc(r.address || '—')}</span></td>
+        <td><span class="addr mono iv-val">${esc(r.address || '—')}</span></td>
         <td><span class="chain">${esc(r.interface || '—')}</span></td>
         <td><span class="badge ${dynamic ? 'teal' : 'info'}">${esc(dynamic ? L('动态', 'Dynamic') : L('静态', 'Static'))}</span></td>
         <td><span class="status"><span class="dot ${disabled ? 'is-muted' : 'is-green'}"></span>${esc(disabled ? L('已禁用', 'Disabled') : L('已启用', 'Enabled'))}</span></td>
@@ -446,10 +499,16 @@
       return `<div class="table-scroll"><table class="dt"><thead><tr>${cols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead>
         <tbody>${skeletonRows(5, cols.length)}</tbody></table></div>`;
     }
+    /* 数据值字段（地址/名称/范围/设备名）加粗；MAC 与 IP 同行时退为灰色常规等宽，避免两个值都粗；
+       接口列做灰色胶囊，与 IPv4 地址卡片一致。布尔值/状态/平台等仍为常规字重。 */
+    const IV_VAL = ['address', 'name', 'ranges', 'identity'];
     const body = rows.map((r) => `<tr>${cols.map(([k]) => {
       let v = r[k];
       if (v === 'true') v = L('是', 'Yes'); else if (v === 'false') v = L('否', 'No');
-      return `<td data-label="${esc(k)}"><span class="${k === 'address' || k === 'mac-address' ? 'mono' : ''}">${ex(v == null || v === '' ? '—' : v)}</span></td>`;
+      if (k === 'interface') return `<td data-label="${esc(k)}"><span class="chain">${ex(v == null || v === '' ? '—' : v)}</span></td>`;
+      if (k === 'mac-address') return `<td data-label="${esc(k)}"><span class="iv-mac">${ex(v == null || v === '' ? '—' : v)}</span></td>`;
+      const cls = [k === 'address' ? 'mono' : '', IV_VAL.indexOf(k) >= 0 ? 'iv-val' : ''].filter(Boolean).join(' ');
+      return `<td data-label="${esc(k)}"><span${cls ? ' class="' + cls + '"' : ''}>${ex(v == null || v === '' ? '—' : v)}</span></td>`;
     }).join('')}<td><button class="row-more" type="button" data-act="iv-more" data-tab="${esc(tab)}" data-id="${ex(r['.id'] || '')}" data-name="${ex(r.name || r.address || '')}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td></tr>`).join('');
     return `<div class="table-scroll"><table class="dt"><thead><tr>${cols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th></th></tr></thead>
       <tbody>${body || `<tr><td colspan="${cols.length + 1}" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无数据', 'No data'))}</td></tr>`}</tbody></table></div>
@@ -546,17 +605,23 @@
       <div class="card-head"><div><h2 class="card-title">${esc(L('WAN 连接', 'WAN connection'))}</h2>
         <div class="card-sub">${esc(L('已勾选的 WAN / WAN6 口', 'WAN / WAN6 marked in Interfaces'))}</div></div>
         <span class="status"><span class="dot ${up ? 'is-green' : 'is-muted'}"></span>${up}/${items.length} ${esc(L('已连接', 'up'))}</span></div>
-      <div class="rail-body"><div class="iv-wan-list${items.length > 2 ? ' dense' : ''}">
-        ${items.map((x) => `<div class="iv-wan-item">
-          <div class="iv-wan-top"><span class="dot ${x.connected ? 'is-green' : 'is-muted'}"></span><b title="${ex(x.name)}">${ex(x.name)}</b>
-            <span class="iv-wan-kind">${esc(roleTag(x))}</span>
-            <span class="iv-wan-live" data-iv-wan-rate="${ex(x.name)}">↓ ${fmtRate(x.live.rxBps)} · ↑ ${fmtRate(x.live.txBps)}</span></div>
-          ${x.all.length
-            ? x.all.map((a) => `<div class="iv-wan-detail"><span>${esc(kindOf(a))}</span><b class="mono" title="${ex(a.address)}">${ex(a.address)}</b></div>`).join('')
-            : `<div class="iv-wan-detail"><span>${esc(x.role === 'wan6' ? 'WAN6' : 'WAN')}</span><b class="mono">${esc(noAddrNote(x))}</b></div>`}
-          <div class="iv-wan-detail"><span>${esc(stText(x))}</span><b>${esc(x.all.length ? (x.role === 'wan6' ? L('公网 IPv6', 'Public IPv6') : (isPrivateIp(x.ip) ? L('私网', 'Private') : L('公网', 'Public'))) : '—')} · MTU ${ex(x.row.mtu || '—')}</b></div>
-        </div>`).join('')}
-      </div></div></section>`;
+      <div class="ssid-grid" style="grid-template-columns:1fr;padding:12px 14px 14px">
+        ${items.map((x) => {
+          const isV6 = String(x.ip).indexOf(':') >= 0;
+          const kind = x.all.length ? kindOf({ ip: x.ip, v6: isV6 }) : (x.role === 'wan6' ? L('公网 IPv6', 'Public IPv6') : L('公网 IPv4', 'Public IPv4'));
+          const addrMain = x.all.length ? x.ip : (x.role === 'wan6' ? L('公网 IPv6', 'Public IPv6') : L('公网 IPv4', 'Public IPv4'));
+          return `<div class="ssid-card"><div class="ssid-head"><span class="ssid-ico">${ic('globe')}</span>
+            <div class="ssid-name"><b title="${ex(x.name)}">${ex(x.name)}</b><small>${esc(String(x.row.type || '—'))} · ${esc(x.dynamic ? L('动态获取', 'Dynamic') : L('静态配置', 'Static'))}</small></div>
+            <span class="badge ${x.connected ? 'allow' : 'neutral'}">${esc(stText(x))}</span></div>
+            <div class="ssid-stats wan-stats" style="grid-template-columns:1fr;gap:8px">
+              <div class="wan-addr"><small>${esc(L('地址', 'Address'))}</small><b class="mono" style="font-size:${isV6 ? '10.5' : '12'}px;overflow-wrap:anywhere;word-break:break-all;white-space:normal;line-height:1.45" title="${ex(x.all.map((a) => a.address).join(' · ') || x.ip)}">${ex(addrMain)}</b></div>
+              <div class="wan-rates"><div><small>${esc(L('下行', 'RX'))}</small><b data-iv-wan-rx="${ex(x.name)}">${fmtRate(x.live.rxBps)}</b></div><div><small>${esc(L('上行', 'TX'))}</small><b data-iv-wan-tx="${ex(x.name)}">${fmtRate(x.live.txBps)}</b></div></div>
+            </div>
+            <div class="ssid-foot"><span>${esc(roleTag(x))} · ${esc(kind)}</span><span>MTU ${ex(x.row.mtu || '—')}</span></div></div>`;
+        }).join('')}
+      </div>
+      <div class="table-foot"><span>${esc(L('在接口三点菜单中勾选 WAN / WAN6 口', 'Mark a WAN / WAN6 in the interface row menu'))}</span></div>
+    </section>`;
   }
   function errCard() {
     /* 两路数据按接口名合并、逐字段取最大值：
@@ -651,6 +716,36 @@
     }).join('');
   }
 
+  /* 接口负载排行：按每个接口实时速率（rx+tx）降序取 TOP3。
+     与顶部 KPI「实时速率」不重复——这里回答的是「带宽被谁吃掉」。 */
+  function topLoad() {
+    const ifs = liveIfaces();
+    if (!ifs.length) return null;
+    const rows = ifs.map((i) => ({ name: i.name || '—', rate: num(i.rxBps) + num(i.txBps) }))
+      .filter((x) => x.rate > 0).sort((a, b) => b.rate - a.rate);
+    if (!rows.length) return null;
+    const total = rows.reduce((s, x) => s + x.rate, 0);
+    return { rows: rows.slice(0, 3), total, top: rows[0] };
+  }
+  function loadRankInner() {
+    const t = topLoad();
+    if (!t) {
+      return '<div class="usage-summary"><b>—</b><span>' + esc(L('等待接口速率采样', 'Waiting for samples')) + '</span></div>' +
+        '<div class="ivrank-empty">' + esc(L('暂无实时速率数据', 'No live rate data yet')) + '</div>';
+    }
+    const max = t.top.rate || 1;
+    const topPct = Math.round(t.top.rate / t.total * 100);
+    const color = ['var(--v2-accent)', 'var(--v2-teal)', 'var(--v2-violet)'];
+    const bars = t.rows.map((x, idx) => '<div class="ivrank-row">' +
+      '<span class="ivrank-name mono">' + ex(x.name) + '</span>' +
+      '<span class="ivrank-track"><i style="width:' + (x.rate / max * 100).toFixed(1) + '%;background:' + color[idx] + '"></i></span>' +
+      '<b class="ivrank-val">' + ex(fmtRate(x.rate)) + '</b></div>').join('');
+    return '<div class="usage-summary"><b>' + topPct + '%</b>' +
+      '<span>' + ex(t.top.name) + ' · ' + esc(L('最忙接口', 'busiest')) + '</span>' +
+      '<span class="badge info" style="margin-left:auto">TOP 3</span></div>' +
+      '<div class="ivrank-list">' + bars + '</div>';
+  }
+
   function html() {
     const r = rateSources();
     /* 页头副标题：与 DHCP 页同款口径，切页时不突兀。 */
@@ -671,8 +766,9 @@
       ${kpisHtml(r)}
       <div class="span8 iv-main-col">
         <section class="card iv-card-ifaces"><div class="card-head"><div><h2 class="card-title">${esc(L('接口列表', 'Interface list'))}</h2>
-          <div class="card-sub">${esc(L('接口 / 桥接', 'Interfaces / bridge'))}</div></div>
+          <div class="card-sub">${esc(L('接口 / 桥接 / VLAN', 'Interfaces / bridge / VLAN'))}</div></div>
           <button class="btn icon-only" type="button" data-act="iv-menu" title="${esc(L('表格选项', 'Table options'))}" aria-label="${esc(L('表格选项', 'Table options'))}">${ic('more')}</button></div>
+          <div class="bw-summary"><div id="ivLoadRank">${loadRankInner()}</div></div>
           <div class="panel-tabs" data-tabs>${ifaceTabsHtml()}</div>
           <div class="tab-panel on">${toolbarHtml('if')}${IV.tab === 'ifaces' ? ifacesPanel() : bridgePanel(bridgePortRows())}</div>
         </section>
@@ -695,15 +791,27 @@
     setText('ivRateMain', f.split(' ')[0]);
     setText('ivRateUnit', f.split(' ')[1]);
     setText('ivRateFoot', 'RX ' + fmtRate(r.rx) + ' · TX ' + fmtRate(r.tx));
-    /* 表格内每个接口的下行 / 上行 / 累计跟随快照逐帧刷新，不必等整表重绘 */
+    /* 接口列表卡片负载排行同步刷新（整个 innerHTML 重建，项少、每秒一次，开销可忽略） */
+    const rank = $('ivLoadRank');
+    if (rank) rank.innerHTML = loadRankInner();
+    /* 表格内每个接口的实时速率（↑/↓ 两行）/ 累计跟随快照逐帧刷新，不必等整表重绘 */
     const byName = new Map(liveIfaces().map((i) => [i.name, i]));
-    document.querySelectorAll('[data-iv-rx]').forEach((td) => {
-      const i = byName.get(td.dataset.ivRx);
-      if (i) td.textContent = fmtRate(i.rxBps);
-    });
-    document.querySelectorAll('[data-iv-tx]').forEach((td) => {
-      const i = byName.get(td.dataset.ivTx);
-      if (i) td.textContent = fmtRate(i.txBps);
+    document.querySelectorAll('[data-iv-rate]').forEach((td) => {
+      const i = byName.get(td.dataset.ivRate);
+      if (!i) return;
+      const down = td.querySelector('.rate-down'), up = td.querySelector('.rate-up');
+      if (down) down.textContent = '↓ ' + fmtRate(i.rxBps);
+      if (up) up.textContent = '↑ ' + fmtRate(i.txBps);
+      /* 迷你走势线每秒滚动一格：把当前速率追加进实时缓冲，定点重绘 SVG 与悬停卡 */
+      const wrap = td.querySelector('.iv-spark-wrap');
+      if (wrap) {
+        const name = td.dataset.ivRate;
+        let s = IV.sparkLive[name];
+        if (!s) s = IV.sparkLive[name] = [];
+        s.push(num(i.rxBps) + num(i.txBps));
+        if (s.length > 24) s.shift();
+        if (s.length >= 2) wrap.innerHTML = sparkSvg(s) + sparkCard(name, s);
+      }
     });
     document.querySelectorAll('[data-iv-total]').forEach((td) => {
       const i = byName.get(td.dataset.ivTotal);
@@ -712,10 +820,14 @@
     const name = wanName(), li = liveIfaces().find((i) => i.name === name);
     setText('ivWanRx', fmtRate(li ? li.rxBps : 0));
     setText('ivWanTx', fmtRate(li ? li.txBps : 0));
-    /* 多 WAN 卡片：每条 WAN 的实时速率跟随快照刷新 */
-    document.querySelectorAll('[data-iv-wan-rate]').forEach((n) => {
-      const i = byName.get(n.dataset.ivWanRate);
-      if (i) n.textContent = '↓ ' + fmtRate(i.rxBps) + ' · ↑ ' + fmtRate(i.txBps);
+    /* 多 WAN 卡片：每条 WAN 的下行 / 上行跟随快照刷新 */
+    document.querySelectorAll('[data-iv-wan-rx]').forEach((n) => {
+      const i = byName.get(n.dataset.ivWanRx);
+      if (i) n.textContent = fmtRate(i.rxBps);
+    });
+    document.querySelectorAll('[data-iv-wan-tx]').forEach((n) => {
+      const i = byName.get(n.dataset.ivWanTx);
+      if (i) n.textContent = fmtRate(i.txBps);
     });
   }
   function focusInput(id) { const n = $(id); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }

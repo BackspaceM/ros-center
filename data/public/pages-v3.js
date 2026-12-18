@@ -126,7 +126,7 @@
         <td><span class="log-time">${ex(fmtTs(e.ts))}</span></td>
         <td><span class="level ${lv.cls}"><span class="dot"></span>${esc(L(lv.zh, lv.en))}</span></td>
         <td><span class="topic ${evCls}">${ex(ev)}</span></td>
-        <td><span class="log-msg pg-log-msg">${ex(msg)}</span></td>
+        <td><span class="rf-expand log-msg pg-log-msg"><span class="rf-expand-text">${ex(msg)}</span><span class="rf-expand-more" data-rf-expand data-more="${esc(L('展开', 'More'))}" data-less="${esc(L('收起', 'Less'))}">${esc(L('展开', 'More'))}</span></span></td>
       </tr>`;
     }).join('');
     return `<div class="table-scroll"><table class="dt dense log-table pg-log-table pg-audit-table">
@@ -259,7 +259,7 @@
     enterprise: L('员工行为 · DPI 洞察', 'Employee activity · DPI insight'),
   };
   /* 通知中心：类别分组表格。每个大类一行，点击行弹出该大类的类别设置（等级 + 是否进入通知中心）。 */
-  const BELL_DEFAULT_KINDS = ['device-offline', 'link-quality', 'firmware-update', 'firewall-drop', 'audit', 'log-recovered'];
+  const BELL_DEFAULT_KINDS = ['device-offline', 'link-quality', 'firmware-update', 'audit', 'log-recovered'];
   function bellDefaultOn(kind) { return BELL_DEFAULT_KINDS.indexOf(kind) >= 0; }
   const BELL_GROUP_SHORT = {
     system: L('系统通知', 'System'), family: L('家庭成员行为', 'Family activity'), enterprise: L('员工行为', 'Employee activity'),
@@ -465,7 +465,7 @@
     const rows = chans.map((c) => `<tr data-act="row-open" data-row="notify" data-id="${ex(c.id)}" title="${esc(L('点击编辑', 'Click to edit'))}">
       <td><div class="if-name">${notifyTypeIcon(c.type)}<span class="cell"><b>${ex(c.name || notifyTypeName(c.type))}</b><small>${ex(notifyTypeName(c.type))}</small></span></div></td>
       <td data-label="${esc(L('是否启用', 'Enabled'))}"><label class="nt-toggle" data-act="notify-toggle" data-id="${ex(c.id)}" title="${esc(c.enabled ? L('点击停用', 'Click to disable') : L('点击启用', 'Click to enable'))}"><input type="checkbox"${c.enabled ? ' checked' : ''}><span class="sw-rail"></span></label></td>
-      <td class="row-actions-cell" data-label="${esc(L('操作', 'Actions'))}"><button class="row-more" type="button" data-act="notify-more" data-id="${ex(c.id)}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td></tr>`).join('');
+      <td class="row-actions-cell" data-label="${esc(L('操作', 'Actions'))}"><span class="nt-actions"><button class="row-more" type="button" data-act="notify-more" data-id="${ex(c.id)}" title="${esc(L('更多', 'More'))}">${ic('more')}</button><button class="row-more nt-del" type="button" data-act="notify-del" data-id="${ex(c.id)}" title="${esc(L('删除', 'Delete'))}">${ic('trash')}</button></span></td></tr>`).join('');
     const defs = N.allKindDefs || N.kindDefs || [];
     return `<section class="card pg-notify-card">
       <div class="card-head"><div><h2 class="card-title">${ic('bell')}${esc(L('通知', 'Notifications'))}</h2>
@@ -487,8 +487,8 @@
           <span class="toolbar-note">${esc(L('点击分类行选择哪些通知推送、以及对应等级 · 修改即时保存', 'Click a group row to choose which types push and their levels · saved instantly'))}</span>`}
         </div>
         ${pushSub === 'channels' ? `
-        <div class="table-scroll"><table class="dt"><colgroup><col><col style="width:100px"><col style="width:34px"></colgroup>
-          <thead><tr><th>${esc(L('渠道', 'Channel'))}</th><th>${esc(L('是否启用', 'Enabled'))}</th><th></th></tr></thead>
+        <div class="table-scroll"><table class="dt"><colgroup><col><col style="width:100px"><col style="width:74px"></colgroup>
+          <thead><tr><th>${esc(L('渠道', 'Channel'))}</th><th>${esc(L('是否启用', 'Enabled'))}</th><th>${esc(L('操作', 'Actions'))}</th></tr></thead>
           <tbody>${rows || `<tr><td colspan="3" style="text-align:center;color:var(--v2-faint);padding:24px">${esc(L('暂无渠道 · 点击「添加渠道」开始', 'No channels · click "Add channel" to start'))}</td></tr>`}</tbody></table></div>
         <div class="table-foot"><span>${onCount} / ${chans.length} ${esc(L('个渠道已启用', 'channels enabled'))}</span><span>${esc(L('事件去重 30 分钟 · 已推送', 'Dedup 30 min · sent'))} ${N.sent || 0}</span></div>` : `
         ${notifyRuleGroupTableHtml()}
@@ -545,6 +545,18 @@
       note: notifyMask + L(' 表示已配置但隐藏。保存前可点「测试发送」验证。', ' means configured but hidden. Use "Send test" to verify before saving.'),
       fields, submitLabel: cur ? L('保存修改', 'Save changes') : L('添加', 'Add'),
       onMount(m) {
+        /* 编辑已有渠道时，在弹窗底部放一个显式删除按钮；新增时不显示。 */
+        if (cur) {
+          const foot = m.querySelector('.ui-modal-foot');
+          if (foot) {
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'ui-btn danger';
+            del.textContent = L('删除', 'Delete');
+            del.addEventListener('click', () => notifyDel(cur.id));
+            foot.insertBefore(del, foot.firstChild);
+          }
+        }
         const apply = () => {
           const sel = m.querySelector('[name="type"]');
           const v = sel ? sel.value : t;
@@ -1453,7 +1465,7 @@
       const ts = f.ts ? fmtTs(f.ts) : (f.created || '—');
       const isSys = f.type === 'system';
       return `<tr>
-        <td data-label="${esc(L('备份文件', 'Backup file'))}"><span class="mono" style="font-size:10.5px">${ex(f.name)}</span></td>
+        <td data-label="${esc(L('备份文件', 'Backup file'))}"><span class="cell"><b>${ex(f.name)}</b><small>${esc(isSys ? L('系统备份', 'System') : L('配置备份', 'Config'))} · ${esc(f.method === 'auto' ? L('自动', 'Auto') : L('手动', 'Manual'))}</small></span></td>
         <td data-label="${esc(L('设备', 'Device'))}"><span class="chain">${ex(f.deviceName || '—')}</span></td>
         <td data-label="${esc(L('时间', 'Time'))}"><span class="num">${ex(ts)}</span></td>
         <td class="r" data-label="${esc(L('大小', 'Size'))}"><span class="num">${ex(fmtSize(f.size))}</span></td>
@@ -2953,12 +2965,14 @@
   function tokenRowsHtml() {
     const rows = WEBUI.tokens || [];
     if (!rows.length) return emptyBox(L('暂无令牌', 'No tokens'), L('创建一个 Bearer 令牌供外部脚本调用本 webUI', 'Create a Bearer token for external API calls'));
-    return `<div class="table-scroll"><table class="dt"><colgroup><col style="width:92px"><col><col style="width:130px"><col style="width:104px"><col style="width:104px"><col style="width:64px"></colgroup>
-      <thead><tr><th>${esc(L('前缀', 'Prefix'))}</th><th>${esc(L('名称', 'Name'))}</th><th>${esc(L('权限范围', 'Scopes'))}</th><th>${esc(L('创建', 'Created'))}</th><th>${esc(L('到期', 'Expires'))}</th><th></th></tr></thead>
+    return `<div class="table-scroll"><table class="dt"><colgroup><col style="width:190px"><col style="width:130px"><col style="width:120px"><col style="width:120px"><col style="width:64px"></colgroup>
+      <thead><tr><th>${esc(L('前缀 / 名称', 'Prefix / name'))}</th><th>${esc(L('权限范围', 'Scopes'))}</th><th>${esc(L('创建', 'Created'))}</th><th>${esc(L('到期', 'Expires'))}</th><th></th></tr></thead>
       <tbody>${rows.map((t) => {
         const expired = t.expiresAt && t.expiresAt < Date.now();
-        return `<tr><td class="mono">${ex(t.prefix || '—')}</td><td>${ex(t.name || '—')}</td>
-          <td class="mono">${ex((t.scopes || []).join(' · ') || '—')}</td>
+        const scopes = Array.isArray(t.scopes) ? t.scopes : [];
+        const scopeHtml = scopes.length ? scopes.map((s) => `<span class="scope-pill">${ex(s)}</span>`).join('') : '—';
+        return `<tr><td><span class="cell tok-cell"><b class="mono">${ex(t.prefix || '—')}</b><small>${ex(t.name || '—')}</small></span></td>
+          <td>${scopeHtml}</td>
           <td class="mono">${ex(fmtTs(t.createdAt))}</td>
           <td class="mono">${t.revoked ? ex(L('已撤销', 'Revoked')) : expired ? ex(L('已过期', 'Expired')) : (t.expiresAt ? ex(fmtTs(t.expiresAt)) : ex(L('永不过期', 'Never')))}</td>
           <td>${t.revoked ? '' : `<button class="btn danger sm" type="button" data-tok-revoke="${ex(t.prefix)}">${esc(L('撤销', 'Revoke'))}</button>`}</td></tr>`;
@@ -3264,11 +3278,11 @@
       const lm = LEVEL_META[lvl] || LEVEL_META.info;
       const topic = logTopic(r);
       const tm = TOPIC_META[topic] || { zh: topic, en: topic, cls: 't-other' };
-      return `<tr class="pg-log-row" data-act="log-row" data-idx="${i}" title="${esc(L('点击查看完整信息', 'Click to view full details'))}">
+      return `<tr class="pg-log-row">
         <td><span class="log-time">${ex(r.time || '—')}</span></td>
         <td><span class="level ${lm.cls}"><span class="dot"></span>${esc(L(lm.zh, lm.en))}</span></td>
         <td><span class="topic ${tm.cls}">${ex(topic)}</span></td>
-        <td><span class="log-msg pg-log-msg">${logMessageHtml(r.message || '')}</span></td>
+        <td><span class="rf-expand log-msg pg-log-msg"><span class="rf-expand-text">${logMessageHtml(r.message || '')}</span><span class="rf-expand-more" data-rf-expand data-more="${esc(L('展开', 'More'))}" data-less="${esc(L('收起', 'Less'))}">${esc(L('展开', 'More'))}</span></span></td>
         <td><button class="row-more" type="button" data-act="log-more" data-idx="${i}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td>
       </tr>`;
     }).join('');
@@ -3288,7 +3302,7 @@
      通知展示在右上角铃铛；此卡片只负责定义与设置规则。 */
   const NOTIF_RULE_KEY = 'rosCenter.notifRules';
   const DEFAULT_NOTIF_RULES = {
-    red: { label: '严重', keywords: 'drop, dropped, reject, blocked, error, failed', enabled: true },
+    red: { label: '严重', keywords: 'error, failed', enabled: true },
     amber: { label: '提醒', keywords: 'upgrade, firmware update, dns changed, static dns, warning', enabled: true },
     blue: { label: '正常', keywords: 'logged in, login, api login, user authenticated', enabled: true },
     green: { label: '恢复', keywords: 'wireguard, wg, handshake, restored, connected', enabled: true },
@@ -3515,37 +3529,9 @@
     if (!r) return;
     const topic = logTopic(r);
     UI.openMenu(anchor, [
-      { label: L('查看完整信息', 'View full details'), icon: 'i-bell', action: () => openLogDetail(idx) },
       { label: L('复制消息', 'Copy message'), icon: 'i-download', action: () => copyText(r.message || '') },
       { label: L('按此话题筛选', 'Filter by topic'), icon: 'i-filter', action: () => { LG.topic = topic; LG.limit = LOG_PAGE; paintLogs(); } }
     ]);
-  }
-  /* 点击整行：居中弹窗展示完整日志信息（消息可能被表格截断） */
-  function openLogDetail(idx) {
-    const r = (LG.view || [])[idx] || logFiltered()[idx];
-    if (!r || typeof UI.openModal !== 'function') return;
-    const lvl = logLevel(r);
-    const lm = LEVEL_META[lvl] || LEVEL_META.info;
-    const topic = logTopic(r);
-    const tm = TOPIC_META[topic] || { zh: topic, en: topic };
-    const msg = String(r.message == null ? '' : r.message);
-    const kv = (k, v) => `<div class="kv"><span>${esc(k)}</span><b>${ex(v)}</b></div>`;
-    const body = `<div class="pg-log-detail">
-      ${kv(L('时间', 'Time'), r.time || '—')}
-      ${kv(L('级别', 'Level'), L(lm.zh, lm.en))}
-      ${kv(L('话题', 'Topic'), (tm.zh || topic) + (topic !== (tm.zh || topic) ? ' · ' + topic : ''))}
-      <div class="ui-field ui-heading full"><b>${esc(L('完整消息', 'Full message'))}</b></div>
-      <div class="pg-log-detail-msg">${ex(msg)}</div>
-    </div>`;
-    UI.openModal({
-      title: L('事件详情', 'Event details'),
-      sub: L('RouterOS 日志完整信息', 'Full RouterOS log entry'),
-      body, wide: true,
-      actions: [
-        { label: L('复制消息', 'Copy message'), onClick: () => copyText(msg) },
-        { label: L('关闭', 'Close'), cls: 'primary' }
-      ]
-    });
   }
 
   /* ---------- 事件 ---------- */
@@ -3586,6 +3572,7 @@
       if (act === 'notify-add') openNotifyForm(null);
       else if (act === 'notify-toggle') toggleNotifyChannel(el.dataset.id);
       else if (act === 'notify-more') openNotifyMenu(el.dataset.id, el);
+      else if (act === 'notify-del') notifyDel(el.dataset.id);
       else if (act === 'notify-tab') { WEBUI.notifyTab = el.dataset.tab; paintNotifyCardOnly(); }
       else if (act === 'notify-push-sub') { WEBUI.notifySub = el.dataset.sub; paintNotifyCardOnly(); }
       return;
@@ -3678,10 +3665,6 @@
       else if (act === 'log-topic') { LG.topic = el.dataset.topic || 'all'; LG.limit = LOG_PAGE; paintLogs(); }
       else if (act === 'log-level') { LG.level = el.dataset.level || 'all'; LG.limit = LOG_PAGE; paintLogs(); }
       else if (act === 'log-earlier') { LG.limit += LOG_PAGE; paintLogTableOnly(); }
-      else if (act === 'log-row') {
-        if (e.target.closest('[data-act="log-more"]')) return;
-        openLogDetail(Number(el.dataset.idx));
-      }
       else if (act === 'log-more') { e.stopPropagation(); logRowMenu(Number(el.dataset.idx), el); }
       else if (act === 'log-retention') openLogRetention();
       return;

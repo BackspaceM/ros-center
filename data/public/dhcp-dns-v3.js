@@ -492,8 +492,10 @@
       const icon = n ? `<img class="dh-host-ico" src="${esc(n.icon)}" alt="" title="${esc(n.name)}">` : '';
       return `<div class="cell dh-host">${icon}<span class="dh-host-txt"><b>${ex(empty === '—' ? (r['.id'] || '—') : empty)}</b><small>${ex(sub)}</small></span></div>`;
     }
-    if (c.render === 'addr') return `<span class="addr">${ex(empty)}</span>`;
-    if (c.render === 'mac') return `<span class="mono dh-mac">${ex(empty)}</span>`;
+    /* 纯文本接口列做成灰色胶囊，与 IPv4 地址页的 .chain 一致；host 富单元格保留原样 */
+    if (c.render === 'plain' && (c.k === 'interface' || c.k === 'interface-name')) return `<span class="chain">${ex(empty)}</span>`;
+    if (c.render === 'addr') return `<span class="addr dh-val">${ex(empty)}</span>`;
+    if (c.render === 'mac') return `<span class="dh-mac">${ex(empty)}</span>`;
     if (c.render === 'num') return `<span class="num">${ex(empty)}</span>`;
     if (c.render === 'mono') return `<span class="mono dh-mono">${ex(empty)}</span>`;
     if (c.render === 'bool') return `<span class="badge ${boolOn(v) ? 'teal' : 'neutral'}">${esc(boolOn(v) ? L('是', 'Yes') : L('否', 'No'))}</span>`;
@@ -574,7 +576,10 @@
     const head = cols.map((c) => `<th${c.render === 'num' ? ' class="r"' : ''}>${esc(c.l)}</th>`).join('') + '<th></th>';
     const body = rs.map((r) => `<tr>${cols.map((c) => `<td class="${c.render === 'num' ? 'r num' : (c.render === 'mac' || c.render === 'mono' ? 'mono' : '')}" data-label="${esc(c.l)}">${cellHtml(sec, c, r)}</td>`).join('')}
       <td><button class="row-more" type="button" data-act="dh-more" data-sec="${sec}" data-id="${ex(r['.id'] || '')}" title="${esc(L('更多', 'More'))}">${ic('more')}</button></td></tr>`).join('');
-    const emptyRow = `<tr><td colspan="${cols.length + 1}" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无数据', 'No data'))}</td></tr>`;
+    const skRow = () => `<tr class="iv-skel">${cols.map((_, j) => `<td><span class="sk sk-line w${[55, 40, 70][j % 3]}"></span></td>`).join('')}<td></td></tr>`;
+    const emptyRow = R.loading && !all.length
+      ? Array.from({ length: 5 }, skRow).join('')
+      : `<tr><td colspan="${cols.length + 1}" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无数据', 'No data'))}</td></tr>`;
     const pager = pages > 1
       ? `<span class="dh-pager"><button class="btn icon-only dh-prev" type="button" data-act="dh-page" data-page="${R.page - 1}" ${R.page <= 1 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}">${ic('chevron')}</button><span class="mono">${R.page} / ${pages}</span><button class="btn icon-only" type="button" data-act="dh-page" data-page="${R.page + 1}" ${R.page >= pages ? 'disabled' : ''} title="${esc(L('下一页', 'Next'))}">${ic('chevron')}</button></span>`
       : '';
@@ -635,14 +640,20 @@
     const fp = (n) => pool.hasPool ? n.toFixed(1) + '%' : '—';
     const usedBar = pool.hasPool ? Math.min(100, pool.pct) : 0;
     const reservedBar = pool.hasPool ? Math.min(100 - usedBar, pool.reservedPct) : 0;
-    const usage = `<div class="usage-summary"><b>${fp(pool.pct)}</b><span>${esc(L('已使用', 'used'))}</span></div>
-      <div class="usage-bar" style="height:7px;margin:10px 0 6px"><i style="width:${usedBar}%;background:var(--v2-accent)"></i><i style="width:${reservedBar}%;background:var(--v2-amber)"></i></div>
-      <div class="sub-note">${esc((pool.used + pool.reserved) + ' ' + L('个占用 /', 'occupied /') + ' ' + (pool.hasPool ? pool.total : '—') + ' ' + L('个可用地址', 'addresses'))}</div>
-      <div class="usage-legend">
-        <div class="row"><i style="background:var(--v2-accent)"></i>${esc(L('已分配', 'Allocated'))}<b>${pool.used}</b><small>${fp(pool.pct)}</small></div>
-        <div class="row"><i style="background:var(--v2-amber)"></i>${esc(L('保留', 'Reserved'))}<b>${pool.reserved}</b><small>${fp(pool.reservedPct)}</small></div>
-        <div class="row"><i style="background:var(--v2-line)"></i>${esc(L('空闲', 'Free'))}<b>${pool.free}</b><small>${fp(pool.freePct)}</small></div>
-      </div>`;
+    /* 与带宽控制摘要条同构：大数值(当前占用) + 徽章(占比) + 进度条 + 横排图例 + 尾注。
+       大数值用绝对地址数（对应带宽控制的当前流量），徽章用占比（对应上限百分比）。 */
+    const occ = pool.used + pool.reserved;
+    const usage = `<div class="bw-summary">` +
+      `<div class="usage-summary"><b>${pool.hasPool ? occ : '—'}</b><span> / ${pool.hasPool ? pool.total : '—'} ${esc(L('个地址占用', 'addresses occupied'))}</span>` +
+      `<span class="badge info" style="margin-left:auto">${pool.hasPool ? Math.round(pool.pct) : 0}%</span></div>` +
+      `<div class="usage-bar" style="height:7px;margin:10px 0 8px"><i style="width:${usedBar}%;background:var(--v2-accent)"></i><i style="width:${reservedBar}%;background:var(--v2-amber)"></i></div>` +
+      `<div class="bw-legend">` +
+      `<span><i style="background:var(--v2-accent)"></i>${esc(L('已分配', 'Allocated'))} <b>${pool.used}</b> <small>${fp(pool.pct)}</small></span>` +
+      `<span><i style="background:var(--v2-amber)"></i>${esc(L('保留', 'Reserved'))} <b>${pool.reserved}</b> <small>${fp(pool.reservedPct)}</small></span>` +
+      `<span><i style="background:var(--v2-line)"></i>${esc(L('空闲', 'Free'))} <b>${pool.free}</b> <small>${fp(pool.freePct)}</small></span>` +
+      `</div>` +
+      `<div class="sub-note" style="margin-top:10px">${esc(L('动态分配 + 静态保留', 'dynamic + reserved') + ' · ' + (pool.hasPool ? pool.free : '—') + ' ' + L('个地址可用', 'addresses free'))}</div>` +
+      `</div>`;
 
     const d = dnsRow();
     const cache = dnsCache();
@@ -658,9 +669,18 @@
       : (dohOn
         ? `<b class="dh-doh on">${esc(L('已启用', 'Enabled'))}</b>`
         : `<b class="dh-doh">${esc(L('未启用', 'Inactive'))}</b>`);
-    const dnsBody = `<div class="kv"><span>${esc(L('上游服务器', 'Upstream servers'))}</span><b class="mono dh-upstream">${upstreamHtml}</b></div>
-      ${kvRow(L('缓存容量', 'Cache size'), d['cache-size'] || '—')}
-      <div class="kv" title="${esc(L('RouterOS 未提供命中计数，此处为 cache-used / cache-size 的真实占用', 'RouterOS exposes no hit counters; this is real cache-used / cache-size'))}"><span>${esc(L('缓存使用率', 'Cache usage'))}</span><b>${cache.pct == null ? '—' : cache.pct.toFixed(1) + '%'}</b></div>
+    /* 缓存占用摘要条：主角已用/容量，进度条占用，尾注静态记录数。RouterOS 无命中计数，
+       此处为 cache-used / cache-size 的真实占用。 */
+    const cacheFmt = (kibVal) => kibVal == null ? '—' : (kibVal >= 1024 ? (kibVal / 1024).toFixed(kibVal >= 10240 ? 0 : 1) + ' MB' : Math.round(kibVal) + ' KiB');
+    const usedMB = cacheFmt(cache.used), totalMB = cacheFmt(cache.total);
+    const cachePct = cache.pct == null ? 0 : cache.pct;
+    const cacheBar = `<div class="bw-summary" title="${esc(L('RouterOS 未提供命中计数，此处为 cache-used / cache-size 的真实占用', 'RouterOS exposes no hit counters; this is real cache-used / cache-size'))}"><div class="usage-summary"><b>${usedMB}</b><span> / ${totalMB} ${esc(L('缓存', 'cache'))}</span>` +
+      `<span class="badge info" style="margin-left:auto">${cache.pct == null ? '—' : Math.round(cachePct) + '%'}</span></div>` +
+      `<div class="usage-bar" style="height:7px;margin:10px 0 8px"><i style="width:${Math.min(100, cachePct)}%;background:var(--v2-amber)"></i></div>` +
+      `<div class="bw-legend"><span><i style="background:var(--v2-amber)"></i>${esc(L('已用', 'Used'))} <b>${usedMB}</b></span>` +
+      `<span style="margin-left:auto">${rows('dnsStatic').length} ${esc(L('条静态记录', 'static records'))}</span></div></div>`;
+    const dnsBody = cacheBar +
+      `<div class="kv"><span>${esc(L('上游服务器', 'Upstream servers'))}</span><b class="mono dh-upstream">${upstreamHtml}</b></div>
       <div class="kv"><span>DoH</span>${dohHtml}</div>
       <a class="link" href="javascript:void(0)" data-act="dh-edit-dns">${esc(L('编辑 DNS 配置', 'Edit DNS config'))}${ic('chevron')}</a>`;
 
@@ -696,12 +716,33 @@
       <div class="actions"><span class="live"><span class="dot"></span>${esc(relTime(R.loadedAt))}</span></div></div>`;
   }
   function html() {
+    const leases = rows('dhcpLeases');
+    const hasDynamic = leases.some((r) => 'dynamic' in r);
+    const staticCount = hasDynamic ? leases.filter((r) => !boolOn(r.dynamic)).length : leases.length;
+    const bound = leases.filter((r) => String(r.status || '').toLowerCase() === 'bound').length;
+    /* 摘要条：主角在线租约，分段按状态（已绑定 / 待分配 / 其他），徽章租约总数，尾注静态 + 地址池。 */
+    const waiting = leases.filter((r) => String(r.status || '').toLowerCase() === 'waiting').length;
+    const other = Math.max(0, leases.length - bound - waiting);
+    const lsum = leases.length || 1;
+    const pBound = (bound / lsum * 100).toFixed(1), pWait = (waiting / lsum * 100).toFixed(1);
+    const leaseBar = `<div class="bw-summary"><div class="usage-summary"><b>${bound}</b><span> / ${leases.length} ${esc(L('条租约在线', 'leases online'))}</span>` +
+      `<span class="badge info" style="margin-left:auto">${leases.length ? Math.round(bound / lsum * 100) : 0}%</span></div>` +
+      `<div class="usage-bar" style="height:7px;margin:10px 0 8px">` +
+      `<i style="width:${pBound}%;background:var(--v2-accent)"></i>` +
+      `<i style="width:${pWait}%;background:var(--v2-amber)"></i>` +
+      `<i style="width:${(other / lsum * 100).toFixed(1)}%;background:var(--v2-line)"></i></div>` +
+      `<div class="bw-legend">` +
+      `<span><i style="background:var(--v2-accent)"></i>${esc(L('已绑定', 'Bound'))} <b>${bound}</b> <small>${pBound}%</small></span>` +
+      `<span><i style="background:var(--v2-amber)"></i>${esc(L('待分配', 'Waiting'))} <b>${waiting}</b> <small>${pWait}%</small></span>` +
+      `<span><i style="background:var(--v2-line)"></i>${esc(L('其他', 'Other'))} <b>${other}</b></span>` +
+      `<span style="margin-left:auto">${staticCount} ${esc(L('静态', 'static'))} · ${R.pools.length} ${esc(L('地址池', 'pools'))}</span></div></div>`;
     return `${pageHead()}
       <div class="grid align-start">
         <div class="kpis">${kpisHtml()}</div>
         <section class="card span8"><div class="card-head"><div><h2 class="card-title">${esc(L('租约与解析', 'Leases & resolution'))}</h2>
           <div class="card-sub">${esc(secTitle(R.section) + ' · ' + (secPath(R.section) || '—'))}</div></div>
           <button class="btn icon-only" type="button" data-act="dh-menu" title="${esc(L('更多', 'More'))}" aria-label="${esc(L('更多', 'More'))}">${ic('more')}</button></div>
+          ${leaseBar}
           ${tabsHtml()}
           <div class="tab-panel on" data-panel="${R.section}">${panelBody(R.section)}</div>
         </section>

@@ -34,6 +34,17 @@
 .ui-v2 .content.pg-wvn .dt td.td-badge .badge { max-width: 100%; overflow: hidden; }
 .ui-v2 .content.pg-wvn .dt .chain,
 .ui-v2 .content.pg-wvn .dt .badge { white-space: nowrap; }
+/* 服务列胶囊：浅灰底、全大写字样（对齐设计稿，如 WIREGUARD / L2TP/IPSEC） */
+.ui-v2 .content.pg-wvn .dt .svc-pill {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 10px;
+  border-radius: 6px; background: var(--v2-surface-3); color: var(--v2-muted);
+  font-size: 10.5px; font-weight: 600; letter-spacing: .02em;
+  text-transform: uppercase; white-space: nowrap;
+}
+/* 数据值字重统一（加粗）：PPP 账号/配置/在线用户等通用表格的地址、mono 值，
+   与 VPN 隧道页端点/端口（.cell b，550 / 11.5px）保持一致；副值 small 仍为常规小字 */
+.ui-v2 .content.pg-wvn .dt td .addr,
+.ui-v2 .content.pg-wvn .dt td .mono:not(small) { font-weight: 550; font-size: 11.5px; color: var(--v2-ink); }
 .ui-v2 .content.pg-wvn .dt td.r.num { text-align: right; }
 .ui-v2 .content.pg-wvn .dt .sig-cell { min-width: 118px; }
 .ui-v2 .content.pg-wvn .dt .if-name > span { min-width: 0; }

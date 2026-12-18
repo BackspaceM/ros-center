@@ -45,8 +45,6 @@ func notifyKindIcon(kind string) string {
 		return "📶"
 	case "firmware-update":
 		return "⬆️"
-	case "firewall-drop":
-		return "🛡️"
 	case "audit":
 		return "📋"
 	case "log-error":

@@ -306,9 +306,21 @@
   function liveAction(sec) {
     return `<span class="live"><span class="dot"></span>${esc(R.loadedAt[sec] ? relTime(R.loadedAt[sec]) : L('加载中', 'loading'))}</span>`;
   }
-  function kpi(icon, color, title, value, footL, footR, status) {
+  /* 在线成员头像堆叠：重叠 mini-av + 剩余计数，颜色循环取项目强调色 */
+  const AV_TONES = ['var(--v2-accent)', 'var(--v2-violet)', 'var(--v2-teal)', 'var(--v2-green)', 'var(--v2-amber)'];
+  function onlineAvatarStack(online) {
+    const shown = online.slice(0, 4);
+    const rest = online.length - shown.length;
+    const avs = shown.map((p, i) => {
+      const ch = esc(String(p.name || '?').trim().charAt(0).toUpperCase() || '?');
+      return `<i class="mini-av" style="background:${AV_TONES[i % AV_TONES.length]};color:#fff">${ch}</i>`;
+    }).join('');
+    const more = rest > 0 ? `<i class="mini-av" style="background:var(--v2-surface-3);color:var(--v2-muted)">+${rest}</i>` : '';
+    return `<span class="clients" style="display:flex;align-items:center">${avs}${more}</span>`;
+  }
+  function kpi(icon, color, title, value, footL, footR, status, extra) {
     return `<article class="card kpi"><div class="kpi-top"><span class="kpi-ico ${color}">${ic(icon)}</span>${esc(title)}</div>
-      <div class="kpi-main"><div class="kpi-num">${value}</div>${status ? `<span class="status">${status}</span>` : ''}</div>
+      <div class="kpi-main"><div class="kpi-num">${value}</div>${extra || (status ? `<span class="status">${status}</span>` : '')}</div>
       <div class="kpi-foot"><span>${footL || ''}</span><span>${footR || ''}</span></div></article>`;
   }
   function loadingCard(txt) {
@@ -554,7 +566,8 @@
       kpi('users', 'green', deptWord() + L('数量', ' count'), esc(fmtN(nDept)), esc(L('按场景统计', 'By scenario')), ''),
       kpi('layers', 'blue', memberWord() + L('总数', ' total'), esc(fmtN(nPeople)), esc(rangeLabel()), ''),
       kpi('pulse', 'teal', L('在线', 'Online'), esc(fmtN(nOnline)),
-        `<span class="dot ${nOnline ? 'is-green' : 'is-muted'}"></span>${esc(nOnline + ' / ' + nPeople)}`, ''),
+        `<span class="dot ${nOnline ? 'is-green' : 'is-muted'}"></span>${esc(nOnline + ' / ' + nPeople)}`, '', '',
+        nOnline ? onlineAvatarStack(P.people.filter((p) => p.online)) : `<span class="status"><span class="dot is-muted"></span>${esc(L('离线', 'Offline'))}</span>`),
       kpi('device', 'amber', L('未分配设备', 'Unassigned'), esc(fmtN(nUn)), esc(L('在下方卡片中绑定', 'Bind from the card below')), ''),
     ].join('');
   }
@@ -690,21 +703,31 @@
     </section>`;
   }
 
-  /* 分组管理：标准 .dt 表格，与成员表 / 通知卡同款；新增与改名走弹窗，风格与「新增成员」一致 */
+  /* 分组管理：实体卡片网格，与 SSID 卡片同一套视觉规格；新增与改名走弹窗，风格与「新增成员」一致 */
   function deptManageInline(P) {
     const depts = P.departments || [];
-    const rows = depts.map((d) => {
-      const n = (P.people || []).filter((p) => String(p.dept_id) === String(d.id)).length;
-      return `<tr class="dpi-click${canWrite() ? '' : ' is-ro'}" data-act="dpi-dept-edit" data-id="${d.id}" title="${esc(L('点击编辑', 'Click to edit'))}">
-        <td><div class="if-name"><b>${esc(d.name)}</b></div></td>
-        <td class="num">${n} ${esc(memberWord())}</td></tr>`;
+    const people = P.people || [];
+    const cards = depts.map((d) => {
+      const mem = people.filter((p) => String(p.dept_id) === String(d.id));
+      const online = mem.filter((p) => p.online).length;
+      const devN = mem.reduce((s, p) => s + (p.devices || []).length, 0);
+      const avatars = mem.slice(0, 4).map((p) => '<i class="mini-av">' + esc(String(p.name || '?').trim().charAt(0).toUpperCase()) + '</i>').join('');
+      return `<div class="ssid-card dpi-click${canWrite() ? '' : ' is-ro'}" data-act="dpi-dept-edit" data-id="${d.id}" title="${esc(L('点击编辑', 'Click to edit'))}">
+        <div class="ssid-head"><span class="ssid-ico">${ic('users')}</span>
+          <div class="ssid-name"><b title="${esc(d.name)}">${esc(d.name)}</b><small>${esc(groupWord())}</small></div>
+          <span class="badge ${online ? 'allow' : 'neutral'}">${online} ${esc(L('在线', 'online'))}</span></div>
+        <div class="ssid-stats">
+          <div><small>${esc(memberWord())}</small><b>${mem.length}</b></div>
+          <div><small>${esc(L('在线', 'Online'))}</small><b>${online}</b></div>
+          <div><small>${esc(L('设备', 'Devices'))}</small><b>${devN}</b></div>
+        </div>
+        <div class="ssid-foot"><span class="clients">${avatars || esc(L('暂无成员', 'No members'))}</span>
+          <span>${esc(online + ' / ' + mem.length + ' ' + L('在线', 'online'))}</span></div></div>`;
     }).join('');
-    const head = `<colgroup><col><col style="width:150px"></colgroup>
-      <thead><tr><th>${esc(groupWord())}${esc(L('名称', ' name'))}</th><th>${esc(L('成员数', 'Members'))}</th></tr></thead>`;
     const addBtn = canWrite() ? `<button class="btn primary" type="button" data-act="dpi-dept-add">${ic('plus')}${esc(L('新增', 'Add') + groupWord())}</button>` : '';
+    const empty = `<div class="pg-empty" style="padding:24px">${ic('users')}<div>${esc(L('暂无', 'No ') + groupWord())}</div></div>`;
     return `<div class="toolbar"><span class="spacer"></span>${addBtn}</div>
-      <div class="table-scroll"><table class="dt dpi-dept-table">${head}
-        <tbody>${rows || `<tr><td colspan="2" class="dpi-empty-td">${esc(L('暂无', 'No ') + groupWord())}</td></tr>`}</tbody></table></div>
+      <div class="ssid-grid">${cards || empty}</div>
       <div class="table-foot"><span>${esc(L('点击分组编辑名称或删除；删除前需先把其中的成员移到别的分组', 'Click a group to rename or delete; move members out before deleting'))}</span></div>`;
   }
 

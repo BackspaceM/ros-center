@@ -242,8 +242,8 @@
     keys.forEach((k) => { if (k) readKeys.add(k); });
     saveReadKeys(); paintBell();
   }
-  /* 真实日志事实：严重（防火墙丢弃）、恢复（绿）各取一条最新样例；正常（蓝）不进通知中心 */
-  let notifFacts = { firewallDrops: 0, firewallSample: '', recovered: null };
+  /* 真实日志事实：恢复（绿）取一条最新样例；正常（蓝）不进通知中心 */
+  let notifFacts = { recovered: null };
   /* 审计日志事实：与 webUI 设置页共用 /api/audit 共享源；只取严重红 / 提醒黄，正常蓝不进通知中心 */
   let auditFacts = [];
   const shortText = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 90);
@@ -267,7 +267,7 @@
       };
     } catch (e) { /* 拉取失败保留上次规则 */ }
   }
-  const BELL_DEFAULT_KINDS = ['device-offline', 'link-quality', 'firmware-update', 'firewall-drop', 'audit', 'log-recovered'];
+  const BELL_DEFAULT_KINDS = ['device-offline', 'link-quality', 'firmware-update', 'audit', 'log-recovered'];
   const LEVEL_RANK = { info: 0, recovered: 1, warn: 2, critical: 3 };
   function ruleDotOf(kind, fallback) {
     if (!bellRules) return fallback;
@@ -300,18 +300,11 @@
       /* 走共享源：与日志中心页、路由防火墙页共用同一份日志，统一 4.5s 频率 */
       const d = await loadLogsData();
       const rows = (d && d.rows) || [];
-      let n = 0, sample = '', recovered = null;
+      let recovered = null;
       const logLatest = { 'log-error': null, 'log-warn': null, 'log-info': null };
       for (const r of rows) {
         const topics = String(r.topics || '').toLowerCase();
         const msg = String(r.message || '');
-        if (/\bfirewall\b/.test(topics) && /(drop|reject|丢弃)/i.test(msg + ' ' + topics)) {
-          n++;
-          if (!sample) {
-            const ip = msg.match(/(\d{1,3}\.){3}\d{1,3}/);
-            sample = ip ? ip[0] : String(r.time || '');
-          }
-        }
         /* 与日志中心事件流同源：只保留绿=恢复；蓝=正常不在通知中心展示 */
         const lv = typeof window.__notifLevelOf === 'function' ? window.__notifLevelOf(r) : '';
         if (lv === 'recovered' && !recovered) recovered = { msg, topics, time: r.time };
@@ -319,7 +312,7 @@
         const lk = lv === 'error' ? 'log-error' : lv === 'warning' ? 'log-warn' : lv === 'info' ? 'log-info' : '';
         if (lk && !logLatest[lk]) logLatest[lk] = { msg, topics, time: r.time };
       }
-      notifFacts = { firewallDrops: n, firewallSample: sample, recovered, logLatest };
+      notifFacts = { recovered, logLatest };
     } catch (e) { /* 保留上次事实 */ }
     return notifFacts;
   }
@@ -390,12 +383,6 @@
       out.push({ kind: 'firmware-update', dot: 'is-amber', label: L('发现固件更新', 'Firmware update available'),
         sub: L('最新版本', 'Latest') + ' ' + ((updateInfo.latest || {}).version || '—'),
         action: () => navigate('updates') });
-    }
-    if (notifFacts.firewallDrops > 0) {
-      const n = notifFacts.firewallDrops;
-      out.push({ kind: 'firewall-drop', dot: 'is-red', label: L('防火墙丢弃规则触发', 'Firewall drop rule triggered') + ' ' + n + L(' 次', ' times'),
-        sub: (notifFacts.firewallSample ? L('来源', 'Source') + ' ' + notifFacts.firewallSample + ' · ' : '') + L('打开日志中心查看', 'View in log center'),
-        action: () => navigate('logsCenter') });
     }
     /* 审计事件：只展示严重红 / 提醒黄；点击进 webUI 设置页并展开对应详情 */
     auditFacts.forEach((e) => {

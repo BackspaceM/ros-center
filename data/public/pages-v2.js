@@ -33,9 +33,13 @@
     let main = '<div class="kpi-num">' + esc2(o.num) + (o.unit ? '<span class="u' + (o.pct ? ' pct' : '') + '">' + esc2(o.unit) + '</span>' : '') + '</div>';
     if (o.spark) main += o.spark;
     else if (o.state) main += status(o.state.dot, o.state.text);
+    /* 变化标记：delta=同期百分比（带符号），deltaLabel=如「较昨日」。增长↑用强调色，下降↓用弱化色。 */
+    const deltaHtml = (o.delta != null && o.delta !== '')
+      ? '<span class="kpi-delta ' + (String(o.delta).trim().charAt(0) === '-' ? 'is-down' : 'is-up') + '">' +
+        '<i></i>' + esc2(o.deltaLabel ? o.deltaLabel + ' ' : '') + esc2(o.delta) + '</span>' : '';
     const foot = (o.foot || []).map((x) => '<span>' + esc2(x) + '</span>').join('');
     return '<article class="card kpi"><div class="kpi-top">' + ico + esc2(o.label) + '</div>' +
-      '<div class="kpi-main">' + main + '</div><div class="kpi-foot">' + foot + '</div></article>';
+      '<div class="kpi-main">' + main + '</div><div class="kpi-foot">' + deltaHtml + foot + '</div></article>';
   }
   function sparkSvg(vals, color) {
     vals = (vals || []).map((v) => n2(v));
@@ -228,7 +232,8 @@
     return [
       kpiCard({ label: kpiLabels[0], icon: 'chart', color: 'blue', num: total.v, unit: total.u,
         state: { dot: d && d.dataReal ? 'green' : 'amber', text: d && d.dataReal ? L('正常', 'OK') : L('演示', 'Demo') },
-        foot: [vsY + ' ' + cmpText, statsIfaceLabel()] }),
+        delta: yTotal > 0 ? cmpText : null, deltaLabel: vsY,
+        foot: [statsIfaceLabel()] }),
       kpiCard({ label: kpiLabels[1], icon: 'down', color: 'teal', num: rx.v, unit: rx.u,
         spark: sparkSvg(series.map((s) => s.rx), 'teal'), foot: [share + ' ' + rxPct + '%', L('均速', 'Avg') + ' ' + avgR.v + ' ' + avgR.u] }),
       kpiCard({ label: kpiLabels[2], icon: 'up', color: 'violet', num: tx.v, unit: tx.u,
@@ -273,21 +278,39 @@
   function statsHourBars(d) {
     const s = ((d && d.series && d.series.today) || []).slice(0, 24);
     if (!s.length) return '<div class="rail-body"><div class="empty">' + L('等待小时数据…', 'Waiting for hourly data…') + '</div></div>';
-    const max = s.reduce((a, x) => Math.max(a, n2(x.rx) + n2(x.tx)), 0) || 1;
-    let peakI = 0;
-    s.forEach((x, i) => { if (n2(x.rx) + n2(x.tx) > n2(s[peakI].rx) + n2(s[peakI].tx)) peakI = i; });
-    const bars = s.map((x, i) => {
-      const h = Math.max(4, (n2(x.rx) + n2(x.tx)) / max * 100);
-      const b = bytes(n2(x.rx) + n2(x.tx));
-      return '<i' + (i === peakI ? ' class="peak"' : '') + ' style="height:' + h.toFixed(0) + '%" title="' + esc2(x.label) + ' · ' + b.v + ' ' + b.u + '"></i>';
+    /* 柱位必须对应真实小时：后端 today 的 label 为 "HH:00"，按小时放进 24 槽。
+       旧实现把 N 个采样点依次排开，导致 09:00 之后的空小时不存在，
+       9 根柱子挤在左侧、峰值 06:00 落在 06 刻度左边，与 00/06/12/18/24 轴错位。 */
+    const byHour = new Array(24).fill(null);
+    s.forEach((x) => {
+      const h = parseInt(String(x.label || '').slice(0, 2), 10);
+      if (h >= 0 && h < 24) byHour[h] = x;
+    });
+    const val = (x) => x ? (n2(x.rx) + n2(x.tx)) : 0;
+    const max = byHour.reduce((a, x) => Math.max(a, val(x)), 0) || 1;
+    let peakH = 0;
+    byHour.forEach((x, h) => { if (val(x) > val(byHour[peakH])) peakH = h; });
+    const bars = byHour.map((x, h) => {
+      const hh = String(h).padStart(2, '0') + ':00';
+      const has = !!x;
+      const cls = !has ? 'empty' : (h === peakH ? 'peak' : '');
+      const rb = has ? bytes(n2(x.rx)) : null;
+      const tb = has ? bytes(n2(x.tx)) : null;
+      return '<i' + (cls ? ' class="' + cls + '"' : '') +
+        ' style="height:' + (has ? Math.max(4, val(x) / max * 100).toFixed(0) + '%' : '0') + '"' +
+        ' data-label="' + esc2(has ? (x.label || hh) : hh) + '"' +
+        ' data-rx="' + esc2(has ? (rb.v + ' ' + rb.u) : '—') + '"' +
+        ' data-tx="' + esc2(has ? (tb.v + ' ' + tb.u) : '—') + '"></i>';
     }).join('');
-    const peakB = bytes(n2(s[peakI].rx) + n2(s[peakI].tx));
+    const peak = byHour[peakH];
+    const peakB = bytes(val(peak));
+    const lo = bytes(Math.min.apply(null, s.map((x) => n2(x.rx) + n2(x.tx))));
     return '<div class="rail-body" style="padding-top:13px">' +
       '<div class="hour-bars" aria-label="' + L('每小时流量分布', 'Hourly traffic distribution') + '">' + bars + '</div>' +
       '<div class="hour-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>' +
-      '<div class="hour-facts"><div><small>' + L('峰值小时', 'Peak hour') + ' · ' + esc2(s[peakI].label) + '</small><b>' + peakB.v + ' ' + peakB.u + '</b></div>' +
+      '<div class="hour-facts"><div><small>' + L('峰值小时', 'Peak hour') + ' · ' + esc2(peak ? (peak.label || '') : '') + '</small><b>' + peakB.v + ' ' + peakB.u + '</b></div>' +
       '<div><small>' + L('采样小时', 'Sampled hours') + '</small><b>' + s.length + L(' 个', '') + '</b></div>' +
-      '<div><small>' + L('低峰小时', 'Lowest hour') + '</small><b>' + (function () { const lo = bytes(Math.min.apply(null, s.map((x) => n2(x.rx) + n2(x.tx)))); return lo.v + ' ' + lo.u; })() + '</b></div></div></div>';
+      '<div><small>' + L('低峰小时', 'Lowest hour') + '</small><b>' + lo.v + ' ' + lo.u + '</b></div></div></div>';
   }
 
   function statsSide(d) {
@@ -321,11 +344,20 @@
       '<div class="kv"><span>' + L('采样点数', 'Samples') + '</span><b>' + (state.points || []).length + '</b></div></div></section>' +
       /* 原「流量构成」卡片位置改放实时速率 TOP 主机，宽度与本月用量一致（同在右栏） */
       statsTopHosts(d) +
-      '<section class="card"><div class="card-head"><div><h2 class="card-title">' + L('本月用量', 'This month') + '</h2><div class="card-sub">' + L('按自然月累计', 'Calendar month total') + '</div></div><span class="badge info">' + L('本月', 'Month') + '</span></div>' +
-      '<div class="rail-body"><div class="usage-summary"><b>' + tb.v + '</b><span>' + tb.u + '</span></div>' +
-      '<div class="usage-bar" style="height:7px;margin:10px 0 6px"><i style="width:' + monthPct.toFixed(1) + '%;background:var(--v2-accent)"></i></div>' +
-      '<div class="kv" style="margin-top:8px"><span>' + L('日均用量', 'Daily average') + '</span><b>' + dailyAvg.v + ' ' + dailyAvg.u + '</b></div>' +
-      '<div class="kv"><span>' + L('预计月底', 'Projected month end') + '</span><b>' + projected.v + ' ' + projected.u + '</b></div></div></section>';
+      /* 摘要条同构：大数值(本月累计) + 徽章(日历进度) + 进度条 + 横排图例 + 尾注(预计月底)。
+         流量无硬上限，徽章用「本月已过天数占比」并明确标注，避免误读为用量百分比。 */
+      (function () {
+        const td = bytes(n2(d && d.today && d.today.rx) + n2(d && d.today && d.today.tx));
+        return '<section class="card"><div class="card-head"><div><h2 class="card-title">' + L('本月用量', 'This month') + '</h2><div class="card-sub">' + L('按自然月累计 · 日历进度', 'Calendar month total · elapsed') + '</div></div><span class="badge info">' + L('本月', 'Month') + '</span></div>' +
+          '<div class="rail-body"><div class="usage-summary"><b>' + tb.v + '</b><span>' + tb.u + ' ' + esc2(L('本月累计', 'this month')) + '</span>' +
+          '<span class="badge info" style="margin-left:auto">' + Math.round(monthPct) + '%</span></div>' +
+          '<div class="usage-bar" style="height:7px;margin:10px 0 8px"><i style="width:' + monthPct.toFixed(1) + '%;background:var(--v2-accent)"></i></div>' +
+          '<div class="bw-legend">' +
+          '<span><i style="background:var(--v2-teal)"></i>' + esc2(L('今日', 'Today')) + ' <b>' + td.v + ' ' + td.u + '</b></span>' +
+          '<span><i style="background:var(--v2-accent)"></i>' + esc2(L('日均', 'Daily avg')) + ' <b>' + dailyAvg.v + ' ' + dailyAvg.u + '</b></span>' +
+          '</div>' +
+          '<div class="sub-note" style="margin-top:10px">' + esc2(L('本月第', 'Day') + ' ' + elapsed + ' ' + L('天 · 剩', ' of ') + daysInMonth + ' ' + L('天 · 预计月底', ' · projected ') + projected.v + ' ' + projected.u) + '</div></div></section>';
+      })();
   }
 
   function statsIfacesTable(d) {
@@ -341,16 +373,15 @@
       const type = i.type || 'Ethernet';
       return '<tr><td><div class="if-name">' + ifBadge(i.name) + '<span><b>' + esc2(i.name) + '</b><small>' + esc2(type) + '</small></span></div></td>' +
         '<td><span class="cell"><b>' + (i.running === 'true' ? L('运行中', 'Running') : L('空闲', 'Idle')) + '</b></span></td>' +
-        '<td class="r"><span class="cell-num"><b>' + rx.v + ' ' + rx.u + '</b><small>↓ ' + L('实时', 'Live') + '</small></span></td>' +
-        '<td class="r"><span class="cell-num"><b>' + tx.v + ' ' + tx.u + '</b><small>↑ ' + L('实时', 'Live') + '</small></span></td>' +
+        '<td class="r"><div class="cell-num"><b class="rate-down">↓ ' + rx.v + ' ' + rx.u + '</b><small class="rate-up">↑ ' + tx.v + ' ' + tx.u + '</small></div></td>' +
         '<td class="r"><span class="cell-num"><b>' + tot.v + ' ' + tot.u + '</b><small>' + L('今日累计', 'Today total') + '</small></span></td>' +
         '<td>' + shareBar(pct) + '</td></tr>';
     }).join('');
     return '<section class="card"><div class="card-head"><div><h2 class="card-title">' + L('接口流量', 'Interface traffic') + '</h2><div class="card-sub">' + L('各网卡自身累计 · 不受所选网口影响', 'Per-NIC totals · independent of selected interface') + '</div></div>' +
       '<a class="link" href="#" data-nav="interfacesCenter">' + L('接口详情', 'Interface details') + ic('chevron') + '</a></div>' +
-      '<div class="table-scroll"><table class="dt"><colgroup><col style="width:19%"><col style="width:14%"><col style="width:13%"><col style="width:13%"><col style="width:15%"><col style="width:16%"></colgroup>' +
-      '<thead><tr><th>' + L('接口', 'Interface') + '</th><th>' + L('状态', 'Status') + '</th><th class="r">' + L('下行', 'RX') + '</th><th class="r">' + L('上行', 'TX') + '</th><th class="r">' + L('今日总量', 'Today total') + '</th><th>' + L('占比', 'Share') + '</th></tr></thead>' +
-      '<tbody>' + (rows || '<tr><td colspan="6" style="text-align:center;color:var(--v2-faint)">' + L('等待接口数据…', 'Waiting for interface data…') + '</td></tr>') + '</tbody></table></div>' +
+      '<div class="table-scroll"><table class="dt"><colgroup><col style="width:21%"><col style="width:14%"><col style="width:19%"><col style="width:22%"><col style="width:24%"></colgroup>' +
+      '<thead><tr><th>' + L('接口', 'Interface') + '</th><th>' + L('状态', 'Status') + '</th><th class="r">' + L('实时速率', 'Live rate') + '</th><th class="r">' + L('今日总量', 'Today total') + '</th><th>' + L('占比', 'Share') + '</th></tr></thead>' +
+      '<tbody>' + (rows || '<tr><td colspan="5" style="text-align:center;color:var(--v2-faint)">' + L('等待接口数据…', 'Waiting for interface data…') + '</td></tr>') + '</tbody></table></div>' +
       '<div class="table-foot"><span>' + L('统计方式：各网卡自身累计计数（真实）', 'Method: per-NIC cumulative counters (real)') + '</span><span class="mono">' + L('自身计数', 'NIC counters') + '</span></div></section>';
   }
 
@@ -433,6 +464,33 @@
       svg.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
     });
   }
+  /* 流量分布柱状图：即时 tooltip（整容器监听，按指针 x 命中最近柱子，无原生 title 延迟） */
+  function bindHourHover(root) {
+    if (!root) return;
+    const host = root.querySelector('.hour-bars');
+    if (!host || host.__hoverBound) return;
+    const bars = Array.from(host.querySelectorAll('i[data-label]'));
+    if (!bars.length) return;
+    host.__hoverBound = true;
+    let tip = host.querySelector('.area-tip');
+    if (!tip) { tip = document.createElement('div'); tip.className = 'area-tip hour-tip'; host.appendChild(tip); }
+    const move = (ev) => {
+      const box = host.getBoundingClientRect();
+      if (!box.width) return;
+      const px = ev.clientX - box.left;
+      const i = Math.max(0, Math.min(bars.length - 1, Math.floor(px / box.width * bars.length)));
+      const bar = bars[i];
+      tip.innerHTML = '<div class="tt">' + esc2(bar.getAttribute('data-label') || '') + '</div>' +
+        '<div class="tr"><i class="rx"></i>下行 <b>' + esc2(bar.getAttribute('data-rx') || '—') + '</b></div>' +
+        '<div class="tr"><i class="tx"></i>上行 <b>' + esc2(bar.getAttribute('data-tx') || '—') + '</b></div>';
+      tip.style.display = 'block';
+      const bb = bar.getBoundingClientRect();
+      const rel = bb.left - box.left + bb.width / 2;
+      tip.style.left = Math.max(60, Math.min(box.width - 60, rel)) + 'px';
+    };
+    host.addEventListener('mousemove', move);
+    host.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+  }
   function paintTrafficStatsV2(d, kpiNow) {
     const c = document.getElementById('content');
     if (!c || !c.classList.contains('dash') || state.section !== 'trafficStats') return;
@@ -454,6 +512,7 @@
     }
     set('v2StatsCharts', statsCharts(d));
     set('v2StatsHours', statsHourBars(d));
+    bindHourHover(document.getElementById('v2StatsHours'));
     set('v2StatsSide', statsSide(d));
     set('v2StatsIfaces', statsIfacesTable(d));
     bindStatsTabs();
@@ -510,6 +569,7 @@
       '<div class="panel-tabs" data-tabs>' + RANGE_TABS.map(([k, label]) => '<button class="panel-tab' + (k === v2StatsTab ? ' on' : '') + '" data-tab="' + k + '">' + label() + '</button>').join('') + '</div>' +
       '<div id="v2StatsCharts"></div><div class="table-foot"><span>' + L('采样基于接口计数器差值 · 不估算', 'Sampled from interface counter deltas · no estimation') + '</span><span class="mono">' + L('计数差值', 'Counter delta') + '</span></div></section>' +
       '<section class="card"><div class="card-head"><div><h2 class="card-title">' + L('流量分布', 'Traffic distribution') + '</h2><div class="card-sub">' + L('今日每小时累计', 'Hourly total today') + '</div></div><span class="status">' + L('按小时', 'Hourly') + '</span></div><div id="v2StatsHours"></div></section>' +
+      '<section class="card"><div class="card-head"><div><h2 class="card-title">' + L('活跃热力图', 'Activity heatmap') + '</h2><div class="card-sub">' + L('近 7 天 × 24 小时流量密度', 'Last 7 days × 24 hours traffic density') + '</div></div><span class="status">' + L('本地时区', 'Local time') + '</span></div><div id="v2StatsHeat"></div></section>' +
       '<div id="v2StatsIfaces"></div></div>' +
       '<div class="span4 rail" id="v2StatsSide"></div></div>';
     const menu = document.getElementById('v2StatsMenu');
@@ -520,8 +580,41 @@
     if (d) paintTrafficStatsV2(d);
     if (typeof refreshUsageData === 'function') refreshUsageData();
     if (typeof ensureUsageTimer === 'function') ensureUsageTimer(true);
+    loadHeatmap();
   };
   window.paintTrafficStats = paintTrafficStatsV2;
+
+  /* 活跃热力图：近 7 天 × 24 小时流量密度，取 /api/usage-heatmap 真实小时桶 */
+  function heatCell(v, max) {
+    if (!v || !max) return '<i class="hc" title="0"></i>';
+    const lv = Math.max(1, Math.min(5, Math.ceil(v / max * 5)));
+    const b = bytes(v);
+    return '<i class="hc lv' + lv + '" title="' + esc2(b.v + ' ' + b.u) + '"></i>';
+  }
+  function loadHeatmap() {
+    const box = document.getElementById('v2StatsHeat');
+    if (!box) return;
+    box.innerHTML = '<div class="empty">' + esc2(L('加载热力图…', 'Loading heatmap…')) + '</div>';
+    const dev = state.deviceId ? ('?device=' + encodeURIComponent(state.deviceId)) : '';
+    const req = (typeof api === 'function')
+      ? api('/api/usage-heatmap' + dev)
+      : fetch('/api/usage-heatmap' + dev).then((r) => r.json());
+    Promise.resolve(req).then((d) => {
+      if (!document.getElementById('v2StatsHeat')) return;
+      const days = (d && d.days) || [];
+      if (!days.length) { box.innerHTML = '<div class="empty">' + esc2(L('暂无小时数据', 'No hourly data')) + '</div>'; return; }
+      const max = n2(d.max);
+      const rows = days.map((day) => '<div class="heat-row"><span class="heat-day">' + esc2(day.label) + '</span>' +
+        '<div class="heat-cells">' + (day.vals || []).map((v) => heatCell(v, max)).join('') + '</div></div>').join('');
+      box.innerHTML = '<div class="heatmap">' + rows +
+        '<div class="heat-axis"><span></span><div class="heat-hours"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>' +
+        '<div class="heat-legend"><span>' + esc2(L('低', 'Low')) + '</span>' +
+        [1, 2, 3, 4, 5].map((lv) => '<i class="hc lv' + lv + '"></i>').join('') +
+        '<span>' + esc2(L('高', 'High')) + '</span></div></div>';
+    }).catch(() => {
+      if (document.getElementById('v2StatsHeat')) box.innerHTML = '<div class="empty">' + esc2(L('热力图加载失败', 'Heatmap failed to load')) + '</div>';
+    });
+  }
 
   /* ============================================================
      配置表格页：保留原 CRUD 事件，外层套设计稿结构

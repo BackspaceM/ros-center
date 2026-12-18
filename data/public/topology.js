@@ -393,7 +393,7 @@
           <div class="table-scroll topo-link-scroll">
             <table class="topo-link-table">
               <thead><tr><th>${esc(L('链路', 'Link'))}</th><th>${esc(L('端点 / 类型', 'Endpoint / type'))}</th><th class="r">${esc(L('实时速率', 'Live rate'))}</th><th>${esc(L('DHCP', 'DHCP'))}</th><th></th></tr></thead>
-              <tbody id="topoLinkRows"><tr><td colspan="5" class="topo-link-empty">${esc(L('正在读取链路…', 'Loading links…'))}</td></tr></tbody>
+              <tbody id="topoLinkRows"><tr class="topo-link-empty-row"><td colspan="5" class="topo-link-empty">${esc(L('正在读取链路…', 'Loading links…'))}</td></tr></tbody>
             </table>
           </div>
           <div class="table-foot topo-link-foot"><span id="topoLinkFoot">—</span><span class="mono">${esc(L('自动推导 · 12 秒', 'Auto-derived · 12s'))}</span></div>
@@ -484,7 +484,7 @@
     const rows = linkData();
     const foot = $('topoLinkFoot');
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="5" class="topo-link-empty">${esc(L('尚未发现链路，重新发现或添加设备后显示。', 'No links discovered yet. Rediscover or add a device.'))}</td></tr>`;
+      tbody.innerHTML = `<tr class="topo-link-empty-row"><td colspan="5" class="topo-link-empty">${esc(L('尚未发现链路，重新发现或添加设备后显示。', 'No links discovered yet. Rediscover or add a device.'))}</td></tr>`;
       if (foot) foot.textContent = L('0 条链路', '0 links');
       return;
     }
@@ -496,11 +496,13 @@
       const has = !!(r && (r.rxBps || r.txBps));
       const state = leaseRailState(lease);
       const stateLabel = lease ? leaseStatusLabel(lease.status) : L('未匹配', 'Unmatched');
+      const iface = child.parentPort || child.iface || '';
+      const ifaceHtml = iface ? `<span class="chain">${esc(iface)}</span>` : `<span>—</span>`;
       return `<tr data-node="${esc(child.id)}">
-        <td><div class="topo-link-pair"><b>${esc(parent.name)}</b><span>→</span><b>${esc(child.name)}</b></div></td>
-        <td><div class="topo-link-meta"><span>${esc(child.parentPort || child.iface || '—')}</span><small>${esc(typeLabel(parent.type))} → ${esc(typeLabel(child.type))} · ${esc(linkTypeLabel(linkTypeOf(child)))}</small></div></td>
-        <td class="r"><div class="cell-num"><b class="rate-down" data-link-rate="${esc(child.id)}">${has ? '↓ ' + fmtRate(r.rxBps) : '—'}</b><small class="rate-up" data-link-up="${esc(child.id)}">${has ? '↑ ' + fmtRate(r.txBps) : ''}</small></div></td>
-        <td><span class="topo-link-status ${state}"><i></i>${esc(stateLabel)}</span></td>
+        <td data-label="${esc(L('链路', 'Link'))}"><div class="topo-link-pair"><b>${esc(parent.name)}</b><span>→</span><b>${esc(child.name)}</b></div></td>
+        <td data-label="${esc(L('端点 / 类型', 'Endpoint / type'))}"><div class="topo-link-meta">${ifaceHtml}<small>${esc(typeLabel(parent.type))} → ${esc(typeLabel(child.type))} · ${esc(linkTypeLabel(linkTypeOf(child)))}</small></div></td>
+        <td class="r" data-label="${esc(L('实时速率', 'Live rate'))}"><div class="cell-num"><b class="rate-down" data-link-rate="${esc(child.id)}">${has ? '↓ ' + fmtRate(r.rxBps) : '—'}</b><small class="rate-up" data-link-up="${esc(child.id)}">${has ? '↑ ' + fmtRate(r.txBps) : ''}</small></div></td>
+        <td data-label="DHCP"><span class="topo-link-status ${state}"><i></i>${esc(stateLabel)}</span></td>
         <td class="topo-link-act"><button class="topo-locate" type="button" aria-label="${esc(L('定位节点', 'Locate node'))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></td>
       </tr>`;
     }).join('');
@@ -537,11 +539,11 @@
       const statusDot = leaseError ? 'red' : (waitingNodes || unmatchedNodes || notes.length) ? 'amber' : 'green';
       const sep = L('；', '; ');
       devBox.innerHTML = (roleRows.length
-        ? roleRows.map(({ type, count }) => `<div class="kv"><span><i class="topo-type-dot lg-${type}"></i>${esc(typeLabel(type))}</span><b>${count} ${esc(L('台', ''))}</b></div>`).join('')
+        ? roleRows.map(({ type, count }, i) => `<div class="kv${i === roleRows.length - 1 ? ' kv-group-end' : ''}"><span><i class="topo-type-dot lg-${type}"></i>${esc(typeLabel(type))}</span><b>${count} ${esc(L('台', ''))}</b></div>`).join('')
         : `<div class="topo-rail-empty">${esc(L('尚未发现设备', 'No devices discovered'))}</div>`)
         + `<div class="topo-rail-split"></div>
         <div class="kv"><span>${esc(L('已联动 DHCP', 'DHCP linked'))}</span><b>${matchedNodes} / ${devNodes.length}</b></div>
-        <div class="kv"><span>${esc(L('已绑定租约', 'Bound leases'))}</span><b>${boundNodes}</b></div>
+        <div class="kv kv-group-end"><span>${esc(L('已绑定租约', 'Bound leases'))}</span><b>${boundNodes}</b></div>
         <div class="topo-dev-status">
           <div class="topo-dev-status-line"><span class="dot is-${statusDot}"></span>${esc(parts.join(sep) + L('。', '.'))}</div>
         </div>`;
@@ -1531,10 +1533,24 @@
       box.innerHTML = `<div class="topo-icon-lib-empty">${esc(L('图标库为空。上传一张图片，或直接把 PNG/JPG/SVG 等图片放进 /data/topology-icons/ 目录后点「刷新」。', 'Library is empty. Upload an image, or drop PNG/JPG/SVG files into /data/topology-icons/ and click Refresh.'))}</div>`;
       return;
     }
+    /* 图标库显示的是「当前拓扑画布上的设备数」，与画布口径一致：
+       allNodes() 已按 MAC/IP 去重、并按当前租约过滤。后端 usedBy 是原始记录引用数
+       （含历史/隐藏节点），只用于删除保护，不再作为这里的展示数字。 */
+    const visible = {};
+    if (data && typeof allNodes === 'function') {
+      allNodes().forEach((n) => {
+        const u = String(n.icon || '').trim().split('/').pop();
+        if (u && u !== '<nil>') visible[u] = (visible[u] || 0) + 1;
+      });
+    }
     box.innerHTML = iconLib.map((it) => {
-      const used = Array.isArray(it.usedBy) ? it.usedBy.length : 0;
+      const raw = Array.isArray(it.usedBy) ? it.usedBy.length : 0;
+      const used = data ? (visible[it.name] || 0) : raw;
+      const tip = used
+        ? it.label + ' · ' + used + ' ' + L('台设备在用', 'devices')
+        : it.label;
       return `
-      <div class="topo-icon-item${it.url === iconUrl ? ' selected' : ''}" data-icon-url="${esc(it.url)}" data-icon-label="${esc(it.label)}" title="${esc(it.label + (used ? ' · ' + used + ' ' + L('台设备在用', 'devices') : ''))}">
+      <div class="topo-icon-item${it.url === iconUrl ? ' selected' : ''}" data-icon-url="${esc(it.url)}" data-icon-label="${esc(it.label)}" title="${esc(tip)}">
         <img src="${esc(it.url)}" alt="" loading="lazy">
         <span class="topo-icon-item-label">${esc(it.label)}</span>
         ${used ? `<span class="topo-icon-item-use">×${used}</span>` : ''}

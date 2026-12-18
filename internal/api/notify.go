@@ -60,7 +60,6 @@ var notifyKindDefs = []notifyKindDef{
 	{Kind: "device-offline", Group: "system", Zh: "设备连接中断", En: "Device offline", Level: "critical"},
 	{Kind: "link-quality", Group: "system", Zh: "链路质量异常", En: "Link quality", Level: "warn"},
 	{Kind: "firmware-update", Group: "system", Zh: "固件更新", En: "Firmware update", Level: "info"},
-	{Kind: "firewall-drop", Group: "system", Zh: "防火墙丢弃", En: "Firewall drop", Level: "critical"},
 	{Kind: "audit", Group: "system", Zh: "审计事件", En: "Audit events", Level: "warn"},
 	// ROS 日志分类（与日志中心「通知分类规则」卡片同源，卡片已并入本组）：红/黄/蓝/绿四类。
 	{Kind: "log-error", Group: "system", Zh: "严重日志", En: "Critical logs", Level: "critical"},
@@ -153,7 +152,7 @@ type notifyRules struct {
 }
 
 // 默认进入铃铛的类别：与历史上铃铛实际展示的 6 类保持一致，保证老用户视图不突变。
-var defaultBellKinds = []string{"device-offline", "link-quality", "firmware-update", "firewall-drop", "audit", "log-recovered"}
+var defaultBellKinds = []string{"device-offline", "link-quality", "firmware-update", "audit", "log-recovered"}
 
 // notifyDoc 是 notify.json 的完整结构。
 // 去重记录（Sent）已从本结构迁到 SQLite 的 notify_sent 表，避免大 JSON 反复解析。

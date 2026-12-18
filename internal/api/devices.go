@@ -566,7 +566,7 @@ func (s *Server) handleConfigPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := s.str(b["action"])
-	if !stringInSlice(action, []string{"add", "set", "enable", "disable", "remove", "run"}) {
+	if !stringInSlice(action, []string{"add", "set", "enable", "disable", "remove", "run", "move"}) {
 		s.err(w, 400, "不支持的操作 / unsupported action")
 		return
 	}

@@ -65,16 +65,6 @@
 .ui-v2 .content.dash.pg-logs .chip-level.chip-recovered.on { background: var(--v2-green-soft); border-color: color-mix(in srgb, var(--v2-green) 32%, transparent); color: var(--v2-green); }
 .ui-v2 .content.dash.pg-logs .chip-level.chip-info:not(.on) { color: var(--v2-accent); border-color: color-mix(in srgb, var(--v2-accent) 24%, transparent); }
 .ui-v2 .content.dash.pg-logs .chip-level.chip-info.on { background: var(--v2-accent-soft); border-color: color-mix(in srgb, var(--v2-accent) 32%, transparent); color: var(--v2-accent); }
-/* 日志行可点击：整行提示 + 详情弹窗完整消息 */
-.ui-v2 .content.dash.pg-logs .pg-log-row { cursor: pointer; }
-.ui-v2 .content.dash.pg-logs .pg-log-row:hover { background: var(--v2-surface-2); }
-.ui-modal .pg-log-detail .kv { padding: 6px 0; }
-.ui-modal .pg-log-detail-msg {
-  margin-top: 8px; padding: 12px; border: 1px solid var(--v2-line); border-radius: 8px;
-  background: var(--v2-surface-2); font-family: var(--v2-mono, monospace); font-size: 11.5px;
-  line-height: 1.7; color: var(--v2-ink); white-space: pre-wrap; word-break: break-word;
-  max-height: 46vh; overflow: auto;
-}
 /* 日志事件流：设计稿之外的 RouterOS topic 也有对应配色 */
 .ui-v2 .content.dash.pg-logs .t-ip { background: var(--v2-accent-soft); color: var(--v2-accent); }
 .ui-v2 .content.dash.pg-logs .t-user { background: var(--v2-green-soft); color: var(--v2-green); }
@@ -324,18 +314,38 @@
 .ui-v2 .content.dash.pg-interfaces .iv-main-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 @media (max-width: 720px) { .ui-v2 .content.dash.pg-interfaces .iv-main-col { gap: 12px; } }
 
-/* 首屏接口 / 地址表格骨架屏 */
-.ui-v2 .content.dash.pg-interfaces .iv-skel .sk {
+/* 地址卡片数据值加粗（IPv4/IPv6 地址、ARP 的 IP+MAC、IPv6 邻居的 IPv6+MAC、地址池名称+范围、邻居设备名+地址+MAC）。
+   只加字重，字号保持原样（.addr 10.5px / .mono 继承 td 11.5px）。接口列 .chain 胶囊沿用全局设计稿样式。 */
+.ui-v2 .content.dash.pg-interfaces .dt .iv-val { font-weight: 600; color: var(--v2-ink); }
+/* 候选1：MAC 与 IP 同行时弱化——灰色常规等宽，IP 保持 .iv-val 加粗 */
+.ui-v2 .content.dash.pg-interfaces .dt .iv-mac {
+  font-family: var(--v2-mono); font-size: 10.5px; font-weight: 400; color: var(--v2-faint);
+}
+/* 接口列表实时速率：与网络拓扑链路表同一套 .cell-num 上下两行（↓ 下行 / ↑ 上行）样式 */
+.ui-v2 .content.dash.pg-interfaces .dt .cell-num b {
+  display: block; font-size: 11px; font-weight: 600; color: var(--v2-ink-2);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ui-v2 .content.dash.pg-interfaces .dt .cell-num small {
+  display: block; font-size: 9.5px; color: var(--v2-faint);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+/* 数据值统一加粗：设备管理(设备 IP)/用户管理(来源 IP) 的 .addr 加粗，字号不变，与接口页 .iv-val 一致 */
+.ui-v2 .content.dash.pg-devices .dt .addr,
+.ui-v2 .content.dash.pg-users .dt .addr { font-weight: 600; color: var(--v2-ink); }
+
+/* 首屏表格骨架屏（全页面通用） */
+.ui-v2 .content.dash .iv-skel .sk {
   display: inline-block; height: 10px; border-radius: 4px; vertical-align: middle;
   background: linear-gradient(90deg, var(--v2-surface-3) 20%, var(--v2-line-soft) 45%, var(--v2-surface-3) 70%);
   background-size: 220% 100%; animation: iv-shimmer 1.3s linear infinite;
 }
-.ui-v2 .content.dash.pg-interfaces .iv-skel .sk-line { width: 60px; }
-.ui-v2 .content.dash.pg-interfaces .iv-skel .sk-line.w40 { width: 40%; }
-.ui-v2 .content.dash.pg-interfaces .iv-skel .sk-line.w55 { width: 55%; }
-.ui-v2 .content.dash.pg-interfaces .iv-skel .sk-line.w70 { width: 70%; }
+.ui-v2 .content.dash .iv-skel .sk-line { width: 60px; }
+.ui-v2 .content.dash .iv-skel .sk-line.w40 { width: 40%; }
+.ui-v2 .content.dash .iv-skel .sk-line.w55 { width: 55%; }
+.ui-v2 .content.dash .iv-skel .sk-line.w70 { width: 70%; }
 @keyframes iv-shimmer { from { background-position: 220% 0; } to { background-position: -220% 0; } }
-@media (prefers-reduced-motion: reduce) { .ui-v2 .content.dash.pg-interfaces .iv-skel .sk { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ui-v2 .content.dash .iv-skel .sk { animation: none; } }
 
 /* 错误与丢包：默认展示的按接口明细表（与汇总卡同一套取数口径） */
 .ui-v2 .content.dash.pg-interfaces .iv-err-detail { margin-top: 12px; }
@@ -724,7 +734,8 @@
   gap: 6px; padding: 12px 14px; background: var(--v2-surface-2);
   border-bottom: 1px solid var(--v2-line-soft);
 }
-.ui-v2 .content.dash.pg-quickset .qs-step-bar { display: none; }
+.ui-v2 .content.dash.pg-quickset .qs-step-bar { display:block; position:absolute; left:0; right:0; top:0; height:3px; background:var(--v2-surface-3); border-radius:0; }
+.ui-v2 .content.dash.pg-quickset .qs-step-bar i { background:var(--v2-accent); }
 .ui-v2 .content.dash.pg-quickset .qs-step-tab {
   flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px;
   padding: 8px 10px; min-width: 0; border: 1px solid transparent; border-radius: 9px;
@@ -910,6 +921,12 @@
   background: var(--v2-surface-2); font-size: 12px; word-break: break-all; line-height: 1.55; color: var(--v2-ink);
 }
 .ui-modal .btn.danger.sm { padding: 4px 9px; font-size: 10.5px; }
+/* API 令牌表：前缀/名称富单元格 + 权限范围胶囊（与备份文件名、拓扑接口同一套视觉语言） */
+.ui-modal #pgTokenList .dt .mono { font-family: var(--v2-mono); font-variant-numeric: tabular-nums; }
+.ui-modal #pgTokenList .dt .tok-cell b { display: block; font: 600 11px/1.35 var(--v2-mono); color: var(--v2-ink); }
+.ui-modal #pgTokenList .dt .tok-cell small { display: block; font-size: 9.5px; color: var(--v2-faint); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-modal #pgTokenList .dt .scope-pill { display: inline-block; font: 600 9px/1 var(--v2-mono); letter-spacing: .04em; color: var(--v2-muted); background: var(--v2-surface-3); border-radius: 4px; padding: 3px 5px; margin-right: 4px; }
+.ui-modal #pgTokenList .dt .scope-pill:last-child { margin-right: 0; }
 
 @media (max-width: 1100px) {
   .ui-v2 .content.dash.pg-quickset .qs-adv-stack { grid-template-columns: 1fr; }
@@ -1026,5 +1043,11 @@
 .ui-v2 .content.pg-webui .pg-notify-card .nt-toggle .sw-rail::after { content: ""; position: absolute; top: 2.5px; left: 2.5px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .22); transition: transform .15s; }
 .ui-v2 .content.pg-webui .pg-notify-card .nt-toggle input:checked + .sw-rail { background: var(--v2-accent); }
 .ui-v2 .content.pg-webui .pg-notify-card .nt-toggle input:checked + .sw-rail::after { transform: translateX(13px); }
+/* 渠道表操作列：更多 + 直接删除，删除入口不再藏在菜单里 */
+.ui-v2 .content.pg-webui .pg-notify-card [data-panel="push"] .dt th:last-child,
+.ui-v2 .content.pg-webui .pg-notify-card [data-panel="push"] .dt td:last-child { width: 74px; padding-right: 8px; }
+.ui-v2 .content.pg-webui .pg-notify-card .nt-actions { display: inline-flex; align-items: center; gap: 2px; }
+.ui-v2 .content.pg-webui .pg-notify-card .nt-del { color: var(--v2-red); opacity: .72; }
+.ui-v2 .content.pg-webui .pg-notify-card .nt-del:hover { background: var(--v2-red-soft); color: var(--v2-red); opacity: 1; }
 @media (max-width: 480px) {
 }

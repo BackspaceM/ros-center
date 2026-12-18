@@ -1,0 +1,73 @@
+/* 全局命令面板：Ctrl/⌘ + K
+   作用域：body 顶层覆盖层，使用 v2 token 与主题联动 */
+.cmd-palette-overlay{
+  position:fixed;inset:0;z-index:200;
+  display:none;align-items:flex-start;justify-content:center;
+  padding:12vh 16px 16px;
+  background:rgba(10,12,16,.42);
+  backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
+}
+.cmd-palette-overlay.show{display:flex}
+.cmd-palette{
+  width:100%;max-width:560px;
+  background:var(--v2-surface,#fff);color:var(--v2-ink,#14171d);
+  border:1px solid var(--v2-line,#e6e8ee);border-radius:12px;
+  box-shadow:var(--v2-shadow-pop,0 12px 32px rgba(16,24,40,.10));
+  overflow:hidden;
+  font:13px/1.5 var(--v2-font,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);
+  animation:cmd-pop .14s ease-out;
+}
+@keyframes cmd-pop{from{opacity:0;transform:translateY(-6px) scale(.99)}to{opacity:1;transform:none}}
+.cmd-input-row{
+  display:flex;align-items:center;gap:10px;
+  height:52px;padding:0 14px;
+  border-bottom:1px solid var(--v2-line,#e6e8ee);
+}
+.cmd-input-row .i{width:17px;height:17px;color:var(--v2-faint,#8b95a5);flex:none}
+.cmd-input{
+  flex:1;min-width:0;height:100%;
+  border:0;outline:0;background:transparent;
+  color:var(--v2-ink,#14171d);font:inherit;font-size:14px;
+}
+.cmd-input::placeholder{color:var(--v2-faint,#8b95a5)}
+.cmd-esc{
+  font:10px/1 var(--v2-font,sans-serif);color:var(--v2-faint,#8b95a5);
+  border:1px solid var(--v2-line,#e6e8ee);border-radius:4px;padding:3px 5px;
+  background:var(--v2-surface-2,#fafbfc);
+}
+.cmd-list{max-height:min(56vh,420px);overflow:auto;padding:6px 0;scrollbar-width:thin}
+.cmd-group{
+  padding:9px 14px 5px;font-size:10.5px;font-weight:650;letter-spacing:.04em;
+  color:var(--v2-faint,#8b95a5);
+}
+.cmd-row{
+  display:flex;align-items:center;gap:10px;width:100%;
+  height:38px;padding:0 14px;border:0;background:transparent;
+  color:var(--v2-ink-2,#3b4250);font:inherit;text-align:left;cursor:pointer;
+}
+.cmd-row .i{width:16px;height:16px;color:var(--v2-muted,#697180);flex:none}
+.cmd-row.on{background:var(--v2-accent-soft,#edf3ff);color:var(--v2-accent-ink,#0a55d0)}
+.cmd-row.on .i{color:var(--v2-accent,#0b63f6)}
+.cmd-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmd-sub{font-size:11px;color:var(--v2-faint,#8b95a5);white-space:nowrap}
+.cmd-row.on .cmd-sub{color:var(--v2-accent-ink,#0a55d0);opacity:.8}
+.cmd-empty{padding:34px 14px;text-align:center;color:var(--v2-faint,#8b95a5);font-size:13px}
+.cmd-foot{
+  display:flex;align-items:center;gap:16px;
+  height:36px;padding:0 14px;border-top:1px solid var(--v2-line,#e6e8ee);
+  background:var(--v2-surface-2,#fafbfc);
+  font-size:11px;color:var(--v2-faint,#8b95a5);
+}
+.cmd-foot span{display:inline-flex;align-items:center;gap:4px}
+.cmd-foot kbd{
+  font:10px/1 var(--v2-font,sans-serif);min-width:16px;text-align:center;
+  border:1px solid var(--v2-line,#e6e8ee);border-radius:4px;padding:2px 4px;
+  background:var(--v2-surface,#fff);color:var(--v2-muted,#697180);
+}
+body.cmd-open{overflow:hidden}
+@media (max-width:720px){
+  .cmd-palette-overlay{padding:8vh 10px 10px}
+  .cmd-input-row{height:48px;padding:0 12px}
+  .cmd-row{height:40px;padding:0 12px}
+}
+html[data-scheme="dark"] .cmd-palette-overlay{background:rgba(0,0,0,.6)}

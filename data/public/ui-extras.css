@@ -1,0 +1,150 @@
+/* ============================================================
+   ui-extras · 行内迷你走势 + 悬浮操作栏
+   均由 design token 驱动，跟随深浅色主题
+   ============================================================ */
+
+/* ---------- 1. 接口表行内迷你走势 ---------- */
+.ui-v2 .content.dash .iv-spark-wrap {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 3px;
+  height: 15px;
+}
+.ui-v2 .content.dash .iv-spark {
+  width: 60px;
+  height: 15px;
+  color: var(--v2-ink-3, #9aa2b1);
+  opacity: .75;
+  overflow: visible;
+}
+.ui-v2 .content.dash tr:hover .iv-spark { color: var(--v2-accent, #2f6ae8); opacity: 1; }
+.ui-v2 .content.dash .iv-spark-card {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 132px;
+  padding: 8px 10px;
+  border: 1px solid var(--v2-line, #e6e8ee);
+  border-radius: 8px;
+  background: var(--v2-surface, #fff);
+  box-shadow: 0 8px 24px rgba(20, 23, 29, .14);
+  text-align: left;
+  white-space: nowrap;
+}
+.ui-v2 .content.dash .iv-spark-wrap:hover .iv-spark-card,
+.ui-v2 .content.dash .iv-spark-wrap:focus-within .iv-spark-card { display: flex; }
+.ui-v2 .content.dash .iv-spark-card b {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--v2-ink, #14171d);
+  margin-bottom: 2px;
+}
+.ui-v2 .content.dash .iv-spark-card i {
+  font-size: 10.5px;
+  font-style: normal;
+  color: var(--v2-muted, #697180);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 2. 悬浮操作栏：行操作按钮悬停淡入，触屏常驻 ---------- */
+@media (hover: hover) {
+  .ui-v2 .content .dt tbody tr:not(.is-builtin) .row-more {
+    opacity: .32;
+    transition: opacity .12s ease;
+  }
+  .ui-v2 .content .dt tbody tr:not(.is-builtin):hover .row-more,
+  .ui-v2 .content .dt tbody tr:not(.is-builtin):focus-within .row-more {
+    opacity: 1;
+  }
+  /* DPI 库表格已有自己的淡入逻辑，不重复接管 */
+  .ui-v2 .content.pg-dpi .dpi-librow > .row-more { opacity: .55; }
+}
+
+/* ---------- 3. 命令面板动作键位标签 ---------- */
+.cmd-key {
+  margin-left: auto;
+  flex: none;
+  font: 10px/1 var(--v2-font, sans-serif);
+  min-width: 18px;
+  text-align: center;
+  border: 1px solid var(--v2-line, #e6e8ee);
+  border-radius: 4px;
+  padding: 3px 5px;
+  background: var(--v2-surface-2, #fafbfc);
+  color: var(--v2-faint, #8b95a5);
+}
+.cmd-row.on .cmd-key { border-color: var(--v2-accent, #2f6ae8); color: var(--v2-accent, #2f6ae8); }
+
+/* ---------- 4. 文本展开/收起：长文本默认两行，点击展开 ---------- */
+.ui-v2 .rf-expand { display: block; }
+.ui-v2 .rf-expand .rf-expand-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.ui-v2 .rf-expand.open .rf-expand-text { -webkit-line-clamp: unset; display: block; }
+.ui-v2 .rf-expand-more {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--v2-accent, #2f6ae8);
+  cursor: pointer;
+  user-select: none;
+}
+.ui-v2 .rf-expand-more:hover { text-decoration: underline; }
+/* 日志消息列：覆盖原来的单行省略，改为两行截断 + 展开 */
+.ui-v2 .content.dash .log-msg.rf-expand { white-space: normal; text-overflow: clip; overflow: visible; }
+.ui-v2 .content.dash .log-msg.rf-expand .rf-expand-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  line-height: 1.5;
+}
+.ui-v2 .content.dash .log-msg.rf-expand.open .rf-expand-text { -webkit-line-clamp: unset; display: block; }
+/* 备注列（地址列表/服务端口）：压缩字号，展开按钮不占整行 */
+.ui-v2 .content.pg-rf .rf-expand.note { display: block; }
+.ui-v2 .content.pg-rf .rf-expand.note .rf-expand-text { line-height: 1.45; }
+
+/* ---------- 6. 新手引导蒙层 ---------- */
+.ob-root { position: fixed; inset: 0; z-index: 9998; background: rgba(10, 14, 22, .55); }
+.ob-hole {
+  position: absolute;
+  border: 2px solid var(--v2-accent, #2f6ae8);
+  border-radius: 10px;
+  box-shadow: 0 0 0 9999px rgba(10, 14, 22, .55);
+  pointer-events: none;
+  transition: left .2s ease, top .2s ease, width .2s ease, height .2s ease;
+}
+.ob-card {
+  position: absolute;
+  z-index: 9999;
+  width: 280px;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  background: var(--v2-surface, #fff);
+  color: var(--v2-ink, #14171d);
+  border: 1px solid var(--v2-line, #e6e8ee);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(10, 14, 22, .28);
+}
+.ob-step { font-size: 10.5px; font-weight: 600; color: var(--v2-accent, #2f6ae8); margin-bottom: 6px; }
+.ob-title { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+.ob-desc { margin: 0; font-size: 12px; line-height: 1.6; color: var(--v2-muted, #697180); }
+.ob-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.ob-foot button { font-size: 12px; padding: 5px 12px; border-radius: 7px; cursor: pointer; }
+.ob-skip { border: 0; background: transparent; color: var(--v2-muted, #697180); }
+.ob-next { margin-left: auto; border: 0; background: var(--v2-accent, #2f6ae8); color: #fff; font-weight: 500; }
+.ob-dots { display: flex; gap: 4px; margin-left: auto; }
+.ob-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--v2-line, #e6e8ee); }
+.ob-dots i.on { background: var(--v2-accent, #2f6ae8); }
+.ob-foot .ob-next { margin-left: 0; }

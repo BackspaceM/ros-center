@@ -470,6 +470,14 @@ body.ui-v2.topology-page .topo-link-meta span {
   display: block; font-family: var(--v2-mono); font-size: 10px; color: var(--v2-ink-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* 接口值统一为胶囊：与接口与地址页、备份设备列的 .chain 同源，拓扑页 content 不带 dash，需在此单独启用 */
+body.ui-v2.topology-page .topo-link-meta .chain {
+  display: inline-block; max-width: 100%;
+  font: 600 9px/1 var(--v2-mono); letter-spacing: .04em; text-transform: uppercase;
+  color: var(--v2-muted); background: var(--v2-surface-3);
+  border-radius: 4px; padding: 3px 5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle;
+}
 body.ui-v2.topology-page .topo-link-meta small {
   display: block; font-size: 9.5px; color: var(--v2-faint); margin-top: 1px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -615,7 +623,8 @@ body.ui-v2.topology-page .topo-rail .kv {
   padding: 7px 0; border-bottom: 1px solid var(--v2-line-soft);
   font-size: 11px; color: var(--v2-muted);
 }
-body.ui-v2.topology-page .topo-rail .kv:last-of-type { border-bottom: 0; }
+/* 分组末尾行去掉自身 border，避免与紧随的 split / 状态摘要 border 叠成双线 */
+body.ui-v2.topology-page .topo-rail .kv.kv-group-end { border-bottom: 0; }
 body.ui-v2.topology-page .topo-rail .kv b {
   color: var(--v2-ink-2); font-size: 11px; font-weight: 550;
   font-variant-numeric: tabular-nums; white-space: nowrap;
@@ -639,7 +648,7 @@ body.ui-v2.topology-page .topo-rail-split {
 
 /* 设备状态摘要：一行正常状态 + 异常项分列（带状态点），无绿色底纹 */
 body.ui-v2.topology-page .topo-dev-status {
-  margin-top: 10px; padding-top: 9px;
+  margin-top: 6px; padding-top: 8px;
   border-top: 1px solid var(--v2-line-soft);
   font-size: 10.5px; line-height: 1.5;
 }
@@ -740,11 +749,34 @@ body.ui-v2.topology-page .topo-rail-actions .btn { flex: 1; height: 28px; }
   body.ui-v2.topology-page .topo-rail .rail-body { padding: 0 14px 14px; }
   body.ui-v2.topology-page .topo-card-head { flex-wrap: wrap; gap: 8px; }
   body.ui-v2.topology-page .topo-card-actions { width: 100%; justify-content: flex-start; }
-  body.ui-v2.topology-page .topo-link-scroll { max-height: 58vh; }
-  body.ui-v2.topology-page .topo-link-table { min-width: 620px; }
-  body.ui-v2.topology-page .topo-link-table th:first-child,
-  body.ui-v2.topology-page .topo-link-table td:first-child { padding-left: 14px; }
-  body.ui-v2.topology-page .topo-link-pair b { max-width: 100px; }
+  /* 链路列表移动端卡片化：去掉横向滑动，每行一张卡 */
+  body.ui-v2.topology-page .topo-link-scroll { max-height: none; overflow: visible; }
+  body.ui-v2.topology-page .topo-link-table { display: block; min-width: 0; }
+  body.ui-v2.topology-page .topo-link-table thead { display: none; }
+  body.ui-v2.topology-page .topo-link-table tbody { display: block; padding: 12px 14px; }
+  body.ui-v2.topology-page .topo-link-table tbody tr[data-node] {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "pair act" "meta meta" "rate dhcp";
+    gap: 8px 10px; padding: 11px 12px; margin-bottom: 10px;
+    border: 1px solid var(--v2-line-soft); border-radius: 9px;
+    background: var(--v2-surface-2);
+  }
+  body.ui-v2.topology-page .topo-link-table tbody tr[data-node]:last-child { margin-bottom: 0; }
+  body.ui-v2.topology-page .topo-link-table tbody tr[data-node] td { padding: 0; border: 0; text-align: left; min-width: 0; }
+  body.ui-v2.topology-page .topo-link-table td:nth-child(1) { grid-area: pair; }
+  body.ui-v2.topology-page .topo-link-table td:nth-child(2) { grid-area: meta; }
+  body.ui-v2.topology-page .topo-link-table td:nth-child(3) { grid-area: rate; }
+  body.ui-v2.topology-page .topo-link-table td:nth-child(4) { grid-area: dhcp; text-align: right; }
+  body.ui-v2.topology-page .topo-link-table td:nth-child(5) { grid-area: act; align-self: start; }
+  body.ui-v2.topology-page .topo-link-table td[data-label]::before {
+    content: attr(data-label); display: block; font-size: 9px; color: var(--v2-faint); margin-bottom: 3px;
+  }
+  body.ui-v2.topology-page .topo-link-table td:nth-child(1)::before,
+  body.ui-v2.topology-page .topo-link-table td:nth-child(2)::before { display: none; }
+  body.ui-v2.topology-page .topo-link-table .topo-link-pair b { max-width: 42vw; }
+  body.ui-v2.topology-page .topo-link-table .topo-link-meta small { white-space: normal; }
+  body.ui-v2.topology-page .topo-link-table tr.topo-link-empty-row { display: block; margin: 0; padding: 0; border: 0; background: transparent; }
 }
 @media (max-width: 440px) {
   body.ui-v2.topology-page .topo-page-actions .btn { flex: 1 1 auto; }

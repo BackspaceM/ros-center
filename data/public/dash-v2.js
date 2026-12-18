@@ -65,8 +65,25 @@ function v2BytePair(used, total) {
    - 波动极小时按中位数给出最小跨度，不会把噪声放大成满屏方波。
    超出量程的点裁剪到上下边界，仍能看到「有过尖峰」但不破坏整体趋势。 */
 function v2Spark(el, data) {
-  if (!el || !data || data.length < 2) return;
+  if (!el || !data) return;
   const w = 96, h = 34, pad = 3, n = data.length;
+  /* 采样不足 2 点时画居中短线 + 圆点，避免走势线区域空白 */
+  if (n < 2) {
+    const dot = document.createElementNS(V2NS, 'circle');
+    dot.setAttribute('cx', (w / 2).toFixed(2)); dot.setAttribute('cy', (h / 2).toFixed(2));
+    dot.setAttribute('r', '3'); dot.setAttribute('fill', 'currentColor');
+    if (n === 1) {
+      const ln = document.createElementNS(V2NS, 'line');
+      ln.setAttribute('x1', '30'); ln.setAttribute('y1', (h / 2).toFixed(2));
+      ln.setAttribute('x2', (w - 30).toFixed(2)); ln.setAttribute('y2', (h / 2).toFixed(2));
+      ln.setAttribute('stroke', 'currentColor'); ln.setAttribute('stroke-width', '1.6');
+      ln.setAttribute('stroke-linecap', 'round'); ln.setAttribute('opacity', '0.5');
+      el.replaceChildren(ln, dot);
+    } else {
+      el.replaceChildren(dot);
+    }
+    return;
+  }
   const vals = data.map(v => v2Num(v));
   const sorted = vals.slice().sort((a, b) => a - b);
   const q = p => sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))];
@@ -813,12 +830,13 @@ function renderDashboard() {
             const src = row['src-address'] || row.src || '—';
             const dst = row['dst-address'] || row.dst || '—';
             const proto = String(row.protocol || '').toLowerCase();
+            const protoCls = /tcp/.test(proto) ? 'tcp' : /udp/.test(proto) ? 'udp' : /icmp/.test(proto) ? 'icmp' : '';
             const bytes = v2Num(row.bytes) + v2Num(row['bytes-out']);
             const bf = v2Bytes(bytes);
             const pct = (bytes / top5Max) * 100;
             return `<tr>
-              <td><div class="flow-conn"><b>${esc(src)}</b><span class="arrow">→</span><span>${esc(dst)}</span></div></td>
-              <td><span class="proto-tag">${esc(proto || '—')}</span></td>
+              <td><span class="cell"><b class="mono">${esc(src)}</b><small>→ ${esc(dst)}</small></span></td>
+              <td><span class="proto-tag ${protoCls}">${esc(proto || '—')}</span></td>
               <td class="r num" style="font-weight:550;color:var(--v2-ink)">${bf.v} ${bf.u}</td>
               <td><div class="share"><span class="bar"><i style="width:${pct.toFixed(0)}%"></i></span><span>${pct.toFixed(pct < 10 ? 1 : 0)}%</span></div></td>
             </tr>`;
@@ -853,7 +871,7 @@ function renderDashboard() {
   document.querySelectorAll('[data-spark]').forEach(el => {
     const key = el.dataset.spark;
     const data = (state.points || []).slice(-61).map(p => v2Num(p[key]) / 1e6);
-    if (data.length >= 2) v2Spark(el, data);
+    v2Spark(el, data);
   });
   v2Chart();
 
@@ -988,7 +1006,7 @@ function v2LivePatch() {
   if (upEl) setText('.page-head .meta span:last-child', '已运行 ' + fmtUptime(d.uptime));
   content.querySelectorAll('[data-spark]').forEach(el => {
     const data = (state.points || []).slice(-61).map(p => v2Num(p[el.dataset.spark]) / 1e6);
-    if (data.length >= 2) v2Spark(el, data);
+    v2Spark(el, data);
   });
   v2Chart();
   return true;

@@ -272,6 +272,53 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	s.json(w, 200, s.usageSummary(d, names, r.URL.Query().Get("range")))
 }
 
+// handleUsageHeatmap 返回近 7 天 × 24 小时的流量矩阵（rx+tx 字节），供热力图渲染。
+// 数据来自 traffic 的小时桶（step=3600），按 Asia/Shanghai 落位；未采样小时为 0。
+func (s *Server) handleUsageHeatmap(w http.ResponseWriter, r *http.Request) {
+	d := s.selectedDevice(r)
+	if d == nil || s.metrics == nil {
+		s.json(w, 200, map[string]any{"ok": false, "days": []any{}, "hours": 24})
+		return
+	}
+	loc, locErr := time.LoadLocation("Asia/Shanghai")
+	if locErr != nil {
+		loc = time.FixedZone("CST", 8*3600)
+	}
+	now := time.Now().In(loc)
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	var names []string
+	names = s.metrics.UsageSelection(d.ID)
+
+	type dayRow struct {
+		Label string  `json:"label"`
+		Date  string  `json:"date"`
+		Vals  []int64 `json:"vals"`
+	}
+	days := make([]dayRow, 0, 7)
+	max := int64(0)
+	for ago := 6; ago >= 0; ago-- {
+		dayStart := todayStart.AddDate(0, 0, -ago)
+		dayEnd := dayStart.AddDate(0, 0, 1)
+		vals := make([]int64, 24)
+		// 逐小时桶取该天数据，label 形如 "HH:00"，用小时数字定位槽位。
+		for _, p := range s.metrics.UsageSeries(d.ID, dayStart.Unix(), dayEnd.Unix()-1, names, false, loc) {
+			h := 0
+			if _, err := fmt.Sscanf(p.Label, "%d:", &h); err == nil && h >= 0 && h < 24 {
+				vals[h] = int64(math.Round(p.Rx + p.Tx))
+				if vals[h] > max {
+					max = vals[h]
+				}
+			}
+		}
+		days = append(days, dayRow{
+			Label: dayStart.Format("01-02"),
+			Date:  dayStart.Format("2006-01-02"),
+			Vals:  vals,
+		})
+	}
+	s.json(w, 200, map[string]any{"ok": true, "days": days, "hours": 24, "max": max})
+}
+
 func emptyUsage() map[string]any {
 	return map[string]any{
 		"deviceId": "", "ts": time.Now().UnixMilli(), "mode": "offline", "demo": false,
@@ -382,8 +429,15 @@ func (s *Server) usageSummary(d *device, sel []string, rangeKey string) map[stri
 	}
 	out["matched"] = matched
 
-	now := time.Now()
-	loc := now.Location()
+	/* 流量按「本地时区」分桶（页面副标题即如此标注）。容器常为 UTC，直接用
+	   now.Location() 会让亚洲用户在北京 08:xx 时得到 now.Hour()=0，today 只生成
+	   1 个 00:00 桶（折线图一个点、柱状图一根柱）。固定到 Asia/Shanghai，与 DPI
+	   模块及快速配置默认值一致；存储层按绝对 epoch 对齐，查询层换时区即可正确分桶。 */
+	loc, locErr := time.LoadLocation("Asia/Shanghai")
+	if locErr != nil {
+		loc = time.FixedZone("CST", 8*3600)
+	}
+	now := time.Now().In(loc)
 	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	weekdayOffset := (int(now.Weekday()) + 6) % 7
 	weekStart := todayStart.AddDate(0, 0, -weekdayOffset)

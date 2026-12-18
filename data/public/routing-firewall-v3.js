@@ -670,9 +670,17 @@
     return '';
   }
   function actionBadge(v) {
-    const s = String(v || '');
-    const cls = /drop|reject|deny/i.test(s) ? 'drop' : /mark|jump|return|log|passthrough|redirect/i.test(s) ? 'policy' : 'allow';
-    return `<span class="badge ${cls}">${ex(s || '—')}</span>`;
+    const s = String(v || '').trim();
+    if (!s) return `<span class="badge neutral">—</span>`;
+    const low = s.toLowerCase();
+    /* 动作列独立配色：不再复用路由类型的 policy 类（那类在表格里被强制为无底色），
+       所有非放行/阻断的 NAT、Mangle、标记、日志等动作统一走紫色策略动作。 */
+    let cls;
+    if (/drop|reject|deny|tarpit|unreachable|no-route|unauth/.test(low)) cls = 'drop';
+    else if (/^(accept|allow|fasttrack-connection)$/.test(low)) cls = 'allow';
+    else if (/^(none|no-mark|-)$/.test(low)) cls = 'neutral';
+    else cls = 'act-policy';
+    return `<span class="badge ${cls}">${ex(s)}</span>`;
   }
   function cellHtml(sec, c, r) {
     const v = r[c.k];
@@ -696,7 +704,7 @@
       return `<span class="badge ${key}">${esc(ROUTE_KIND[key][0])}</span>`;
     }
     if (c.k === '__rule') {
-      const title = r.comment || r.action || r.chain || r['.id'] || '—';
+      const title = String(r.comment || r.action || r.chain || r['.id'] || '—');
       const off = /^firewall/.test(sec) && !isOn(r);
       const hint = ruleHint(r);
       return `<div class="cell"><b>${ex(title)}</b><small>${off ? `<span class="badge neutral">${esc(L('禁用', 'Disabled'))}</span> ` : ''}${ex(hint)}</small></div>`;
@@ -708,6 +716,9 @@
     if (c.k === 'dst-address' || c.k === 'address') return `<span class="addr">${ex(v || '—')}</span>`;
     if (c.k === 'distance') return `<span class="num">${ex(v == null || v === '' ? '—' : v)}</span>`;
     if (c.k === 'ports') return `<span class="mono">${ex(v == null || v === '' ? '—' : v)}</span>`;
+    if (c.k === 'comment' && v) {
+      return `<span class="rf-expand note" title="${esc(String(v))}"><span class="rf-expand-text">${ex(v)}</span><span class="rf-expand-more" data-rf-expand data-more="${esc(L('展开', 'More'))}" data-less="${esc(L('收起', 'Less'))}">${esc(L('展开', 'More'))}</span></span>`;
+    }
     return `<span>${ex(v == null || v === '' ? '—' : v)}</span>`;
   }
   function chipsFor(sec) {
@@ -777,23 +788,29 @@
     const statusLabel = L('状态', 'Status');
     const showStatus = !isFw || sec === PORTS_SEC || /^servicePorts/.test(sec);
     const head = `${isFw ? '<th>#</th>' : ''}${cols.map((c) => `<th class="${c.cls === 'r num' ? 'r' : ''}">${esc(c.l)}</th>`).join('')}${showStatus ? `<th>${esc(statusLabel)}</th>` : ''}<th></th>`;
+    const draggable = isFw && canWrite(sec) && !isRoute && !/^addressLists|^servicePorts/.test(sec);
     const body = rs.map((r, i) => {
       const builtin = isBuiltinRow(sec, r);
       const active = isRoute ? routeActive(r) : isOn(r);
       const state = isRoute
         ? (active ? L('活跃', 'Active') : L('非活跃', 'Inactive'))
         : (active ? L('启用', 'Enabled') : L('禁用', 'Disabled'));
-      return `<tr class="${builtin ? 'is-builtin' : ''}">
-        ${isFw ? `<td class="mono idx">${String((R.page - 1) * size + i + 1).padStart(2, '0')}</td>` : ''}
+      const canDrag = draggable && !builtin;
+      const rid = String(r['.id'] || '');
+      return `<tr class="${builtin ? 'is-builtin' : ''}${canDrag ? ' rf-drag-row' : ''}" ${canDrag ? `draggable="true" data-rf-drag="${ex(sec)}" data-rf-id="${ex(rid)}"` : ''}>
+        ${isFw ? `<td class="mono idx">${canDrag ? `<span class="rf-drag-handle" title="${esc(L('拖动排序', 'Drag to reorder'))}">⠿</span>` : ''}<span class="idx-num">${String((R.page - 1) * size + i + 1).padStart(2, '0')}</span></td>` : ''}
         ${cols.map((c) => `<td class="${ex(c.cls)}" data-label="${esc(c.l)}">${cellHtml(sec, c, r)}</td>`).join('')}
         ${showStatus ? `<td data-label="${esc(statusLabel)}"><span class="status"><span class="dot ${active ? 'is-green' : 'is-muted'}"></span>${esc(state)}</span></td>` : ''}
-        <td><button class="row-more" type="button" data-act="rf-more" data-sec="${ex(sec)}" data-id="${ex(r['.id'] || '')}" data-label="${ex(rowLabel(realSec(sec, r), r))}" title="${builtin ? esc(L('内置规则只读', 'Built-in, read-only')) : esc(L('更多', 'More'))}">${ic('more')}</button></td>
+        <td><button class="row-more" type="button" data-act="rf-more" data-sec="${ex(sec)}" data-id="${ex(rid)}" data-label="${ex(rowLabel(realSec(sec, r), r))}" title="${builtin ? esc(L('内置规则只读', 'Built-in, read-only')) : esc(L('更多', 'More'))}">${ic('more')}</button></td>
       </tr>`;
     }).join('');
-    const emptyRow = `<tr><td colspan="${cols.length + (isFw ? 1 : 0) + (showStatus ? 1 : 0) + 1}" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无数据', 'No data'))}</td></tr>`;
+    const skRow = () => `<tr class="iv-skel">${cols.map((_, j) => `<td><span class="sk sk-line w${[55, 40, 70][j % 3]}"></span></td>`).join('')}${showStatus ? '<td><span class="sk sk-line w40"></span></td>' : ''}<td></td></tr>`;
+    const emptyRow = R.loading && !all.length
+      ? Array.from({ length: 5 }, skRow).join('')
+      : `<tr><td colspan="${cols.length + (isFw ? 1 : 0) + (showStatus ? 1 : 0) + 1}" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无数据', 'No data'))}</td></tr>`;
     const widths = isRoute
       ? ['22%', '24%', '13%', '10%', '13%', '12%', '']
-      : (isFw && /^firewall/.test(sec) ? ['5%', '26%', '10%', '38%', '11%', ''] : null);
+      : (isFw && /^firewall/.test(sec) ? ['64px', '26%', '10%', '38%', '11%', ''] : null);
     const colgroup = widths ? `<colgroup>${widths.map((w) => `<col${w ? ` style="width:${w}"` : ''}>`).join('')}</colgroup>` : '';
     const pager = pages > 1
       ? `<span class="dh-pager"><button class="btn icon-only dh-prev" type="button" data-act="rf-page" data-page="${R.page - 1}" ${R.page <= 1 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}">${ic('chevron')}</button><span class="mono">${R.page} / ${pages}</span><button class="btn icon-only" type="button" data-act="rf-page" data-page="${R.page + 1}" ${R.page >= pages ? 'disabled' : ''} title="${esc(L('下一页', 'Next'))}">${ic('chevron')}</button></span>`
@@ -826,31 +843,19 @@
     const d = new Date(s);
     return isNaN(d.getTime()) ? null : d;
   }
-  function isTodayLog(d) {
-    if (!d) return false;
-    const n = new Date();
-    return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
-  }
-  function blockedToday() {
-    return (R.logs || []).filter((l) => {
-      const tp = String(l.topics || '').toLowerCase();
-      const msg = String(l.message || '');
-      return /firewall/.test(tp) && /drop|reject|deny|block|invalid/i.test(msg) && isTodayLog(logTime(l.time));
+  /* 阻断命中：基于规则计数器（packets / bytes），取真实阻断动作的累计命中数。
+     RouterOS 真实阻断 action：drop / reject / tarpit / unreachable / no-route / unauth。
+     deny / block 非 ROS action，invalid 是连接状态而非动作，均不计入。 */
+  function blockedHits() {
+    const filters = rows('firewallFilter').concat(rows('firewall6Filter'));
+    let drop = 0, reject = 0;
+    filters.forEach((r) => {
+      const a = String(r.action || '').toLowerCase().trim();
+      const hits = ruleHits(r) || 0;
+      if (a === 'reject') reject += hits;
+      else if (/^(drop|tarpit|unreachable|no-route|unauth)$/.test(a)) drop += hits;
     });
-  }
-  function blockedSpark(list) {
-    if (!list || list.length < 2) return '';
-    const now = new Date(), buckets = [];
-    for (let i = 11; i >= 0; i--) {
-      const h = new Date(now.getTime() - i * 3600e3);
-      buckets.push(list.filter((l) => {
-        const d = logTime(l.time);
-        return d && d.getHours() === h.getHours() && d.getDate() === h.getDate();
-      }).length);
-    }
-    const max = Math.max.apply(null, buckets.concat(1));
-    const pts = buckets.map((n, i) => (3 + i * (90 / 11)).toFixed(1) + ',' + (31 - Math.round(n * 27 / max))).join(' L');
-    return `<svg class="spark red" viewBox="0 0 96 34" preserveAspectRatio="none" aria-hidden="true"><path d="M${pts}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+    return { drop: drop, reject: reject, total: drop + reject };
   }
   function fmtHits(n) { return Number(n || 0).toLocaleString('en-US'); }
   function ruleHits(r) {
@@ -894,9 +899,7 @@
   function firewallKpis() {
     const f4 = rows('firewallFilter'), f6 = rows('firewall6Filter');
     const filters = f4.concat(f6);
-    const blocked = blockedToday();
-    const blockedReject = blocked.filter((l) => /reject/i.test(String(l.message || ''))).length;
-    const blockedDrop = blocked.length - blockedReject;
+    const hits = blockedHits();
     const nat = rows('firewallNat');
     const srcnat = nat.filter((r) => r.chain === 'srcnat').length;
     const dstnat = nat.filter((r) => r.chain === 'dstnat').length;
@@ -908,11 +911,10 @@
         statusDot(filters.some(isOn), '已启用', 'Enabled'),
         'IPv4 ' + f4.length + ' · IPv6 ' + f6.length,
         L('共', 'Total') + ' ' + filters.length + ' ' + L('条', 'entries')),
-      kpiCard('alert', 'violet', L('今日阻断', 'Blocked today'), String(blocked.length),
-        statusDot(blocked.length > 0, '来自日志', 'From logs', '暂无记录', 'No records'),
-        'drop ' + blockedDrop + ' · reject ' + blockedReject,
-        L('来自 RouterOS 日志', 'RouterOS /log'),
-        blockedSpark(blocked)),
+      kpiCard('alert', 'violet', L('阻断命中', 'Block hits'), fmtHits(hits.total),
+        statusDot(hits.total > 0, '规则计数', 'Rule counters', '暂无命中', 'No hits'),
+        'drop ' + fmtHits(hits.drop) + ' · reject ' + fmtHits(hits.reject),
+        L('来自规则命中计数', 'From rule hit counters')),
       kpiCard('conn', 'blue', L('连接跟踪', 'Connection tracking'), hist ? String(hist.total || 0) : '—',
         statusDot(!!hist, '实时', 'Live', '无数据', 'N/A'),
         hist ? 'IPv4 ' + hist.v4 + ' · IPv6 ' + hist.v6 : L('来自实时快照', 'From live snapshot'),
@@ -1140,6 +1142,9 @@
 
   function routeHtml() {
     const all = rows('routes').concat(rows('ipv6Routes'));
+    const active = all.filter(routeActive).length;
+    const staticN = all.filter((r) => routeKindKey(r) === 'static').length;
+    const connectedN = all.filter((r) => routeKindKey(r) === 'connected').length;
     return `<div class="page-head"><div><h1>${esc(L('路由', 'Routing'))}</h1>
       <div class="meta">${esc(L('主路由', 'Main router'))}<span class="sep"></span>RouterOS<span class="sep"></span>${all.length} ${esc(L('条路由', 'routes'))}</div></div>
       <div class="actions"><span class="live"><span class="dot"></span>${esc(relTime(R.loadedAt))}</span></div></div>
@@ -1148,6 +1153,22 @@
         <section class="card span8"><div class="card-head"><div><h2 class="card-title">${esc(L('路由表', 'Routing table'))}</h2>
           <div class="card-sub">${esc(L('按前缀长度排序 · 默认策略 main', 'Sorted by prefix · default table main'))}</div></div>
           <div style="display:flex;align-items:center;gap:10px"><span class="status"><span class="dot is-green"></span>${esc(L('已收敛', 'Converged'))}</span>${R.section === POLICY_SEC && canWrite('routes') ? `<button class="btn primary" type="button" data-act="rf-add">${ic('plus')}${esc(L('新增', 'Add'))}</button>` : ''}<button class="btn icon-only" type="button" data-act="rf-menu" title="${esc(L('表格选项', 'Table options'))}" aria-label="${esc(L('表格选项', 'Table options'))}">${ic('more')}</button></div></div>
+          ${(() => {
+            /* 摘要条：主角默认路由数，进度条按 IPv4 / IPv6 构成，徽章路由总数，尾注启用/禁用。 */
+            const v4 = rows('routes'), v6 = rows('ipv6Routes');
+            const defs = all.filter((r) => isDefault(r));
+            const defV4 = defs.filter((r) => v4.indexOf(r) >= 0).length, defV6 = defs.length - defV4;
+            const dsum = defs.length || 1;
+            const pV4 = (defV4 / dsum * 100).toFixed(1), pV6 = (defV6 / dsum * 100).toFixed(1);
+            const on = all.filter(isOn).length;
+            return `<div class="bw-summary"><div class="usage-summary"><b>${defs.length}</b><span>${esc(L('条默认路由', 'default routes'))}</span>` +
+              `<span class="badge info" style="margin-left:auto">${all.length} ${esc(L('条路由', 'routes'))}</span></div>` +
+              `<div class="usage-bar" style="height:7px;margin:10px 0 8px"><i style="width:${pV4}%;background:var(--v2-accent)"></i><i style="width:${pV6}%;background:var(--v2-violet)"></i></div>` +
+              `<div class="bw-legend"><span><i style="background:var(--v2-accent)"></i>IPv4 <b>${defV4}</b></span>` +
+              `<span><i style="background:var(--v2-violet)"></i>IPv6 <b>${defV6}</b></span>` +
+              `<span style="margin-left:auto">${on} ${esc(L('启用', 'on'))} · ${all.length - on} ${esc(L('禁用', 'off'))}</span></div>` +
+              `<div class="sub-note" style="margin-top:10px">${esc(L('活动', 'Active') + ' ' + active + ' · ' + L('静态', 'Static') + ' ' + staticN + ' · ' + L('已连接', 'Connected') + ' ' + connectedN)}</div></div>`;
+          })()}
           ${routeTabsHtml()}
           <div class="tab-panel on" data-panel="${ex(R.section)}">${panelBody(R.section)}</div>
         </section>
@@ -1171,6 +1192,19 @@
         <section class="card span8"><div class="card-head"><div><h2 class="card-title">${esc(L('策略规则', 'Policy rules'))}</h2>
           <div class="card-sub">${esc(L('按链顺序执行 · IPv4 / IPv6 分类', 'Evaluated by chain · IPv4 / IPv6 sections'))}</div></div>
           <div style="display:flex;align-items:center;gap:10px"><span class="status"><span class="dot ${curOn ? 'is-green' : 'is-muted'}"></span>${esc(curOn + ' / ' + curTotal + ' ' + L('已启用', 'enabled'))}</span><button class="btn icon-only" type="button" data-act="rf-menu" title="${esc(L('表格选项', 'Table options'))}" aria-label="${esc(L('表格选项', 'Table options'))}">${ic('more')}</button></div></div>
+          ${(() => {
+            /* 摘要条：主角阻断命中数（规则计数器累计），进度条按 drop / reject 命中构成，徽章规则数。 */
+            const hits = blockedHits();
+            const hitSum = hits.total || 1;
+            const pDrop = (hits.drop / hitSum * 100).toFixed(1), pReject = (hits.reject / hitSum * 100).toFixed(1);
+            return `<div class="bw-summary"><div class="usage-summary"><b>${fmtHits(hits.total)}</b><span>${esc(L('次阻断命中', 'block hits'))}</span>` +
+              `<span class="badge info" style="margin-left:auto">${all} ${esc(L('条规则', 'rules'))}</span></div>` +
+              `<div class="usage-bar" style="height:7px;margin:10px 0 8px"><i style="width:${pDrop}%;background:var(--v2-red)"></i><i style="width:${pReject}%;background:var(--v2-violet)"></i></div>` +
+              `<div class="bw-legend"><span><i style="background:var(--v2-red)"></i>${esc(L('丢弃命中', 'Drops'))} <b>${fmtHits(hits.drop)}</b></span>` +
+              `<span><i style="background:var(--v2-violet)"></i>${esc(L('拒绝命中', 'Rejects'))} <b>${fmtHits(hits.reject)}</b></span>` +
+              `<span style="margin-left:auto">${curOn} ${esc(L('条启用', 'enabled'))}</span></div>` +
+              `<div class="sub-note" style="margin-top:10px">IPv4 ${v4} · IPv6 ${v6} · ${esc(L('命中数来自规则计数器（累计）', 'hits from rule counters, cumulative'))}</div></div>`;
+          })()}
           ${fwTabsHtml()}
           <div class="tab-panel on" data-panel="${ex(R.section)}">${panelBody(R.section)}</div>
         </section>
@@ -1191,11 +1225,27 @@
       if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
     };
   }
+  /* 文本展开：仅当文本实际超过两行时才显示“展开”按钮，短文本隐藏按钮 */
+  function tuneExpands() {
+    const c = $('content');
+    if (!c) return;
+    c.querySelectorAll('.rf-expand').forEach((box) => {
+      const text = box.querySelector('.rf-expand-text');
+      const more = box.querySelector('.rf-expand-more');
+      if (!text || !more) return;
+      const wasOpen = box.classList.contains('open');
+      if (wasOpen) box.classList.remove('open'); /* 临时收起以测量真实高度 */
+      const overflow = text.scrollHeight > text.clientHeight + 1;
+      more.style.display = overflow ? '' : 'none';
+      if (wasOpen) box.classList.add('open');
+    });
+  }
   function repaintPanel() {
     const host = document.querySelector('.ui-v2 .content.pg-rf .tab-panel');
     if (!host) return;
     host.innerHTML = panelBody(R.section);
     bindSearch();
+    tuneExpands();
   }
   function paint() {
     const c = $('content');
@@ -1203,6 +1253,7 @@
     c.className = 'content dash pg-rf';
     c.innerHTML = html();
     bindSearch();
+    tuneExpands();
   }
 
   /* ---------- 导出（真实数据） ---------- */
@@ -1287,11 +1338,75 @@
     if (/^firewall6|^servicePorts6/.test(sec)) { R.fwTab = 'v6'; R.section = FW6.indexOf(sec) >= 0 ? sec : FW6[0]; }
     else { R.fwTab = 'v4'; R.section = FW4.indexOf(sec) >= 0 ? sec : FW4[0]; }
   }
+
+  /* ---------- 规则拖拽排序：HTML5 drag & drop，单条 /move 写回 ---------- */
+  function installDrag() {
+    const content = $('content');
+    if (!content) return;
+    let dragSec = '', dragId = '', armed = false;
+    const clearMarks = () => content.querySelectorAll('tr.rf-drag-over, tr.rf-dragging')
+      .forEach((t) => t.classList.remove('rf-drag-over', 'rf-dragging'));
+    /* draggable 在 <tr> 上时，dragstart 的 e.target 是 <tr> 本身而非手柄；
+       用 mousedown 记录是否从手柄按下，dragstart 再读取该标记 */
+    content.addEventListener('mousedown', (e) => {
+      armed = !!(e.target.closest && e.target.closest('.rf-drag-handle'));
+    }, true);
+    content.addEventListener('dragstart', (e) => {
+      const tr = e.target.closest && e.target.closest('tr[data-rf-drag]');
+      if (!tr) return;
+      /* 只允许从手柄发起，避免整行点击编辑与拖拽冲突 */
+      if (!armed) { e.preventDefault(); return; }
+      dragSec = tr.dataset.rfDrag || '';
+      dragId = tr.dataset.rfId || '';
+      tr.classList.add('rf-dragging');
+      if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); }
+    });
+    content.addEventListener('dragover', (e) => {
+      const tr = e.target.closest && e.target.closest('tr[data-rf-drag]');
+      if (!tr || !dragId || tr.dataset.rfDrag !== dragSec) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      content.querySelectorAll('tr.rf-drag-over').forEach((t) => t.classList.remove('rf-drag-over'));
+      if (tr.dataset.rfId !== dragId) tr.classList.add('rf-drag-over');
+    });
+    content.addEventListener('drop', async (e) => {
+      const tr = e.target.closest && e.target.closest('tr[data-rf-drag]');
+      if (!tr) return;
+      e.preventDefault();
+      const targetId = tr.dataset.rfId || '';
+      const from = dragId, to = targetId, sec = dragSec;
+      clearMarks(); dragId = ''; dragSec = '';
+      if (!from || !to || from === to) return;
+      /* RouterOS move: 把 from 移到 to 之前；本地先重排预览，失败回滚 */
+      const arr = rows(sec);
+      const fi = arr.findIndex((r) => String(r['.id']) === String(from));
+      const ti = arr.findIndex((r) => String(r['.id']) === String(to));
+      if (fi < 0 || ti < 0) return;
+      const backup = arr.slice();
+      const moving = arr.splice(fi, 1)[0];
+      /* move destination=to 语义是“移到 to 之前”；删除源行后目标索引会前移一位 */
+      const insertAt = fi < ti ? ti - 1 : ti;
+      arr.splice(insertAt, 0, moving);
+      paint();
+      try {
+        await write(realSec(sec, moving), 'move', [from], { destination: to });
+        say(L('规则顺序已更新', 'Rule order updated'), 'ok');
+      } catch (err) {
+        R.data[sec] = backup;
+        paint();
+        say(L('排序失败，已恢复原顺序', 'Reorder failed, restored') + '：' + ((err && err.message) || ''), 'danger');
+      }
+      loadAll(true);
+    });
+    content.addEventListener('dragend', () => { clearMarks(); dragId = ''; dragSec = ''; armed = false; });
+  }
+
   function install() {
     if (window.__routingFirewallV3Installed) return;
     window.__routingFirewallV3Installed = true;
     const content = $('content');
     if (content) content.addEventListener('click', onClick);
+    installDrag();
     if (typeof window.renderPage === 'function') {
       const orig = window.renderPage;
       window.renderPage = function () {
