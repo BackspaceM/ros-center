@@ -482,7 +482,7 @@ func normalizeLeaseRow(row map[string]string, i int) map[string]any {
 		"status": status, "server": strV(row, "server"), "comment": strV(row, "comment"),
 		"dynamic":  strings.EqualFold(strV(row, "dynamic"), "true"),
 		"disabled": strings.EqualFold(strV(row, "disabled"), "true"),
-		"blocked":  strings.EqualFold(strV(row, "blocked"), "true"),
+		"blocked":  strings.EqualFold(firstNonEmpty(strV(row, "block-access"), strV(row, "blocked")), "true"),
 		"expires":  strV(row, "expires-after"), "lastSeen": strV(row, "last-seen"),
 		"nodeId": "",
 	}

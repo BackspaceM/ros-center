@@ -11,6 +11,25 @@ let topoIconLookup = { device: '', at: 0, byMac: new Map(), byIp: new Map(), byN
 let leaseRates = { device: '', at: 0, byIp: new Map(), byIface: new Map() };
 /* DHCP 服务端下拉选项：从当前连接路由的 /ip/dhcp-server 读取 name，短缓存 */
 let dhcpServerCache = { device: '', at: 0, names: [] };
+/* DHCP 选项 / 选项集名称下拉数据：从真实 /api/config 读取，短缓存 */
+let dhcpOptNamesCache = { device: '', at: 0, names: { options: [], sets: [] } };
+async function loadDhcpOptionNames() {
+  const dev = state.deviceId || '';
+  if (dhcpOptNamesCache.device === dev && Date.now() - dhcpOptNamesCache.at < 30000) return dhcpOptNamesCache.names;
+  const names = { options: [], sets: [] };
+  try {
+    const [o, s] = await Promise.all([
+      api('/api/config?section=dhcpOptions').catch(() => ({ rows: [] })),
+      api('/api/config?section=dhcpOptionSets').catch(() => ({ rows: [] })),
+    ]);
+    names.options = ((o && o.rows) || []).map((r) => String(r.name || '')).filter(Boolean);
+    names.sets = ((s && s.rows) || []).map((r) => String(r.name || '')).filter(Boolean);
+  } catch (e) { /* ignore */ }
+  dhcpOptNamesCache = { device: dev, at: Date.now(), names };
+  return names;
+}
+/* RouterOS 拒绝这些 lease 字段的空串；编辑时空值跳过，避免整条 set 被拒 */
+const LEASE_OMIT_EMPTY = new Set(['lease-time', 'insert-queue-before', 'dhcp-option-set', 'dhcp-option', 'server', 'mac-address', 'address', 'client-id', 'address-lists']);
 async function loadDhcpServers() {
   const dev = state.deviceId || '';
   if (dhcpServerCache.device === dev && Date.now() - dhcpServerCache.at < 30000) return dhcpServerCache.names;
@@ -479,8 +498,8 @@ function openLeaseForm(sec, row) {
   /* 按 RouterOS 界面顺序分组，字段 key → 分组 */
   const GROUPS = [
     [L('基本信息', 'General'), 'blue', ['disabled', 'comment', 'address', 'mac-address', 'use-src-mac', 'client-id', 'agent-circuit-id', 'agent-remote-id']],
-    [L('服务端与租期', 'Server & lease'), 'green', ['server', 'lease-time', 'blocked', 'always-broadcast']],
-    [L('DHCP 选项', 'DHCP options'), 'violet', ['dhcp-option', 'dhcp-option-set', 'rate-limit', 'routes', 'address-list']],
+    [L('服务端与租期', 'Server & lease'), 'green', ['server', 'lease-time', 'block-access', 'always-broadcast']],
+    [L('DHCP 选项', 'DHCP options'), 'violet', ['dhcp-option', 'dhcp-option-set', 'rate-limit', 'routes', 'address-lists']],
     [L('队列与其它', 'Queue & more'), 'amber', ['allow-dual-stack-queue', 'insert-queue-before', 'host-name', 'status']],
   ];
   const fieldById = new Map(fields.map((f) => [f.key, f]));
@@ -500,6 +519,9 @@ function openLeaseForm(sec, row) {
     if (f.key === 'server') {
       /* 服务端：下拉，选项来自当前连接路由的 DHCP 服务端列表 */
       ctrl = `<select id="${id}" data-dhcp-server-select><option value="${esc(v)}">${esc(v || L('加载中…', 'Loading…'))}</option></select>`;
+    } else if (f.key === 'dhcp-option' || f.key === 'dhcp-option-set') {
+      /* 选项 / 选项集：下拉，避免手打拼错被 RouterOS 拒绝；当前值不在列表里时保留 */
+      ctrl = `<select id="${id}" data-dhcp-opt-select="${f.key === 'dhcp-option-set' ? 'sets' : 'options'}"><option value="${esc(v)}">${esc(v || L('加载中…', 'Loading…'))}</option></select>`;
     } else if (f.type === 'select' || f.type === 'interface') {
       ctrl = `<select id="${id}"><option value=""></option>${opts.map((o) => `<option value="${esc(o)}" ${String(v) === o ? 'selected' : ''}>${esc(o || '—')}</option>`).join('')}</select>`;
     } else {
@@ -539,6 +561,19 @@ function openLeaseForm(sec, row) {
       if (current && !names.includes(current)) opts.push(`<option value="${esc(current)}" selected>${esc(current)} (${esc(L('当前', 'current'))})</option>`);
       sel.innerHTML = opts.join('');
     });
+    /* 选项集 / 选项下拉：从真实数据读取 name，空值=不设置（保存时跳过） */
+    loadDhcpOptionNames().then((d) => {
+      m.querySelectorAll('[data-dhcp-opt-select]').forEach((sel) => {
+        if (!sel.isConnected) return;
+        const kind = sel.dataset.dhcpOptSelect;
+        const names = kind === 'sets' ? d.sets : d.options;
+        const current = sel.value;
+        const opts = [`<option value="">${esc(L('（不设置 · 保持原样）', '(unset · keep as-is)'))}</option>`];
+        for (const nm of names) opts.push(`<option value="${esc(nm)}" ${nm === current ? 'selected' : ''}>${esc(nm)}</option>`);
+        if (current && !names.includes(current)) opts.push(`<option value="${esc(current)}" selected>${esc(current)} (${esc(L('当前', 'current'))})</option>`);
+        sel.innerHTML = opts.join('');
+      });
+    });
     const s = m.querySelector('#leaseSearch');
     s.oninput = () => {
       const q = s.value.trim().toLowerCase();
@@ -553,7 +588,8 @@ function openLeaseForm(sec, row) {
         if (f.type === 'bool') values[f.key] = el.checked ? 'true' : 'false';
         else if (f.type === 'bool-invert') values[f.key] = el.checked ? 'false' : 'true';
         else if (String(el.value).trim()) values[f.key] = el.value.trim();
-        else if (isEdit) values[f.key] = '';
+        /* RouterOS 对 lease-time / option-set 等字段拒绝空串；编辑时空值跳过=保持原样 */
+        else if (isEdit && !LEASE_OMIT_EMPTY.has(f.key)) values[f.key] = '';
       }
       const payload = { section: sec.id, action: isEdit ? 'set' : 'add', values, syncTopology: true };
       if (isEdit) payload.ids = [row['.id']];

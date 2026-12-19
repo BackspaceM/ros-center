@@ -318,15 +318,24 @@
       tx: rows.reduce((s, r) => s + num(r.txBps), 0),
     };
   }
-  /* 勾选状态只认用户显式保存的 WAN，绝不自动检测 ether1/pppoe：
-     否则勾选任意接口时都会把自动探测到的 ether1 一起带上。 */
-  function wanNames() {
+  /* 勾选状态：用户显式保存过就以保存值为准（含保存成空）；从未存过时按 pppoe-* 命名约定兜底，
+     避免换浏览器/清缓存后仪表盘误报「未勾选 WAN」。只回落 pppoe-*，不碰 ether1。 */
+  function wanStoredNames() {
     try {
-      const c = JSON.parse(localStorage.getItem('ros-center-wan') || 'null');
+      const raw = localStorage.getItem('ros-center-wan');
+      if (raw == null) return null; /* 从未显式保存 */
+      const c = JSON.parse(raw);
       if (c && Array.isArray(c.names)) return c.names.map(String).filter(Boolean);
       if (c && c.name) return [String(c.name)];
-    } catch (e) { /* ignore */ }
-    return [];
+      return [];
+    } catch (e) { return null; }
+  }
+  function wanFallbackNames() {
+    return liveIfaces().filter((i) => /^pppoe-/i.test(String(i.name || ''))).map((i) => String(i.name));
+  }
+  function wanNames() {
+    const stored = wanStoredNames();
+    return stored != null ? stored : wanFallbackNames();
   }
   function wanName() {
     const names = wanNames();

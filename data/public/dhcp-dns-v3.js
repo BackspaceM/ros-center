@@ -281,6 +281,14 @@
         type = 'select';
         options = R.interfaces.slice();
         if (raw && options.indexOf(String(raw)) < 0) options.unshift(String(raw));
+      } else if (sec === 'dhcpLeases' && (f.key === 'dhcp-option' || f.key === 'dhcp-option-set')) {
+        /* 选项集 / 选项来自页面已加载的真实数据，避免手打拼错被 RouterOS 拒绝。
+           首项空值=不设置（submitValues 会跳过空串，保持原样）。 */
+        const src = f.key === 'dhcp-option-set' ? 'dhcpOptionSets' : 'dhcpOptions';
+        options = [{ value: '', label: L('（不设置 · 保持原样）', '(unset · keep as-is)') }]
+          .concat(rows(src).map((x) => String(x.name || '')).filter(Boolean).map((n) => ({ value: n, label: n })));
+        if (raw && !options.some((o) => o.value === String(raw))) options.push({ value: String(raw), label: String(raw) + ' (' + L('当前', 'current') + ')' });
+        type = 'select';
       } else if (f.type === 'number') type = 'number';
       else if (f.type === 'password') type = 'password';
       else if (f.type === 'textarea') type = 'textarea';
@@ -294,17 +302,27 @@
         full: type === 'textarea',
       };
       if (options) field.options = options;
-      if (adding && type === 'select' && !field.value && options && options.length && f.type !== 'interface') field.value = options[0];
+      if (adding && type === 'select' && !field.value && options && options.length && f.type !== 'interface') {
+        /* 租约的选项/选项集默认留空（不设置），其余下拉取第一项；兼容 {value,label} 形式 */
+        const leaseOpt = sec === 'dhcpLeases' && (f.key === 'dhcp-option' || f.key === 'dhcp-option-set');
+        if (!leaseOpt) field.value = (options[0] && typeof options[0] === 'object') ? options[0].value : options[0];
+      }
       return field;
     });
   }
+  /* RouterOS 不接受这些字段的空串（set 时会整条被拒），编辑时空值直接跳过=保持原样。
+     清空需在 RouterOS 上用 !field，REST 传空串无效。 */
+  const LEASE_OMIT_EMPTY = new Set(['lease-time', 'insert-queue-before', 'dhcp-option-set', 'dhcp-option', 'server', 'mac-address', 'address', 'client-id', 'address-lists']);
   function submitValues(sec, values) {
     const out = {};
     editableFields(sec).forEach((f) => {
       if (!(f.key in values)) return;
       const v = values[f.key];
+      if (sec === 'dhcpLeases' && LEASE_OMIT_EMPTY.has(f.key) && (v == null || String(v).trim() === '')) return;
+      /* bool 在表单里是「界面语义值」：bool-invert 的 checked 表示「启用」，
+         写入 RouterOS 要取反；统一输出 'true'/'false' 字符串而非布尔。 */
       if (f.type === 'bool') out[f.key] = v ? 'true' : 'false';
-      else if (f.type === 'bool-invert') out[f.key] = !!v;
+      else if (f.type === 'bool-invert') out[f.key] = v ? 'false' : 'true';
       else if (typeof v === 'string') out[f.key] = v.trim();
       else out[f.key] = v;
     });

@@ -1517,7 +1517,7 @@
           "type": "text"
         },
         {
-          "key": "blocked",
+          "key": "block-access",
           "label": {
             "zh": "阻止访问",
             "en": "Block access"
@@ -1565,7 +1565,7 @@
           "type": "text"
         },
         {
-          "key": "address-list",
+          "key": "address-lists",
           "label": {
             "zh": "地址列表",
             "en": "Address list"
@@ -7326,7 +7326,7 @@
           "type": "text"
         },
         {
-          "key": "blocked",
+          "key": "block-access",
           "label": {
             "zh": "阻止访问",
             "en": "Block access"
@@ -7374,7 +7374,7 @@
           "type": "text"
         },
         {
-          "key": "address-list",
+          "key": "address-lists",
           "label": {
             "zh": "地址列表",
             "en": "Address list"

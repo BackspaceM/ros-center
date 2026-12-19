@@ -99,8 +99,11 @@ function renderDashboard() {
   refreshDashExtras();
 }
 /* ---------- 仪表盘可选块：全部来自真实接口速率 / Netwatch / 防火墙计数器 ---------- */
-const LINKS_KEY = () => 'rosCenter.links.' + (state.deviceId || '');
-const QUALITY_KEY = () => 'rosCenter.qualityTargets.' + (state.deviceId || '');
+/* 设备键统一从 #deviceSelect DOM 取值，与 topology.js 的 currentDeviceId() 保持一致；
+   state.deviceId 在首次渲染时可能还是空串，直接拼会算出空后缀键，两边读写对不上。 */
+const devKey = () => ((document.getElementById('deviceSelect') || {}).value || state.deviceId || '');
+const LINKS_KEY = () => 'rosCenter.links.' + devKey();
+const QUALITY_KEY = () => 'rosCenter.qualityTargets.' + devKey();
 /* 目标设置：{ mode: 'icmp'|'netwatch', interval, targets: [{host,label}] }
    兼容旧版纯数组（默认 ICMP 模式）。 */
 function qualityPrefs() {
@@ -220,7 +223,7 @@ const DASH_BLOCKS = [
   ['topconn', () => L('连接流量排行', 'Connection ranking')],
   ['links', () => L('关键链路利用率', 'Link utilization')], ['quality', () => L('链路质量', 'Link quality')],
 ];
-const dashPrefsKey = () => 'rosCenter.dash.' + (state.deviceId || '');
+const dashPrefsKey = () => 'rosCenter.dash.' + devKey();
 function dashPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem(dashPrefsKey()));

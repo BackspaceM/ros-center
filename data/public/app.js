@@ -950,6 +950,30 @@ function renderDevicePicker() {
   const cur = state.devices.find((d) => d.id === state.deviceId);
   $('deviceDot').classList.toggle('live', !!(cur && (cur.status.mode === 'live' || cur.status.connected)));
 }
+/* v2.0.35 起设备 ID 从 dev-<时间戳> 改成显示名 slug；历史 localStorage 键仍按旧 ID 拼，
+   升级后读不到，用户体感像「配置全丢了」。当前键缺失时，把同前缀的 dev-<数字> 旧键搬过来。
+   只读拷贝、不删旧键，重复调用安全（当前键已存在就跳过）。 */
+function rcv2MigrateKeys() {
+  const id = (($('deviceSelect') || {}).value || state.deviceId || '');
+  if (!id) return;
+  const prefixes = [
+    'rosCenter.qualityTargets.', 'rosCenter.topologyQuality.',
+    'rosCenter.qualityThresholds.', 'rosCenter.topologyLinkTypes.',
+    'rosCenter.topologyCategories.', 'rosCenter.dash.', 'rosCenter.links.',
+  ];
+  try {
+    prefixes.forEach((p) => {
+      if (localStorage.getItem(p + id) != null) return;
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.indexOf(p) === 0 && /^dev-\d+$/.test(k.slice(p.length))) {
+          localStorage.setItem(p + id, localStorage.getItem(k));
+          return;
+        }
+      }
+    });
+  } catch (e) { /* ignore */ }
+}
 async function loadDevices(keepLocal, force) {
   try {
     const d = await loadDevicesShared(force);
@@ -978,6 +1002,7 @@ async function switchDevice(id, silent) {
   clearSharedData();
   state.ipRatesRows = []; state.rateMeta = null; rateShared.at = 0;
   renderDevicePicker();
+  rcv2MigrateKeys();
   if (socket) { const old = socket; socket = null; old.onclose = null; old.close(); }
   connect();
   await loadSnapshot();
@@ -1576,6 +1601,7 @@ async function boot() {
   const adminBtn = $('adminBtn');
   if (adminBtn) adminBtn.onclick = () => navigate('devices');
   await loadDevices();
+  rcv2MigrateKeys();
   restoreDashIface();
   try { state.schema = await api('/api/schema'); }
   catch (e) { document.body.innerHTML = '<div style="padding:40px;font:14px sans-serif">无法加载配置目录：' + esc(e.message) + '</div>'; return; }

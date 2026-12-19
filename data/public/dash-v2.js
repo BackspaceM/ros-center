@@ -25,15 +25,21 @@ function v2Bytes(b) {
   for (const x of p) if (n >= x.d) return { v: (n / x.d).toFixed(n / x.d >= 100 ? 0 : 1), u: x.u };
   return { v: n.toFixed(0), u: 'B' };
 }
-/* 系统状态卡 WAN：严格读取「接口与地址」页三点菜单勾选的 WAN（可多个），
-   不自动检测 ether1/pppoe，避免与用户勾选不一致。 */
+/* 系统状态卡 WAN：与 interfaces-v3.js 同一套口径——用户显式保存过就认保存值，
+   从未存过时按 pppoe-* 兜底，避免换浏览器后误报「未勾选 WAN」。 */
 function v2SelectedWans() {
   try {
-    const c = JSON.parse(localStorage.getItem('ros-center-wan') || 'null');
-    if (c && Array.isArray(c.names)) return c.names.map(String).filter(Boolean);
-    if (c && c.name) return [String(c.name)];
+    const raw = localStorage.getItem('ros-center-wan');
+    if (raw != null) {
+      const c = JSON.parse(raw);
+      if (c && Array.isArray(c.names)) return c.names.map(String).filter(Boolean);
+      if (c && c.name) return [String(c.name)];
+      return [];
+    }
   } catch (e) { /* ignore */ }
-  return [];
+  return ((state.latest && state.latest.ifaces) || [])
+    .filter((i) => /^pppoe-/i.test(String(i.name || '')))
+    .map((i) => String(i.name));
 }
 function v2Rate(bps) {
   const r = v2Mbps(bps);
