@@ -1,0 +1,101 @@
+name: 问题反馈
+description: 报告使用中遇到的问题或 Bug
+title: "[问题反馈]: 请在此处简要描述你遇到的问题"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请确认：
+        1. 请按本模板填写，描述不清、未按模板提交的问题可能会被直接关闭。
+        2. 提交前先在 [Issues](https://github.com/BackspaceM/ros-center/issues) 中搜索，避免重复提问。
+        3. **请写清楚复现步骤并附上日志或截图**，缺少这些信息无法定位问题。
+        4. 本仓库是 ros-center（RouterOS 管理面板）；RouterOS 本身的问题请到 MikroTik 官方渠道反馈。
+        5. 部署安装、账号密码找回、配置咨询类问题请先查阅 README，不要占用 issue。
+  - type: checkboxes
+    id: ensure
+    attributes:
+      label: 提交前确认
+      description: 请逐项确认
+      options:
+        - label: 我已升级到最新版本（[Releases](https://github.com/BackspaceM/ros-center/releases/latest)）
+          required: true
+        - label: 我已在 [Issues](https://github.com/BackspaceM/ros-center/issues) 中搜索过，确认没有重复问题
+          required: true
+        - label: 我已把标题中的「请在此处简要描述你遇到的问题」替换为具体问题
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: ros-center 版本
+      description: 例如 v2.0.42（可在「系统 → 检查更新」或页面顶部版本处查看）
+      placeholder: v2.0.42
+    validations:
+      required: true
+  - type: input
+    id: routeros_version
+    attributes:
+      label: RouterOS 版本
+      description: 被管理路由器的 RouterOS 版本，例如 7.15.2；与路由器无关的问题可填「不适用」
+      placeholder: "7.15.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 你部署 ros-center 的环境
+      options:
+        - Docker
+        - LXC 容器
+        - 群晖 NAS
+        - 其他 Linux
+        - macOS 本地
+        - 其他
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: 问题所在页面/模块
+      description: 选择最接近的页面；涉及多个页面时选主要的一个，并在问题描述里补充
+      options:
+        - 仪表盘 / 流量统计 / 网络拓扑
+        - DPI 流量识别 / 上网行为
+        - 接口与地址 / ARP / 邻居
+        - DHCP / DNS
+        - 路由 / 防火墙 / NAT
+        - 无线 / VPN / WireGuard
+        - 队列 / 限速
+        - 系统服务 / 时钟 / 更新
+        - 用户 / 权限 / 登录
+        - 设备连接 / RouterOS API
+        - DPI 数据 / 识别规则加载
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 实际发生了什么？期望的结果是什么？
+      placeholder: |
+        实际现象：
+        期望结果：
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 按什么顺序操作能稳定复现（选填，但强烈建议填写）
+      placeholder: |
+        1. 打开「DHCP 租约」页面
+        2. 点击某条租约的「编辑」
+        3. 修改后保存
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志与截图
+      description: 后端日志、浏览器控制台报错（F12 → Console）请贴在这里；截图可直接拖进输入框
+      render: bash

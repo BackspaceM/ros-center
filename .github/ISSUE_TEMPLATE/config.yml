@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 版本发布与更新日志
+    url: https://github.com/BackspaceM/ros-center/releases
+    about: 查看最新版本、下载客户端
+  - name: 使用说明
+    url: https://github.com/BackspaceM/ros-center#readme
+    about: 部署与配置说明，先看这里
