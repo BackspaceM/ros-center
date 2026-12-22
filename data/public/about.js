@@ -104,7 +104,7 @@
         </section>
       </div>
       <div class="span4 rail ab-rail">
-        ${window.updatesCardHtml ? window.updatesCardHtml('', true) : ''}
+        ${window.updatesCardHtml ? window.updatesCardHtml() : ''}
       </div>
     </div>`;
   }
@@ -131,6 +131,5 @@
     document.addEventListener('DOMContentLoaded', () => { if (state.section === 'about') renderAbout(); });
   }
 
-  if (document.readyState === 'loading') install();
-  else install();
+  install();
 })();

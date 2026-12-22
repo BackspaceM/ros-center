@@ -458,7 +458,6 @@
   function notifyCardHtml() {
     const N = WEBUI.notify || { channels: [], rules: null, kinds: [] };
     const chans = N.channels || [];
-    const rules = N.rules || { enabled: false, kinds: {}, minLevel: 'info' };
     const tab = ['bell', 'push'].indexOf(WEBUI.notifyTab) >= 0 ? WEBUI.notifyTab : 'bell';
     const pushSub = WEBUI.notifySub === 'rules' ? 'rules' : 'channels';
     const onCount = chans.filter((c) => c.enabled).length;
@@ -790,7 +789,7 @@
   const US = { tab: 'users', q: '', filter: '', users: null, groups: [], active: [], auth: { enabled: false, user: '', users: [] },
     twofa: { enabled: false, configured: false }, webPort: 0, hostPort: 0, demo: false, activeDemo: false,
     err: '', note: '', loading: false, loadedAt: 0 };
-  const WEBUI = { users: [], groups: [], caps: [], tab: 'users', q: '', chip: '', detailOpen: false, err: '', note: '', loading: false, loadedAt: 0,
+  const WEBUI = { users: [], groups: [], caps: [], tab: 'users', q: '', chip: '', err: '', note: '', loading: false, loadedAt: 0,
     audit: [], tokens: [], auditAt: 0, tokensAt: 0, auditQ: '', auditPage: 1, auditLevel: 'all', auditEvent: 'all',
     notify: { channels: [], rules: null, kinds: [], sent: 0 } };
   const LG = { q: '', topic: 'all', level: 'all', live: true, rows: [], demo: false, err: '', note: '', loading: false, at: 0, limit: 12, sig: '', view: [] };
@@ -2305,7 +2304,6 @@
       test: 'amber', api: 'amber', winbox: 'amber', web: 'amber', local: 'amber', ssh: 'amber',
       read: 'info',
     };
-    const hit = ROS_POLICIES.find((p) => p[0] === String(raw).trim().toLowerCase());
     return parts.slice(0, 8).map((p) => {
       const low = p.toLowerCase();
       const tone = TONE[low] || 'neutral';
@@ -2973,24 +2971,39 @@
             <div class="kv"><span>${esc(L('容器端口', 'Container port'))}</span><b class="mono">${US.webPort || '—'}</b></div>
             <div class="kv"><span>${esc(L('安全评分', 'Security score'))}</span><b>${webuiScore()} / 100</b></div>
             <div class="bar-line"><i style="width:${webuiScore()}%;background:${webuiScore() >= 80 ? 'var(--v2-green)' : 'var(--v2-amber)'}"></i></div>
-            <details class="pg-webui-detail"${WEBUI.detailOpen ? ' open' : ''}>
-              <summary class="btn">${ic('chevron')}${esc(L('详细设置', 'Detailed settings'))}</summary>
-              <div class="pg-webui-detail-body">
-                <div class="kv"><span>${esc(L('当前账户', 'Signed in'))}</span><b class="mono">${ex(auth.user || '—')}</b></div>
-                <div class="kv"><span>${esc(L('发布端口', 'Published port'))}</span><b class="mono">${US.hostPort || '—'}</b></div>
-                <div class="kv"><span>${esc(L('WebUI 账户', 'WebUI accounts'))}</span><b>${(WEBUI.users || []).length}</b></div>
-                <div class="kv"><span>${esc(L('验证方式', 'Method'))}</span><b>TOTP · 30s</b></div>
-                <div class="kv"><span>${esc(L('会话有效期', 'Session lifetime'))}</span><b>7d</b></div>
-                <div class="pg-btn-row">
-                  <button class="btn" type="button" data-act="webui-port">${ic('layers')}${esc(L('端口', 'Port'))}</button>
-                  <button class="btn primary" type="button" data-act="webui-2fa">${ic('shield')}${esc((US.twofa || {}).enabled ? L('管理 2FA', 'Manage 2FA') : L('启用 2FA', 'Enable 2FA'))}</button>
-                </div>
-                ${auth.enabled ? `<div class="pg-btn-row"><button class="btn danger" type="button" data-act="webui-disable">${ic('alert')}${esc(L('关闭登录保护', 'Disable protection'))}</button></div>` : ''}
-                <div class="notice ${(US.twofa || {}).enabled ? 'green' : 'blue'}">${ic('shield')}<div>${esc((US.twofa || {}).enabled ? L('登录时需输入验证器中的 6 位动态码。若提示验证码不正确，请将手机时间设为自动同步，并使用最新刷新的验证码。', 'Enter the 6-digit code from your authenticator to sign in. If a code is rejected, set your phone time to auto-sync and use the latest code.') : L('建议启用 2FA，避免仅凭密码即可访问管理界面。支持 Microsoft / Google Authenticator、1Password 等 TOTP 应用。', 'Enable 2FA so a password alone cannot open the management UI. Works with Microsoft / Google Authenticator, 1Password and other TOTP apps.'))}</div></div>
-              </div>
-            </details>
+            <div class="pg-btn-row pg-webui-sec-actions">
+              <button class="btn" type="button" data-act="webui-port">${ic('layers')}${esc(L('端口', 'Port'))}</button>
+              <button class="btn primary" type="button" data-act="webui-2fa">${ic('shield')}${esc((US.twofa || {}).enabled ? L('管理 2FA', 'Manage 2FA') : L('启用 2FA', 'Enable 2FA'))}</button>
+            </div>
+            <div class="pg-webui-sec-foot">
+              <button class="pg-webui-sec-pill" type="button" data-act="webui-security-detail">${esc(L('详细设置', 'Detailed settings'))}</button>
+            </div>
           </div>
         </section>`;
+  }
+  /* 安全摘要详情：不走卡片内折叠，改由弹窗承载，默认卡片只留摘要与常用操作 */
+  function openWebuiSecurityDetail() {
+    const auth = US.auth || {};
+    const body = `<div class="pg-webui-sec-detail">
+      <div class="kv"><span>${esc(L('当前账户', 'Signed in'))}</span><b class="mono">${ex(auth.user || '—')}</b></div>
+      <div class="kv"><span>${esc(L('发布端口', 'Published port'))}</span><b class="mono">${US.hostPort || '—'}</b></div>
+      <div class="kv"><span>${esc(L('WebUI 账户', 'WebUI accounts'))}</span><b>${(WEBUI.users || []).length}</b></div>
+      <div class="kv"><span>${esc(L('验证方式', 'Method'))}</span><b>TOTP · 30s</b></div>
+      <div class="kv"><span>${esc(L('会话有效期', 'Session lifetime'))}</span><b>7d</b></div>
+      <div class="notice ${(US.twofa || {}).enabled ? 'green' : 'blue'}">${ic('shield')}<div>${esc((US.twofa || {}).enabled ? L('登录时需输入验证器中的 6 位动态码。若提示验证码不正确，请将手机时间设为自动同步，并使用最新刷新的验证码。', 'Enter the 6-digit code from your authenticator to sign in. If a code is rejected, set your phone time to auto-sync and use the latest code.') : L('建议启用 2FA，避免仅凭密码即可访问管理界面。支持 Microsoft / Google Authenticator、1Password 等 TOTP 应用。', 'Enable 2FA so a password alone cannot open the management UI. Works with Microsoft / Google Authenticator, 1Password and other TOTP apps.'))}</div></div>
+    </div>`;
+    const foot = `${auth.enabled ? '<button class="btn danger" id="pgSecDisable" type="button">' + esc(L('关闭登录保护', 'Disable protection')) + '</button>' : ''}<button class="btn" data-close type="button">${esc(L('关闭', 'Close'))}</button>`;
+    if (window.UI && window.UI.openModal) {
+      window.UI.openModal({
+        title: L('详细设置', 'Detailed settings'),
+        sub: L('安全摘要 · 账户与登录保护', 'Security summary · accounts & login protection'),
+        body, foot,
+        onMount: () => {
+          const btn = document.getElementById('pgSecDisable');
+          if (btn) btn.onclick = () => { window.UI.closeModal && window.UI.closeModal(); disableAuth(); };
+        },
+      });
+    }
   }
   /* 商业授权状态卡：登录后展示机器码/套餐/到期，便于离线续期。
      数据一次拉取（会话内不会变），卡片结构固定，仅用 PageRuntime.patch 替换内容区。 */
@@ -3065,8 +3078,6 @@
     /* pg-updates 复用检查更新卡的既有样式 */
     c.className = 'content dash pg-webui pg-updates';
     PageRuntime.patch(c, webuiSettingsHtml());
-    const detail = c.querySelector('.pg-webui-detail');
-    if (detail) detail.addEventListener('toggle', () => { WEBUI.detailOpen = detail.open; });
     bindNotifyInline();
     loadLicenseCard();
   }
@@ -3124,7 +3135,7 @@
   }
   function openTokenPanel() {
     if (!window.UI || !UI.openModal) return;
-    const modal = UI.openModal({
+    UI.openModal({
       title: L('API 令牌', 'API tokens'), sub: L('Bearer 令牌 · 供外部脚本调用本 webUI 的 API', 'Bearer tokens for external API access'), wide: true,
       body: `<div id="pgTokenList">${tokenRowsHtml()}</div>
         <div class="ui-hint" style="margin-top:12px">${esc(L('令牌仅在创建时显示一次，请立即复制保存；撤销后即刻失效。', 'The token is shown only once at creation — copy it immediately. Revocation takes effect at once.'))}</div>`,
@@ -3149,7 +3160,6 @@
   }
   function openTokenCreate(parentModal) {
     if (!window.UI || !UI.openForm) return;
-    const scopes = (WEBUI.caps || []).map((c) => (c && (c.key || c.name)) || '').filter(Boolean);
     UI.openForm({
       title: L('创建 API 令牌', 'Create API token'), sub: L('用于 Authorization: Bearer 调用', 'Use with Authorization: Bearer'),
       note: L('权限范围留空表示继承当前用户的全部能力。到期时间用 Go 时长格式，如 720h（30 天）、8760h（1 年），留空表示永不过期。', 'Leave scopes empty to inherit all capabilities of the current user. Expiry uses Go duration, e.g. 720h (30 days) or 8760h (1 year); empty means never.'),
@@ -3786,6 +3796,7 @@
       else if (act === 'webui-user-add') openWebuiUserAdd();
       else if (act === 'webui-group-add') openWebuiGroupEdit(null);
       else if (act === 'webui-port') openWebuiPort();
+      else if (act === 'webui-security-detail') openWebuiSecurityDetail();
       else if (act === 'webui-disable') disableAuth();
       else if (act === 'webui-2fa') openTwoFactorModal();
       else if (act === 'webui-backup') doWebuiBackup();

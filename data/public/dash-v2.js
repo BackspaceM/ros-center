@@ -175,7 +175,9 @@ function v2Chart() {
 
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.setAttribute('width', W); svg.setAttribute('height', H);
-  PageRuntime.patch(svg, '');
+  /* 必须 force：patch 的同内容签名去重会把第二次及以后的 '' 清空直接跳过，
+     导致旧 path / 渐变 / 坐标轴文本逐帧累积（波形变胖、填充变浓、刻度数字重影）。 */
+  PageRuntime.patch(svg, '', { force: true });
 
   const defs = document.createElementNS(V2NS, 'defs');
   PageRuntime.patch(defs, `

@@ -144,6 +144,8 @@ curl -b cookies.txt 'http://127.0.0.1:10086/api/status'
 | `POST /api/update/self/apply` | `force` | `ok`,`busy`,`mode`,`version`,`message`；无更新 400，busy 409 | `update:apply` |
 | `POST /api/update/download` | 无 | 固定 400：Docker 部署请直接拉取新镜像 | 仅登录 |
 
+WebUI 仅开放自动检查、检测源、检查周期与 HTTP 代理；`channel`、`endpoint`、`image`、`tag` 仅保留为 API / 部署环境变量兼容字段（后端仍用于更新检查），不在界面中展示。
+
 Docker 版 `available` 由「程序目录可写 + 容器自动重启策略」决定，**不需要**映射 `docker.sock`；未映射 socket 时需在 compose 里设置 `ROS_RESTART_POLICY: unless-stopped`（或 `always`），否则 `self/apply` 会因无法确认重启策略而拒绝。
 
 `POST /api/update/self/apply`（`mode=docker-inplace`）会同时替换服务端二进制与同版本 `public-bundle.zip` 中的前端资源（返回/上次结果含 `assets:true`）；只重建容器镜像不会影响数据卷里的更新结果。若旧版本一键更新只替换过二进制、导致版本号已变但页面仍是旧 JS/CSS，需要在生产机上执行一次 `docker compose pull && docker compose up -d`，或用已修复的版本重新执行一次应用内更新。

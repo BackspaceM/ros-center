@@ -4,7 +4,8 @@
 //   - 私钥只在签发方（cmd/license-tool）手中，程序内只编译公钥，无法伪造 license。
 //   - 机器码取数据卷内的持久 ID（secret/machine-id），重建容器/升级镜像都不变。
 //   - 未授权时由 api 层拦在登录页，只允许访问 health 与 license 相关端点。
-//   - 应急开关 ROS_LICENSE_OFF=1 可整体关闭门禁，避免把自己锁死。
+//   - 应急开关需 ROS_LICENSE_OFF=1 且数据卷内存在 secret/license-off.allow 标记文件；
+//     双条件避免仅凭一个环境变量就绕过门禁，同时保留部署者把自己解锁的能力。
 package license
 
 import (
@@ -29,6 +30,8 @@ const (
 	machineIDFile = "secret/machine-id"
 	// licenseFile 已激活的 license 文本，同样位于 secret/ 子目录。
 	licenseFile = "secret/license.txt"
+	// licenseOffAllowFile 应急关闭门禁的二次确认标记，必须由部署者在数据卷内创建。
+	licenseOffAllowFile = "secret/license-off.allow"
 )
 
 // 套餐等级。tier 决定 capability 上限，见 TierCaps。
@@ -79,12 +82,22 @@ type Manager struct {
 	dataDir   string
 	pub       ed25519.PublicKey
 	machineID string
-	required  bool // 门禁是否启用；ROS_LICENSE_OFF=1 时为 false
+	required  bool // 门禁是否启用；应急开关生效时为 false
 	status    Status
 }
 
+// emergencyOff 判断应急关闭是否生效：环境变量 + 数据卷标记文件双条件。
+// 标记文件必须由能写数据卷的部署者创建，避免公开源码后仅凭 env 即可关闭门禁。
+func emergencyOff(dataDir string) bool {
+	if os.Getenv("ROS_LICENSE_OFF") != "1" {
+		return false
+	}
+	st, err := os.Stat(filepath.Join(dataDir, "secret", filepath.Base(licenseOffAllowFile)))
+	return err == nil && !st.IsDir()
+}
+
 // New 加载或创建机器码，并读取校验已有 license。
-// 当 ROS_LICENSE_OFF=1 时门禁关闭，所有请求视为已授权（应急保底）。
+// 应急开关生效时门禁关闭，所有请求视为已授权（保底解锁）。
 func New(dataDir string, pub ed25519.PublicKey) (*Manager, error) {
 	if len(pub) != ed25519.PublicKeySize {
 		return nil, errors.New("license: invalid public key size")
@@ -97,7 +110,7 @@ func New(dataDir string, pub ed25519.PublicKey) (*Manager, error) {
 		return nil, fmt.Errorf("license: create secret dir: %w", err)
 	}
 
-	m := &Manager{dataDir: dataDir, pub: pub, required: os.Getenv("ROS_LICENSE_OFF") != "1"}
+	m := &Manager{dataDir: dataDir, pub: pub, required: !emergencyOff(dataDir)}
 	mid, err := loadOrCreateMachineID(filepath.Join(secretDir, filepath.Base(machineIDFile)))
 	if err != nil {
 		return nil, err
@@ -224,7 +237,9 @@ func (m *Manager) verify(text string) (Status, *Payload) {
 		return st, nil
 	}
 	if p.Exp != "" {
-		exp, err := time.Parse("2006-01-02", p.Exp)
+		// 到期日按部署环境的本地时区解释（容器 TZ），避免 UTC 午夜解析导致
+		// 东八区等时区把有效期整体推迟数小时。
+		exp, err := time.ParseInLocation("2006-01-02", p.Exp, time.Local)
 		if err != nil {
 			st.Reason = ReasonMalformed
 			return st, nil

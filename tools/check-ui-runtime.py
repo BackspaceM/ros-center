@@ -10,6 +10,7 @@
      业务页面一律使用 PageRuntime.patch / patchOuter / append / patchText / patchVar
   5. 新增前端文件涉及 DOM 写入或定时，必须接入 PageRuntime
   6. index.html 必须先加载 Vue 3 与 page-runtime.js
+  7. 逐帧重绘的 SVG 图表清空必须带 force，避免 patch 签名去重跳过清空导致图层累积
 """
 import re
 import sys
@@ -157,6 +158,12 @@ def main() -> int:
             continue
         if "Vue.createApp(" in path.read_text(encoding="utf-8"):
             errors.append(f"{path.name}: Vue 孤岛组件必须通过 PageRuntime.mountIsland 挂载")
+
+    # v2Chart 每帧先清空再 appendChild；patch 的「同内容跳过」会让第 2 次起的 '' 清空失效，
+    # 旧 path / 渐变 / 刻度文本逐帧累积，表现为波形变胖、填充变浓、坐标数字重影。
+    dash_text = (PUBLIC / "dash-v2.js").read_text(encoding="utf-8")
+    if "PageRuntime.patch(svg, '', { force: true })" not in dash_text:
+        errors.append("dash-v2.js 清空 SVG 必须用 PageRuntime.patch(svg, '', { force: true })，否则逐帧累积图层")
 
     if errors:
         print("UI runtime check FAILED:")

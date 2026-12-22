@@ -124,7 +124,7 @@ func startServer(onStarted func(string)) {
 		log.Printf("[license] machine=%s licensed=%v tier=%s reason=%s",
 			licSt.MachineID, licSt.Licensed, licSt.Tier, licSt.Reason)
 	} else {
-		log.Printf("[license] gate disabled (ROS_LICENSE_OFF=1) — emergency bypass active")
+		log.Printf("[license] gate disabled (ROS_LICENSE_OFF=1 + secret/license-off.allow) — emergency bypass active")
 	}
 
 	srv := api.NewServer(api.Config{

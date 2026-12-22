@@ -15,9 +15,6 @@
     const v = Number(n) || 0;
     return v > 1024 * 1024 ? (v / 1024 / 1024).toFixed(1) + ' MB' : (v / 1024).toFixed(0) + ' KB';
   }
-  function badge(text, kind) {
-    return `<span class="upd-badge ${kind || ''}">${esc(text)}</span>`;
-  }
   function kindLabel(kind) {
     return { docker: 'Docker', desktop: L('桌面版', 'Desktop app'), source: L('源码运行', 'Source') }[kind] || kind || '—';
   }
@@ -111,11 +108,11 @@
     if (!document.body.contains(modal.overlay)) return;
     const fbNote = st.fallbackFrom
       ? (st.fallbackFrom === 'dockerhub'
-        ? L('Docker Hub 不可达，已自动改用 GitHub Releases 检查；可在「更新设置 → 网络与高级选项」配置镜像源或代理后重试。', 'Docker Hub was unreachable; checked via GitHub Releases instead. Configure a mirror or proxy under "Update settings → Network & advanced" to retry Docker Hub.')
-        : L('GitHub 不可达，已自动改用 Docker Hub 检查；可在「更新设置 → 网络与高级选项」配置镜像源或代理后重试。', 'GitHub was unreachable; checked via Docker Hub instead. Configure a mirror or proxy under "Update settings → Network & advanced" to retry GitHub.'))
+        ? L('Docker Hub 不可达，已自动改用 GitHub Releases 检查；可在「代理设置」配置代理后重试。', 'Docker Hub was unreachable; checked via GitHub Releases instead. Configure a proxy under "Proxy settings" to retry Docker Hub.')
+        : L('GitHub 不可达，已自动改用 Docker Hub 检查；可在「代理设置」配置代理后重试。', 'GitHub was unreachable; checked via Docker Hub instead. Configure a proxy under "Proxy settings" to retry GitHub.'))
       : '';
     const note = failMsg
-      ? L('可在「更新设置 → 网络与高级选项」填写代理或镜像源后重试。', 'Set a proxy or mirror under "Update settings → Network & advanced" and retry.')
+      ? L('可在「代理设置」填写 HTTP 代理后重试。', 'Set an HTTP proxy under "Proxy settings" and retry.')
       : fbNote || (hasUp
         ? (st.edition === 'desktop' || kind === 'desktop'
           ? L('桌面版：下载对应系统的最新安装包替换程序文件即可，数据目录保留。', 'Desktop edition: download the installer for your OS and replace the program files; the data folder is kept.')
@@ -172,16 +169,7 @@
     PageRuntime.patch(el, progressHtml(p || { stage: kind === 'bad' ? 'error' : 'restart', message: text, percent: -1 }));
   }
 
-  /* ---------- 状态焦点卡 ---------- */
-  function stateIcon(kind) {
-    const p = {
-      ok: '<path d="M20 6 9 17l-5-5"/>',
-      new: '<path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/>',
-      bad: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>',
-      idle: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>'
-    }[kind] || '<circle cx="12" cy="12" r="9"/>';
-    return `<svg class="upd-sic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
-  }
+  /* ---------- 状态紧凑卡 ---------- */
   function paint(d) {
     window.__updCache = d;
     const s = d.status || {}, cfg = d.config || {}, rt = d.runtime || {};
@@ -190,26 +178,11 @@
     const kind = rt.selfUpdate || (d.limits && d.limits.selfUpdateKind) || 'source';
     const page = $('updStatusCard');
     if (page) page.dataset.kind = kind;
-    const chip = $('updKindChip');
-    if (chip) chip.textContent = kindLabel(kind);
-    /* 自动更新行的显示 / 禁用 / 文案由 paintSelf 统一控制（含 socket 探测结果） */
-    const kindDefault = kind === 'docker' ? 'dockerhub' : 'github';
-    const usedFallback = !!(s.fallbackFrom && s.source);
-    const src = usedFallback ? s.source
-      : (d.limits && d.limits.source) || cfg.effectiveSource
-      || (cfg.source && cfg.source !== 'auto' ? cfg.source : kindDefault);
-    const srcLabel = cfg.endpoint ? L('自定义端点', 'Custom endpoint')
-      : (src === 'dockerhub' ? 'Docker Hub' : 'GitHub Releases') + (usedFallback ? L('（回退）', ' (fallback)') : '');
     const latestV = (s.latest && s.latest.version) || '—';
     const reason = s.reason || '';
     const setTxt = (id, v) => { const el = $(id); if (el) el.textContent = v; };
-    const compactCard = !!(page && page.classList.contains('upd-card-compact'));
-    /* 紧凑卡副标题直接说明更新策略：服务端定时检查，默认发现更新后由用户确认再更新 */
-    setTxt('updStatusSub', compactCard
-      ? `${cfg.enabled === false ? L('自动检查已关闭', 'Auto-check off') : L('自动检查', 'Auto-check') + ' ' + (cfg.intervalHours || 24) + L('小时', 'h')} · ${cfg.autoApply ? L('发现即更新', 'Auto-apply on') : L('更新需确认', 'Confirm before update')}`
-      : latestV !== '—'
-        ? `${L('当前', 'Current')} ${rt.version || '—'} · ${L('最新', 'Latest')} ${latestV}`
-        : `${L('当前', 'Current')} ${rt.version || '—'} · ${L('尚未检查', 'Not checked')}`);
+    /* 副标题直接说明更新策略：服务端定时检查，默认发现更新后由用户确认再更新 */
+    setTxt('updStatusSub', `${cfg.enabled === false ? L('自动检查已关闭', 'Auto-check off') : L('自动检查', 'Auto-check') + ' ' + (cfg.intervalHours || 24) + L('小时', 'h')} · ${cfg.autoApply ? L('发现即更新', 'Auto-apply on') : L('更新需确认', 'Confirm before update')}`);
 
     let st = 'idle', title = '', desc = '';
     if (!s.checkedAt) {
@@ -236,9 +209,6 @@
       badge.className = 'badge ' + ({ ok: 'allow', new: 'reject', bad: 'drop', idle: 'neutral' }[st] || 'neutral');
       badge.textContent = { ok: L('最新', 'Latest'), new: L('有更新', 'Update'), bad: L('检查失败', 'Failed'), idle: L('未检查', 'Not checked') }[st] || st;
     }
-    setTxt('updMetaVer', rt.version || '—');
-    setTxt('updMetaKind', kindLabel(rt.runtime));
-    setTxt('updMetaSrc', srcLabel);
     setTxt('updFootLeft', s.checkedAt ? L('上次检查', 'Last check') + ' ' + fmtTime(s.checkedAt) : L('尚未检查', 'Not checked yet'));
     const proxyPill = $('updProxyToggle');
     if (proxyPill) {
@@ -246,43 +216,23 @@
       proxyPill.textContent = on ? L('代理 · 已配置', 'Proxy · on') : L('代理 · 未配置', 'Proxy · off');
       proxyPill.classList.toggle('is-on', on);
     }
-    const isCompact = compactCard;
-    /* 关于页紧凑卡：版本对比为主视觉，状态与操作收在同一区域，避免平铺 6 行 kv */
-    const kvHtml = isCompact
-      ? `<div class="upd-ver-compare">
-          <div class="upd-ver-col"><small>${esc(L('当前版本', 'Current'))}</small><b class="mono">${esc(rt.version || '—')}</b></div>
-          ${ic('chevron', 'upd-ver-arrow')}
-          <div class="upd-ver-col${s.hasUpdate ? ' is-new' : ''}"><small>${esc(L('最新版本', 'Latest'))}</small><b class="mono">${esc(latestV)}</b></div>
-        </div>
-        <div class="upd-ver-state ${st}">
-          <b>${esc(title)}</b>
-          <small class="${st === 'bad' ? 'is-err' : ''}">${esc(desc)}</small>
-        </div>
-        <div class="pg-btn-row">
-          ${canEditNow() ? `<button class="btn ghost" id="updCheck" type="button">${ic('refresh')}${esc(L('立即检查', 'Check now'))}</button>` : ''}
-          <button class="btn primary" id="updCta" type="button" hidden>${esc(L('立即更新', 'Update now'))}</button>
-        </div>`
-      : `<div class="kv"><span>${esc(L('当前版本', 'Current version'))}</span><b class="mono">${esc(rt.version || '—')}</b></div>
-      <div class="kv"><span>${esc(L('最新版本', 'Latest version'))}</span><b class="mono${s.hasUpdate ? ' upd-new' : ''}">${esc(latestV)}</b></div>
-      ${s.hasUpdate && s.latest && s.latest.publishedAt ? `<div class="kv"><span>${esc(L('发布时间', 'Published'))}</span><b>${esc(fmtTime(s.latest.publishedAt))}</b></div>` : ''}
-      <div class="kv"><span>${esc(L('运行方式', 'Runtime'))}</span><b>${esc(kindLabel(rt.runtime))}</b></div>
-      <div class="kv"><span>${esc(L('检测源', 'Source'))}</span><b>${esc(srcLabel)}</b></div>
-      <div class="kv"><span>${esc(L('上次检查', 'Last check'))}</span><b>${esc(fmtTime(s.checkedAt))}</b></div>
-      ${s.proxyUsed ? `<div class="kv"><span>${esc(L('网络', 'Network'))}</span><b>${esc(L('经代理', 'via proxy'))}</b></div>` : ''}`;
-    const heroHtml = isCompact ? '' : `
-      <div class="upd-hero ${st}">
-        <span class="upd-hero-ico ${st}">${stateIcon(st)}</span>
-        <div class="upd-hero-copy">
-          <b>${esc(title)}</b>
-          <small class="${st === 'bad' ? 'is-err' : ''}">${esc(desc)}</small>
-        </div>
-        <button class="btn primary" id="updCta" type="button" hidden>${esc(L('立即更新', 'Update now'))}</button>
-      </div>`;
+    /* 版本对比为主视觉，状态与操作收在同一区域，避免平铺多行 kv */
     PageRuntime.patch(box, `
-      ${heroHtml}
-      ${kvHtml}
+      <div class="upd-ver-compare">
+        <div class="upd-ver-col"><small>${esc(L('当前版本', 'Current'))}</small><b class="mono">${esc(rt.version || '—')}</b></div>
+        ${ic('chevron', 'upd-ver-arrow')}
+        <div class="upd-ver-col${s.hasUpdate ? ' is-new' : ''}"><small>${esc(L('最新版本', 'Latest'))}</small><b class="mono">${esc(latestV)}</b></div>
+      </div>
+      <div class="upd-ver-state ${st}">
+        <b>${esc(title)}</b>
+        <small class="${st === 'bad' ? 'is-err' : ''}">${esc(desc)}</small>
+      </div>
+      <div class="pg-btn-row">
+        ${canEditNow() ? `<button class="btn ghost" id="updCheck" type="button">${ic('refresh')}${esc(L('立即检查', 'Check now'))}</button>` : ''}
+        <button class="btn primary" id="updCta" type="button" hidden>${esc(L('立即更新', 'Update now'))}</button>
+      </div>
       ${s.downloaded ? `<div class="notice blue">${ic('download')}<div>${esc(L('已下载', 'Downloaded'))}: <b>${esc(s.downloaded.name)}</b> · ${esc(fmtSize(s.downloaded.size))}</div></div>` : ''}
-      ${st === 'bad' ? `<div class="notice">${ic('alert')}<div>${esc(L('网络受限时，可在「网络与高级选项」填写代理或镜像源后重试。', 'If network is blocked, set a proxy or mirror under "Network & advanced" and retry.'))}</div></div>` : ''}`);
+      ${st === 'bad' ? `<div class="notice">${ic('alert')}<div>${esc(L('网络受限时，可在「代理设置」填写 HTTP 代理后重试。', 'If network is blocked, set an HTTP proxy under "Proxy settings" and retry.'))}</div></div>` : ''}`);
 
     const cta = $('updCta');
     if (cta) {
@@ -290,8 +240,6 @@
     }
     const chk = $('updCheck');
     if (chk && runCheck) chk.onclick = () => runCheck(chk);
-    const cmd = $('updDockerCmd');
-    if (cmd) cmd.textContent = (d.limits && d.limits.dockerCommand) || '';
   }
 
   /* ---------- 更新能力：主按钮 + 自动更新开关联动 + 自检说明 + 进度 ---------- */
@@ -300,9 +248,6 @@
     const dk = d.docker || {};
     const kind = d.kind || 'source';
     const r = d.result;
-    const cache = window.__updCache || {};
-    const status = cache.status || {};
-    const hasUpdate = !!status.hasUpdate;
     const canUpdate = can('update:apply') && kind !== 'source' && !!d.available;
     /* 后端旧版本可能只返回 docker.reason，顶层 reason 为空时在这里兜底，避免提示成泛化的“不支持” */
     const reasonText = (d.reason || (kind === 'docker' && (dk.inplaceReason || dk.reason)) || '').split('\n')[0];
@@ -324,16 +269,10 @@
     /* 自动更新开关：Docker 依赖程序目录可写 + 容器自动重启策略，源码隐藏 */
     const autoRow = $('updAutoApplyRow');
     const autoChk = $('updAutoApply');
-    const autoHint = $('updAutoApplyHint');
     if (autoRow) autoRow.style.display = kind === 'source' ? 'none' : '';
     if (autoChk) {
       autoChk.disabled = !canUpdate;
       autoChk.title = canUpdate ? '' : (reasonText || L('当前环境不支持自动更新', 'Auto-update unavailable here'));
-    }
-    if (autoHint) {
-      autoHint.textContent = !canUpdate && kind === 'docker'
-        ? (reasonText || L('当前环境不支持自动更新', 'Auto-update unavailable here'))
-        : L('服务端定时检查，发现新版本自动更新（无需人工操作）', 'Server-side check; apply new versions automatically');
     }
 
     /* 自检说明：不可用时给原因，有结果时给上次结果 */
@@ -349,18 +288,6 @@
           : `<div class="notice">${ic('alert')}<div><b>${esc(L('上次更新失败', 'Last update failed'))}</b> · ${esc(r.error || (r.rolledBack ? 'rolled back' : ''))}</div></div>`;
       }
       PageRuntime.patch(note, html);
-    }
-
-    /* 运行环境 rail：与 DHCP/DNS 卡片一致的 kv 行 */
-    const env = $('updEnvBody');
-    if (env) {
-      PageRuntime.patch(env, `
-        <div class="kv"><span>${esc(L('运行方式', 'Runtime'))}</span><b>${esc(kindLabel(kind))}</b></div>
-        <div class="kv"><span>${esc(L('一键更新', 'Auto-update'))}</span><b>${d.available ? esc(L('可用', 'Available')) : esc(L('不可用', 'Unavailable'))}</b></div>
-        ${kind === 'docker' ? `<div class="kv"><span>Docker socket</span><b class="mono">${dk.socketExists ? esc(L('已映射', 'Mounted')) : esc(L('未映射', 'Missing'))}</b></div>
-        <div class="kv"><span>${esc(L('数据卷', 'Data volume'))}</span><b>${dk.dataMounted ? esc(L('已挂载', 'Mounted')) : esc(L('未挂载', 'Missing'))}</b></div>` : ''}
-        <div class="kv"><span>${esc(L('数据目录', 'Data directory'))}</span><b class="mono">${kind === 'docker' ? '/app/data' : './data'}</b></div>
-        <div class="kv"><span>${esc(L('配置与数据', 'Config & data'))}</span><b>${esc(L('更新时保留', 'Kept on update'))}</b></div>`);
     }
 
     /* 旧的进度不要一直挂着：15 分钟以上，或已有更新的完成时间晚于进度时间，就忽略 */
@@ -467,45 +394,18 @@
 
   function fill(cfg) {
     const set = (id, v) => { const el = $(id); if (el) el.value = v; };
-  const chk = (id, v) => { const el = $(id); if (el) el.checked = !!v; };
-  chk('updEnabled', cfg.enabled);
-  chk('updAutoApply', cfg.autoApply);
+    const chk = (id, v) => { const el = $(id); if (el) el.checked = !!v; };
+    chk('updEnabled', cfg.enabled);
+    chk('updAutoApply', cfg.autoApply);
     set('updSource', cfg.source || 'auto');
     set('updInterval', String(cfg.intervalHours || 24));
-    set('updChannel', cfg.channel || 'stable');
-    set('updEndpoint', cfg.endpoint || '');
-    set('updProxy', cfg.proxy || '');
-    set('updImage', cfg.image || '');
-    set('updTag', cfg.tag || 'latest');
-    const note = $('updSourceNote');
-    if (note) {
-      const src = cfg.configSource === 'webui' ? L('WebUI（当前生效）', 'WebUI (active)')
-        : cfg.configSource === 'env' ? L('部署环境变量（WebUI 保存后将被覆盖）', 'Deployment env (overridden once saved in WebUI)')
-        : L('默认值', 'Default');
-      const ep = cfg.effectiveEndpoint || (cfg.endpoint || '');
-      PageRuntime.patch(note, `<b>${esc(L('配置来源', 'Config source'))}：</b>${esc(src)}<br><b>${esc(L('生效端点', 'Active endpoint'))}：</b>${esc(ep || '—')}`);
-    }
-    toggleSource();
-  }
-  function toggleSource() {
-    let src = $('updSource') ? $('updSource').value : 'auto';
-    if (src === 'auto') {
-      const rt = (window.__updCache && window.__updCache.runtime) || {};
-      const kind = rt.runtime || rt.selfUpdate || 'desktop';
-      src = kind === 'docker' ? 'dockerhub' : 'github';
-    }
-    const hub = src === 'dockerhub';
-    const row = $('updHubRow'); if (row) row.style.display = hub ? '' : 'none';
-    const ch = $('updChannelRow'); if (ch) ch.style.display = hub ? 'none' : '';
   }
 
   /* ---------- 卡片区：版本状态 + 更新设置合并为一张卡 ---------- */
-  function updatesCardHtml(spanClass, compact) {
-    const cls = spanClass == null ? 'span12' : spanClass;
-    /* 关于页紧凑版：版本状态 / 立即检查 / 右上徽标为主；
-       代理入口收成底栏状态胶囊，点击弹窗编辑，默认不占正文空间 */
-    if (compact) {
-      return `<section class="card upd-card upd-card-compact" id="updStatusCard">
+  function updatesCardHtml() {
+    /* 唯一渲染形态：版本状态 / 立即检查 / 右上徽标为主；
+       更新设置与代理均由底栏胶囊弹窗承载，默认不占正文空间。 */
+    return `<section class="card upd-card upd-card-compact" id="updStatusCard">
         <div class="card-head upd-head">
           <div><h2 class="card-title">${esc(L('版本状态', 'Version status'))}</h2>
             <div class="card-sub" id="updStatusSub">${esc(L('加载中…', 'Loading…'))}</div></div>
@@ -517,69 +417,57 @@
           <div class="rail-body" id="updStatus"><div class="pg-empty">${esc(L('加载中…', 'Loading…'))}</div></div>
           <div class="pg-upd-note" id="updSelfNote"></div>
           <div class="pg-upd-note" id="updSelfProgress"></div>
-          <div class="table-foot"><span id="updFootLeft">—</span>${canEditNow() ? `<button class="upd-proxy-pill" id="updProxyToggle" type="button">${esc(L('代理 · 未配置', 'Proxy · off'))}</button>` : ''}</div>
+          <div class="table-foot"><span id="updFootLeft">—</span>${canEditNow() ? `<span class="upd-foot-actions">
+            <button class="upd-proxy-pill" id="updSettingsToggle" type="button">${esc(L('更新设置', 'Update settings'))}</button>
+            <button class="upd-proxy-pill" id="updProxyToggle" type="button">${esc(L('代理 · 未配置', 'Proxy · off'))}</button>
+          </span>` : ''}</div>
         </div>
       </section>`;
-    }
-    return `<section class="card${cls ? ' ' + cls : ''} upd-card" id="updStatusCard">
-      <div class="card-head upd-head">
-        <div><h2 class="card-title">${esc(L('版本状态', 'Version status'))}</h2>
-          <div class="card-sub" id="updStatusSub">${esc(L('加载中…', 'Loading…'))}</div></div>
-        <div class="card-head-actions">
-          ${canEditNow() ? `<button class="btn ghost" id="updCheck" type="button">${ic('refresh')}${esc(L('立即检查', 'Check now'))}</button>` : ''}
-          <span class="badge neutral" id="updStateBadge">${esc(L('加载中', 'Loading'))}</span>
-        </div>
-      </div>
-      <div class="upd-body" id="updStatusFold">
-        <div class="rail-body" id="updStatus"><div class="pg-empty">${esc(L('加载中…', 'Loading…'))}</div></div>
-        <div class="pg-upd-note" id="updSelfNote"></div>
-        <div class="pg-upd-note" id="updSelfProgress"></div>
-        ${canEditNow() ? `<div class="upd-cfg-block" id="updCfgBlock">
-          <details class="pg-webui-detail upd-cfg-detail">
-            <summary>${ic('chevron')}${esc(L('更新设置', 'Update settings'))}</summary>
-            <div class="pg-webui-detail-body upd-cfg-body">
-              <div class="kv"><span>${esc(L('自动检查', 'Auto-check'))}<small>${esc(L('服务端定时检查，无需保持浏览器打开', 'Server-side schedule; no browser needed'))}</small></span>
-                <b style="display:flex;align-items:center;gap:8px">
-                  <label class="upd-switch"><input type="checkbox" id="updEnabled"><i></i></label>
-                  <select id="updInterval" class="upd-inline-sel" aria-label="${esc(L('检查周期', 'Interval'))}">
-                    <option value="1">1 ${esc(L('小时', 'h'))}</option><option value="6">6 ${esc(L('小时', 'h'))}</option>
-                    <option value="12">12 ${esc(L('小时', 'h'))}</option><option value="24">24 ${esc(L('小时', 'h'))}</option>
-                    <option value="168">7 ${esc(L('天', 'd'))}</option><option value="720">30 ${esc(L('天', 'd'))}</option></select>
-                </b></div>
-              <div class="kv" id="updAutoApplyRow"><span><b id="updAutoApplyLabel" style="font-size:11px;color:var(--v2-ink-2)">${esc(L('发现新版本时自动更新', 'Auto-update on new version'))}</b><small id="updAutoApplyHint">${esc(L('服务端定时检查，发现新版本自动更新（无需人工操作）', 'Server-side check; apply new versions automatically'))}</small></span>
-                <b><label class="upd-switch"><input type="checkbox" id="updAutoApply"><i></i></label></b></div>
-              <div class="kv"><span>${esc(L('检测源', 'Source'))}<small>${esc(L('自动识别：Docker 版查 Docker Hub 镜像，桌面版查 GitHub Releases', 'Auto: Docker Hub images for Docker edition, GitHub releases for desktop'))}</small></span>
-                <b><select id="updSource" class="upd-inline-sel"><option value="auto">${esc(L('自动识别', 'Auto'))}</option><option value="github">GitHub Releases</option><option value="dockerhub">Docker Hub</option></select></b></div>
-              <details class="upd-advanced">
-                <summary>${esc(L('网络与高级选项', 'Network & advanced'))}</summary>
-                <div class="form-row" id="updChannelRow"><label>${esc(L('发布通道', 'Channel'))}</label><div><select id="updChannel">
-                  <option value="stable">${esc(L('正式版', 'Stable'))}</option><option value="all">${esc(L('包含预发布', 'Include pre-releases'))}</option></select></div></div>
-                <div class="form-row" id="updHubRow"><label>${esc(L('镜像仓库 / 标签', 'Image / tag'))}</label><div class="upd-inline">
-                  <input type="text" id="updImage" placeholder="backspacem/ros-center" style="flex:2;min-width:0">
-                  <input type="text" id="updTag" placeholder="latest" style="flex:1;min-width:0"></div></div>
-                <div class="form-row"><label>${esc(L('镜像源 / 加速站', 'Mirror / accelerator'))}</label><div>
-                  <input type="text" id="updEndpoint" placeholder="https://mirror.example.com/..." autocomplete="off">
-                  <div class="form-hint">${esc(L('可选。GitHub API 反代或 Docker Hub API 镜像的完整 URL，需返回与官方相同结构的 JSON；留空用官方接口。', 'Optional. Full URL of a GitHub API proxy or Docker Hub API mirror returning the same JSON shape; blank = official API.'))}</div></div></div>
-                <div class="upd-source-note" id="updSourceNote"></div>
-                <div class="form-row"><label>${esc(L('HTTP 代理', 'HTTP proxy'))}</label><div>
-                  <input type="text" id="updProxy" placeholder="http://[user:pass@]host:port" autocomplete="off">
-                  <div class="form-hint">${esc(L('服务端检查请求经此 CONNECT 代理；密码读取时以 *** 显示。', 'Server checks via this CONNECT proxy; stored password is masked on read.'))}</div></div></div>
-              </details>
-              <div class="pg-btn-row"><button class="btn primary" id="updSave" type="button">${esc(L('保存设置', 'Save'))}</button>
-                <button class="btn" id="updCheck2" type="button">${esc(L('保存并检查', 'Save & check'))}</button></div>
-            </div>
-          </details>
-        </div>` : ''}
-        <div class="table-foot"><span id="updFootLeft">—</span></div>
-      </div>
-    </section>`;
   }
 
   /* 绑定卡片事件并加载数据；合并页每次重绘后都要重新调用 */
   function mount() {
     if (!$('updStatus')) return;
-    const srcSel = $('updSource');
-    if (srcSel) srcSel.onchange = toggleSource;
+    /* 更新设置：底栏胶囊 -> 弹窗，复用 fill/save/collect 与 /api/update/config */
+    const settingsToggle = $('updSettingsToggle');
+    if (settingsToggle) settingsToggle.onclick = () => {
+      if (!window.UI || typeof window.UI.openModal !== 'function') return;
+      const cfg = (window.__updCache && window.__updCache.config) || {};
+      window.UI.openModal({
+        title: L('更新设置', 'Update settings'),
+        sub: L('自动检查 · 检测源', 'Auto-check · source'),
+        body: `<div class="upd-modal-form">
+          <div class="upd-modal-row">
+            <div class="upd-modal-copy"><b>${esc(L('自动检查', 'Auto-check'))}</b><small>${esc(L('服务端定时检查，无需保持浏览器打开', 'Server-side schedule; no browser needed'))}</small></div>
+            <div class="upd-modal-ctl"><label class="upd-switch"><input type="checkbox" id="updEnabled"><i></i></label>
+              <select id="updInterval" class="upd-inline-sel" aria-label="${esc(L('检查周期', 'Interval'))}">
+                <option value="1">1 ${esc(L('小时', 'h'))}</option><option value="6">6 ${esc(L('小时', 'h'))}</option>
+                <option value="12">12 ${esc(L('小时', 'h'))}</option><option value="24">24 ${esc(L('小时', 'h'))}</option>
+                <option value="168">7 ${esc(L('天', 'd'))}</option><option value="720">30 ${esc(L('天', 'd'))}</option></select></div>
+          </div>
+          <div class="upd-modal-row" id="updAutoApplyRow">
+            <div class="upd-modal-copy"><b>${esc(L('发现新版本时自动更新', 'Auto-update on new version'))}</b><small>${esc(L('默认关闭；更新会短暂中断服务，建议手动确认', 'Off by default; updates briefly interrupt the service'))}</small></div>
+            <div class="upd-modal-ctl"><label class="upd-switch"><input type="checkbox" id="updAutoApply"><i></i></label></div>
+          </div>
+          <div class="upd-modal-row">
+            <div class="upd-modal-copy"><b>${esc(L('检测源', 'Source'))}</b><small>${esc(L('自动识别：Docker 版查 Docker Hub，桌面版查 GitHub Releases', 'Auto: Docker Hub for Docker, GitHub Releases for desktop'))}</small></div>
+            <div class="upd-modal-ctl"><select id="updSource" class="upd-inline-sel">
+              <option value="auto">${esc(L('自动识别', 'Auto'))}</option><option value="github">GitHub Releases</option><option value="dockerhub">Docker Hub</option></select></div>
+          </div>
+        </div>`,
+        actions: [
+          { label: L('取消', 'Cancel') },
+          { label: L('保存设置', 'Save'), primary: true, onClick: async () => {
+            try { await save(); toast(L('设置已保存', 'Settings saved'), 'ok'); await reload(true); }
+            catch (e) { toast(e.message, 'err'); }
+          } },
+          { label: L('保存并检查', 'Save & check'), onClick: async () => {
+            try { await save(); await check(null); } catch (e) { toast(e.message, 'err'); }
+          } },
+        ],
+        onMount: () => fill(cfg),
+      });
+    };
     const proxyToggle = $('updProxyToggle');
     if (proxyToggle) proxyToggle.onclick = () => {
       if (!window.UI || typeof window.UI.openModal !== 'function') return;
@@ -612,11 +500,6 @@
       autoApply: on('updAutoApply'),
       source: val('updSource'),
       intervalHours: $('updInterval') ? Number($('updInterval').value) : undefined,
-      channel: val('updChannel'),
-      endpoint: val('updEndpoint'),
-      proxy: val('updProxy'),
-      image: val('updImage'),
-      tag: val('updTag'),
     });
     const save = async () => {
       const r = await api('/api/update/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(collect()) });
@@ -630,10 +513,6 @@
       if (btn) btn.disabled = false;
     };
     runCheck = check;
-    const saveBtn = $('updSave');
-    if (saveBtn) saveBtn.onclick = async () => { try { await save(); toast(L('设置已保存', 'Settings saved'), 'ok'); } catch (e) { toast(e.message, 'err'); } };
-    const check2Btn = $('updCheck2');
-    if (check2Btn) check2Btn.onclick = async () => { try { await save(); await check(check2Btn, true); } catch (e) { toast(e.message, 'err'); } };
     reload(true).then(loadSelf);
     checkResume();
   }

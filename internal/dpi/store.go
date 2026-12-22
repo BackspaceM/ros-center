@@ -169,28 +169,64 @@ func migratePeopleScene(db *sql.DB) error {
 	}
 	defer tx.Rollback()
 	if needDept {
-		if _, err = tx.Exec(`CREATE TABLE departments_bak AS SELECT id, name FROM departments`); err != nil { return fmt.Errorf("dept backup: %w", err) }
-		if _, err = tx.Exec(`DROP TABLE departments`); err != nil { return fmt.Errorf("dept drop: %w", err) }
-		if _, err = tx.Exec(`CREATE TABLE departments (id INTEGER PRIMARY KEY AUTOINCREMENT, scene TEXT NOT NULL DEFAULT 'home', name TEXT NOT NULL, UNIQUE(scene, name))`); err != nil { return fmt.Errorf("dept create: %w", err) }
-		if _, err = tx.Exec(`INSERT INTO departments(id, scene, name) SELECT id, 'home', name FROM departments_bak`); err != nil { return fmt.Errorf("dept fill: %w", err) }
-		if _, err = tx.Exec(`DROP TABLE departments_bak`); err != nil { return fmt.Errorf("dept dropbak: %w", err) }
+		if _, err = tx.Exec(`CREATE TABLE departments_bak AS SELECT id, name FROM departments`); err != nil {
+			return fmt.Errorf("dept backup: %w", err)
+		}
+		if _, err = tx.Exec(`DROP TABLE departments`); err != nil {
+			return fmt.Errorf("dept drop: %w", err)
+		}
+		if _, err = tx.Exec(`CREATE TABLE departments (id INTEGER PRIMARY KEY AUTOINCREMENT, scene TEXT NOT NULL DEFAULT 'home', name TEXT NOT NULL, UNIQUE(scene, name))`); err != nil {
+			return fmt.Errorf("dept create: %w", err)
+		}
+		if _, err = tx.Exec(`INSERT INTO departments(id, scene, name) SELECT id, 'home', name FROM departments_bak`); err != nil {
+			return fmt.Errorf("dept fill: %w", err)
+		}
+		if _, err = tx.Exec(`DROP TABLE departments_bak`); err != nil {
+			return fmt.Errorf("dept dropbak: %w", err)
+		}
 	}
 	if needPeople {
-		if _, err = tx.Exec(`CREATE TABLE people_bak AS SELECT id, name, dept_id, note, created FROM people`); err != nil { return fmt.Errorf("people backup: %w", err) }
-		if _, err = tx.Exec(`DROP TABLE people`); err != nil { return fmt.Errorf("people drop: %w", err) }
-		if _, err = tx.Exec(`CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, scene TEXT NOT NULL DEFAULT 'home', name TEXT NOT NULL, dept_id INTEGER, note TEXT, created INTEGER)`); err != nil { return fmt.Errorf("people create: %w", err) }
-		if _, err = tx.Exec(`INSERT INTO people(id, scene, name, dept_id, note, created) SELECT id, 'home', name, dept_id, note, created FROM people_bak`); err != nil { return fmt.Errorf("people fill: %w", err) }
-		if _, err = tx.Exec(`DROP TABLE people_bak`); err != nil { return fmt.Errorf("people dropbak: %w", err) }
-		if _, err = tx.Exec(`CREATE INDEX IF NOT EXISTS ix_people_scene ON people(scene)`); err != nil { return fmt.Errorf("people idx1: %w", err) }
-		if _, err = tx.Exec(`CREATE INDEX IF NOT EXISTS ix_people_dept ON people(dept_id)`); err != nil { return fmt.Errorf("people idx2: %w", err) }
+		if _, err = tx.Exec(`CREATE TABLE people_bak AS SELECT id, name, dept_id, note, created FROM people`); err != nil {
+			return fmt.Errorf("people backup: %w", err)
+		}
+		if _, err = tx.Exec(`DROP TABLE people`); err != nil {
+			return fmt.Errorf("people drop: %w", err)
+		}
+		if _, err = tx.Exec(`CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, scene TEXT NOT NULL DEFAULT 'home', name TEXT NOT NULL, dept_id INTEGER, note TEXT, created INTEGER)`); err != nil {
+			return fmt.Errorf("people create: %w", err)
+		}
+		if _, err = tx.Exec(`INSERT INTO people(id, scene, name, dept_id, note, created) SELECT id, 'home', name, dept_id, note, created FROM people_bak`); err != nil {
+			return fmt.Errorf("people fill: %w", err)
+		}
+		if _, err = tx.Exec(`DROP TABLE people_bak`); err != nil {
+			return fmt.Errorf("people dropbak: %w", err)
+		}
+		if _, err = tx.Exec(`CREATE INDEX IF NOT EXISTS ix_people_scene ON people(scene)`); err != nil {
+			return fmt.Errorf("people idx1: %w", err)
+		}
+		if _, err = tx.Exec(`CREATE INDEX IF NOT EXISTS ix_people_dept ON people(dept_id)`); err != nil {
+			return fmt.Errorf("people idx2: %w", err)
+		}
 	}
 	if needDev {
-		if _, err = tx.Exec(`CREATE TABLE person_devices_bak AS SELECT host, person_id FROM person_devices`); err != nil { return fmt.Errorf("dev backup: %w", err) }
-		if _, err = tx.Exec(`DROP TABLE person_devices`); err != nil { return fmt.Errorf("dev drop: %w", err) }
-		if _, err = tx.Exec(`CREATE TABLE person_devices (scene TEXT NOT NULL DEFAULT 'home', host TEXT NOT NULL, person_id INTEGER NOT NULL, PRIMARY KEY (scene, host)) WITHOUT ROWID`); err != nil { return fmt.Errorf("dev create: %w", err) }
-		if _, err = tx.Exec(`INSERT INTO person_devices(scene, host, person_id) SELECT 'home', host, person_id FROM person_devices_bak`); err != nil { return fmt.Errorf("dev fill: %w", err) }
-		if _, err = tx.Exec(`DROP TABLE person_devices_bak`); err != nil { return fmt.Errorf("dev dropbak: %w", err) }
-		if _, err = tx.Exec(`CREATE INDEX IF NOT EXISTS ix_pdev_person ON person_devices(person_id)`); err != nil { return fmt.Errorf("dev idx: %w", err) }
+		if _, err = tx.Exec(`CREATE TABLE person_devices_bak AS SELECT host, person_id FROM person_devices`); err != nil {
+			return fmt.Errorf("dev backup: %w", err)
+		}
+		if _, err = tx.Exec(`DROP TABLE person_devices`); err != nil {
+			return fmt.Errorf("dev drop: %w", err)
+		}
+		if _, err = tx.Exec(`CREATE TABLE person_devices (scene TEXT NOT NULL DEFAULT 'home', host TEXT NOT NULL, person_id INTEGER NOT NULL, PRIMARY KEY (scene, host)) WITHOUT ROWID`); err != nil {
+			return fmt.Errorf("dev create: %w", err)
+		}
+		if _, err = tx.Exec(`INSERT INTO person_devices(scene, host, person_id) SELECT 'home', host, person_id FROM person_devices_bak`); err != nil {
+			return fmt.Errorf("dev fill: %w", err)
+		}
+		if _, err = tx.Exec(`DROP TABLE person_devices_bak`); err != nil {
+			return fmt.Errorf("dev dropbak: %w", err)
+		}
+		if _, err = tx.Exec(`CREATE INDEX IF NOT EXISTS ix_pdev_person ON person_devices(person_id)`); err != nil {
+			return fmt.Errorf("dev idx: %w", err)
+		}
 	}
 	return tx.Commit()
 }

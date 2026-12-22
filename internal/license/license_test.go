@@ -180,10 +180,30 @@ func TestFilterCapsByTier(t *testing.T) {
 func TestEmergencyOff(t *testing.T) {
 	pub, _ := testKeys(t)
 	t.Setenv("ROS_LICENSE_OFF", "1")
-	m, _ := newManager(t, pub)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "secret"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "secret", "license-off.allow"), []byte("allow\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := New(dir, pub)
+	if err != nil {
+		t.Fatal(err)
+	}
 	st := m.Status()
 	if !st.Licensed || st.Required || st.Reason != ReasonDisabled {
 		t.Fatalf("emergency off should be licensed+disabled: %+v", st)
+	}
+}
+
+func TestEmergencyOffRequiresAllowFile(t *testing.T) {
+	pub, _ := testKeys(t)
+	t.Setenv("ROS_LICENSE_OFF", "1")
+	m, _ := newManager(t, pub) // 临时目录里没有 license-off.allow
+	st := m.Status()
+	if !st.Required || st.Licensed || st.Reason != ReasonMissing {
+		t.Fatalf("env alone must not bypass the gate: %+v", st)
 	}
 }
 

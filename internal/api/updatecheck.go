@@ -266,21 +266,21 @@ func friendlyNetErr(err error) string {
 	}
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) {
-		return "DNS 解析失败（" + dnsErr.Name + "）· 请检查网络 / DNS，或配置代理 / 镜像源"
+		return "DNS 解析失败（" + dnsErr.Name + "）· 请检查网络 / DNS，或配置代理"
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "请求超时 · 请检查网络，或配置代理 / 镜像源"
+		return "请求超时 · 请检查网络，或配置代理"
 	}
 	var opErr *net.OpError
 	if errors.As(err, &opErr) {
-		return "网络连接失败（" + opErr.Error() + "）· 请检查网络，或配置代理 / 镜像源"
+		return "网络连接失败（" + opErr.Error() + "）· 请检查网络，或配置代理"
 	}
 	msg := err.Error()
 	if strings.Contains(msg, "Client.Timeout") || strings.Contains(msg, "context deadline exceeded") {
-		return "请求超时 · 请检查网络，或配置代理 / 镜像源"
+		return "请求超时 · 请检查网络，或配置代理"
 	}
 	if strings.Contains(msg, "certificate") || strings.Contains(msg, "x509") {
-		return "HTTPS 证书校验失败 · 请检查代理或镜像源（" + clipText(msg, 120) + "）"
+		return "HTTPS 证书校验失败 · 请检查代理（" + clipText(msg, 120) + "）"
 	}
 	return msg
 }

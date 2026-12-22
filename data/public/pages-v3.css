@@ -95,26 +95,11 @@
 .ui-v2 .content.dash .col-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .ui-v2 .content.dash .col-stack > .card { min-width: 0; }
 
-/* 检查更新页：DHCP/DNS 卡片风格 */
-.ui-v2 .content.pg-updates .upd-hero { display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--v2-line-soft); border-radius: 10px; background: var(--v2-surface-2); margin-bottom: 6px; }
-.ui-v2 .content.pg-updates .upd-hero-ico { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; flex: none; }
-.ui-v2 .content.pg-updates .upd-sic { width: 21px; height: 21px; }
-.ui-v2 .content.pg-updates .upd-hero-ico.ok { background: var(--v2-green-soft); color: var(--v2-green); }
-.ui-v2 .content.pg-updates .upd-hero-ico.new { background: var(--v2-amber-soft); color: var(--v2-amber); }
-.ui-v2 .content.pg-updates .upd-hero-ico.bad { background: var(--v2-red-soft); color: var(--v2-red); }
-.ui-v2 .content.pg-updates .upd-hero-ico.idle { background: var(--v2-surface-3); color: var(--v2-muted); }
-.ui-v2 .content.pg-updates .upd-hero-copy { flex: 1; min-width: 0; }
-.ui-v2 .content.pg-updates .upd-hero-copy b { display: block; font-size: 13px; font-weight: 600; color: var(--v2-ink); }
-.ui-v2 .content.pg-updates .upd-hero-copy small { display: block; margin-top: 2px; font-size: 10.5px; color: var(--v2-faint); line-height: 1.5; word-break: break-word; }
-.ui-v2 .content.pg-updates .upd-hero-copy small.is-err { color: var(--v2-red); }
+/* 版本状态卡沿用检查更新页的留白与分隔节奏 */
 .ui-v2 .content.pg-updates .pg-upd-note { padding: 0 18px; }
 .ui-v2 .content.pg-updates .pg-upd-note:empty { display: none; }
 .ui-v2 .content.pg-updates .kv small { display: block; margin-top: 2px; font-size: 9.5px; color: var(--v2-faint); font-weight: 400; }
-.ui-v2 .content.pg-updates .kv .mono.upd-new { color: var(--v2-amber); }
-.ui-v2 .content.pg-updates .upd-advanced { margin-top: 12px; border-top: 1px solid var(--v2-line-soft); padding-top: 10px; }
-.ui-v2 .content.pg-updates .upd-advanced summary { cursor: pointer; font-size: 11px; color: var(--v2-muted); }
 .ui-v2 .content.pg-updates .rail-body .notice:first-child { margin-top: 0; }
-.ui-v2 .content.pg-updates .upd-cmd { margin: 10px 0; }
 @media (max-width: 720px) {
   .ui-v2 .content.pg-updates .pg-upd-note { padding: 0 14px; }
 }
@@ -424,30 +409,30 @@
 .ui-v2 .content.dash .pg-webui-tall { align-self: stretch; display: flex; flex-direction: column; }
 .ui-v2 .content.dash .pg-webui-userbig > .table-foot { margin-top: auto; }
 .ui-v2 .content.dash .pg-webui-tall > .rail-body { flex: 1; display: flex; flex-direction: column; }
-.ui-v2 .content.dash #pgSecurityCard .pg-webui-detail { margin-top: auto; }
+/* 安全摘要：常用操作常驻卡底，详情收进弹窗小胶囊，避免整卡折叠撑高 */
+.ui-v2 .content.dash #pgSecurityCard .pg-webui-sec-actions { margin-top: auto; padding-top: 10px; }
+.ui-v2 .content.dash #pgSecurityCard .pg-webui-sec-foot { display: flex; justify-content: flex-end; padding-top: 8px; }
+.ui-v2 .content.dash #pgSecurityCard .pg-webui-sec-pill {
+  border: 1px solid var(--v2-line); background: var(--v2-surface-2); padding: 2px 8px;
+  border-radius: 999px; font-size: 10px; color: var(--v2-faint); cursor: pointer; white-space: nowrap;
+  transition: border-color .15s ease, color .15s ease;
+}
+.ui-v2 .content.dash #pgSecurityCard .pg-webui-sec-pill:hover { border-color: var(--v2-line-soft); color: var(--v2-ink-2); }
+.ui-v2 .ui-modal .pg-webui-sec-detail .notice { margin-top: 12px; }
 .ui-v2 .content.dash #pgRetentionCard .pg-btn-row { margin-top: auto; }
-/* 更新卡运行方式联动：源码运行隐藏桌面/自动下载项，Docker 隐藏桌面专属项 */
-.ui-v2 #updStatusCard[data-kind="source"] .upd-only-desktop,
-.ui-v2 #updStatusCard[data-kind="source"] .upd-desktop-only,
-.ui-v2 #updStatusCard[data-kind="docker"] .upd-desktop-only { display: none !important; }
 @media (max-width: 720px) {
   .ui-v2 .content.dash .pg-webui-flat { display: contents; }
 }
 
-/* 版本状态卡（含更新设置）：卡片常显，更新设置居中折叠 */
+/* 版本状态卡：卡片常显，更新设置与代理由底栏胶囊弹窗承载 */
 .ui-v2 .content.dash .upd-card { overflow: hidden; }
 .ui-v2 .content.dash .upd-card .upd-head { align-items: center; padding: 15px 18px 0; }
 .ui-v2 .content.dash .upd-card .upd-body { margin-top: 14px; border-top: 1px solid var(--v2-line-soft); }
-.ui-v2 .content.dash .upd-card .upd-cfg-block { padding: 14px 18px 16px; border-top: 1px solid var(--v2-line-soft); }
-.ui-v2 .content.dash .upd-card .upd-cfg-detail { margin-top: 0; }
-.ui-v2 .content.dash .upd-card .upd-cfg-detail > summary { max-width: 320px; margin: 0 auto; }
-.ui-v2 .content.dash .upd-card .upd-cfg-body { padding-top: 12px; margin-top: 12px; }
 .ui-v2 .content.dash .upd-card .upd-switch { display: inline-block; vertical-align: middle; }
 @media (max-width: 720px) {
   .ui-v2 .content.dash .upd-card .upd-head { padding: 13px 14px 0; }
-  .ui-v2 .content.dash .upd-card .upd-cfg-block { padding: 12px 14px 14px; }
 }
-/* webUI 设置右栏版本状态卡：缩窄适配 span4，保留状态 / 立即检查 / 最新徽标，代理默认收起 */
+/* webUI 设置右栏版本状态卡：缩窄适配 span4，保留状态 / 立即检查 / 最新徽标 */
 .ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .upd-head { flex-wrap: wrap; gap: 8px; align-items: flex-start; padding: 13px 14px 0; }
 .ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .card-title { font-size: 12.5px; }
 .ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .card-sub { font-size: 10px; }
@@ -455,10 +440,6 @@
 .ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .card-head-actions .btn { height: 25px; padding: 0 8px; font-size: 10.5px; }
 .ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .upd-body { margin-top: 10px; }
 .ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .rail-body { padding: 10px 14px; }
-.ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .upd-hero { padding: 9px 10px; gap: 8px; }
-.ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .upd-hero-ico { width: 30px; height: 30px; }
-.ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .upd-hero-copy b { font-size: 11.5px; }
-.ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .upd-hero-copy small { font-size: 9.5px; line-height: 1.45; }
 .ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .kv { padding: 6px 14px; }
 .ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .pg-upd-note { padding: 0 14px; }
 /* 代理设置：底栏状态胶囊，点击弹窗编辑，正文保持干净 */
@@ -469,6 +450,14 @@
 }
 .ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .upd-proxy-pill:hover { border-color: var(--v2-line-soft); color: var(--v2-ink-2); }
 .ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .upd-proxy-pill.is-on { color: var(--v2-green); border-color: var(--v2-green-soft); }
+.ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .upd-foot-actions { display: flex; align-items: center; gap: 8px; }
+/* 更新设置弹窗：字段由 fill/save/collect 直接驱动 */
+.ui-v2 .ui-modal .upd-modal-form { display: flex; flex-direction: column; }
+.ui-v2 .ui-modal .upd-modal-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--v2-line-soft); }
+.ui-v2 .ui-modal .upd-modal-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ui-v2 .ui-modal .upd-modal-copy b { font-size: 11.5px; color: var(--v2-ink); }
+.ui-v2 .ui-modal .upd-modal-copy small { font-size: 10px; line-height: 1.5; color: var(--v2-faint); }
+.ui-v2 .ui-modal .upd-modal-ctl { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
 /* 版本状态紧凑卡：版本对比为主视觉，状态与操作收拢，避免平铺多行 kv */
 .ui-v2 .content:is(.pg-webui,.pg-about) .upd-card-compact .upd-ver-compare {
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px;
