@@ -1,0 +1,4294 @@
+{
+  "meta": {
+    "generatedAt": "2026-12-22",
+    "note": "Pure v6 field truth source: only fields actually observed on ROS 6.49.22 (GET /print, add temp, set probe). 60 of 71 catalog paths exist; 11 v7-only paths (wifi/wireguard/veth) excluded.",
+    "routerosVersion": "6.49.22 (long-term)",
+    "schemaVersion": "1.0",
+    "sources": [
+      "data/catalog.json",
+      "data/ros-schema/v7.json",
+      "data/ros-schema/snapshots/v6-write-latest.json"
+    ],
+    "status": "verified-v6"
+  },
+  "sections": {
+    "activeUsers": {
+      "fields": {
+        "address": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "group": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "radius": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "via": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "when": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        }
+      },
+      "path": "/user/active"
+    },
+    "addressLists": {
+      "fields": {
+        "address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "creation-time": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dynamic": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "list": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "timeout": {
+          "confidence": "medium",
+          "note": "set probe: invalid time value for argument timeout",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/firewall/address-list"
+    },
+    "addressLists6": {
+      "fields": {},
+      "path": "/ipv6/firewall/address-list"
+    },
+    "arp": {
+      "fields": {
+        "DHCP": {
+          "source": "probe-v6_get"
+        },
+        "address": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "complete": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "bool",
+          "verified": true
+        },
+        "dynamic": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "interface": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "invalid": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "mac-address": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "published": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/arp"
+    },
+    "bridgeIfaces": {
+      "fields": {
+        "admin-mac": {
+          "confidence": "medium",
+          "note": "set probe: invalid value of admin-mac, mac address required",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "ageing-time": {
+          "confidence": "high",
+          "note": "set probe: invalid time value for argument ageing-time",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "arp": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of arp",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "arp-timeout": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "text",
+          "verified": true
+        },
+        "auto-mac": {
+          "confidence": "high",
+          "note": "set probe: failure: invalid mac address",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "dhcp-snooping": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "fast-forward": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "text",
+          "verified": true
+        },
+        "forward-delay": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "igmp-snooping": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "mac-address": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "text",
+          "verified": true
+        },
+        "max-message-age": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "mtu": {
+          "confidence": "high",
+          "note": "set probe: failure: mtu bad",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "priority": {
+          "confidence": "medium",
+          "note": "set probe: value of priority contains invalid trailing characters",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "protocol-mode": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of protocol-mode",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "running": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "text",
+          "verified": true
+        },
+        "transmit-hold-count": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "vlan-filtering": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/interface/bridge"
+    },
+    "bridgePorts": {
+      "fields": {},
+      "path": "/interface/bridge/port"
+    },
+    "clock": {
+      "fields": {
+        "date": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "readonly",
+          "verified": true,
+          "writable": true
+        },
+        "dst-active": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "gmt-offset": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "time": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "readonly",
+          "verified": true,
+          "writable": true
+        },
+        "time-zone-autodetect": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "time-zone-name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/system/clock"
+    },
+    "cloud": {
+      "fields": {
+        "ddns-enabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "ddns-update-interval": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "update-time": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/ip/cloud"
+    },
+    "connections": {
+      "fields": {},
+      "path": "/ip/firewall/connection"
+    },
+    "connections6": {
+      "fields": {},
+      "path": "/ipv6/firewall/connection"
+    },
+    "dhcpClients": {
+      "fields": {
+        "add-default-route": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "bool",
+          "verified": false
+        },
+        "address": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "unknown",
+          "verified": true
+        },
+        "comment": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "text",
+          "verified": false
+        },
+        "default-route-distance": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "dhcp-options": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "text",
+          "verified": false
+        },
+        "dhcp-server": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "unknown",
+          "verified": true
+        },
+        "disabled": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "bool",
+          "verified": false
+        },
+        "dynamic": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "expires-after": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "unknown",
+          "verified": true
+        },
+        "gateway": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "unknown",
+          "verified": true
+        },
+        "interface": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "interface",
+          "verified": false
+        },
+        "invalid": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "primary-dns": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "unknown",
+          "verified": true
+        },
+        "status": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": false
+        },
+        "use-peer-dns": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "bool",
+          "verified": false
+        },
+        "use-peer-ntp": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        }
+      },
+      "path": "/ip/dhcp-client"
+    },
+    "dhcpClients6": {
+      "fields": {},
+      "path": "/ipv6/dhcp-client"
+    },
+    "dhcpLeases": {
+      "fields": {
+        "address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "address-lists": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "allow-dual-stack-queue": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "always-broadcast": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "block-access": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "blocked": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "client-id": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "dhcp-option": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of option",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dhcp-option-set": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of dhcp-option-set",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "disabled": {
+          "confidence": "medium",
+          "note": "set probe: failure: mac-address or client-id must be present",
+          "source": "probe-v6_set",
+          "type": "bool-invert",
+          "verified": true
+        },
+        "dynamic": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "insert-queue-before": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of queue",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "last-seen": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "lease-time": {
+          "confidence": "medium",
+          "note": "set probe: invalid time value for argument lease-time",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "mac-address": {
+          "confidence": "medium",
+          "note": "set probe: invalid value of mac-address, mac address required",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "radius": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "rate-limit": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "server": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of server",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "status": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": false,
+          "writable": false
+        },
+        "use-src-mac": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/ip/dhcp-server/lease"
+    },
+    "dhcpNetworks": {
+      "fields": {
+        "address": {
+          "confidence": "high",
+          "note": "set probe: failure: invalid network",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "caps-manager": {
+          "confidence": "high",
+          "note": "set probe: invalid value for argument address",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "dhcp-option": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of option",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dhcp-option-set": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of dhcp-option-set",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dns-server": {
+          "confidence": "high",
+          "note": "set probe: invalid value for argument address",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "domain": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "dynamic": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "gateway": {
+          "confidence": "high",
+          "note": "set probe: invalid value for argument address",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "ntp-server": {
+          "confidence": "high",
+          "note": "set probe: invalid value for argument address",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "wins-server": {
+          "confidence": "high",
+          "note": "set probe: invalid value for argument address",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/dhcp-server/network"
+    },
+    "dhcpOptionSets": {
+      "fields": {},
+      "path": "/ip/dhcp-server/option/sets"
+    },
+    "dhcpOptions": {
+      "fields": {
+        "code": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "value": {
+          "confidence": "medium",
+          "note": "set probe: failure: Unknown data type!",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/dhcp-server/option"
+    },
+    "dhcpServers": {
+      "fields": {
+        "address-pool": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of address-pool",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "authoritative": {
+          "source": "probe-v6_add"
+        },
+        "dhcp-option-set": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of dhcp-option-set",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dynamic": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "interface": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of interface",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true
+        },
+        "invalid": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "lease-script": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "lease-time": {
+          "confidence": "high",
+          "note": "set probe: invalid time value for argument lease-time",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "use-radius": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/dhcp-server"
+    },
+    "dns": {
+      "fields": {
+        "allow-remote-requests": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "cache-max-ttl": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "cache-size": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "cache-used": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "dynamic-servers": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "max-concurrent-queries": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "max-concurrent-tcp-sessions": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "max-udp-packet-size": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "query-server-timeout": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "query-total-timeout": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "servers": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "use-doh-server": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "verify-doh-cert": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/ip/dns"
+    },
+    "dnsStatic": {
+      "fields": {
+        "address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dynamic": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "ttl": {
+          "confidence": "medium",
+          "note": "set probe: invalid time value for argument ttl",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "type": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of type",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/dns/static"
+    },
+    "firewall6Filter": {
+      "fields": {
+        "action": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "bytes": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": false,
+          "writable": false
+        },
+        "chain": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "connection-state": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dst-address": {
+          "confidence": "medium",
+          "note": "set probe: value of address expects IPv6 prefix",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dst-port": {
+          "confidence": "medium",
+          "note": "set probe: failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dynamic": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "in-interface": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of interface",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true
+        },
+        "invalid": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "out-interface": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of interface",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true
+        },
+        "packets": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": false,
+          "writable": false
+        },
+        "protocol": {
+          "confidence": "medium",
+          "note": "set probe: ambiguous value of protocol, more than one possible value matches input",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true
+        },
+        "src-address": {
+          "confidence": "medium",
+          "note": "set probe: value of address expects IPv6 prefix",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ipv6/firewall/filter"
+    },
+    "firewall6Mangle": {
+      "fields": {
+        "action": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "bytes": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "chain": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dst-address": {
+          "confidence": "medium",
+          "note": "set probe: value of address expects IPv6 prefix",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dst-port": {
+          "confidence": "high",
+          "note": "set probe: failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dynamic": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "invalid": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "new-connection-mark": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "new-packet-mark": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "packets": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "passthrough": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "protocol": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of protocol",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "src-address": {
+          "confidence": "medium",
+          "note": "set probe: value of address expects IPv6 prefix",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "src-port": {
+          "confidence": "high",
+          "note": "set probe: failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ipv6/firewall/mangle"
+    },
+    "firewall6Raw": {
+      "fields": {
+        "action": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "bytes": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "chain": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dst-address": {
+          "confidence": "medium",
+          "note": "set probe: value of address expects IPv6 prefix",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dst-port": {
+          "confidence": "medium",
+          "note": "set probe: failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dynamic": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "in-interface": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of interface",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true
+        },
+        "invalid": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "out-interface": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of interface",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true
+        },
+        "packets": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "protocol": {
+          "confidence": "medium",
+          "note": "set probe: ambiguous value of protocol, more than one possible value matches input",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true
+        },
+        "src-address": {
+          "confidence": "medium",
+          "note": "set probe: value of address expects IPv6 prefix",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ipv6/firewall/raw"
+    },
+    "firewallFilter": {
+      "fields": {
+        "action": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "bytes": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "chain": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "connection-nat-state": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "connection-state": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dst-address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "dst-port": {
+          "confidence": "medium",
+          "note": "set probe: failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dynamic": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "in-interface": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of interface",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true
+        },
+        "invalid": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "out-interface": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of interface",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true
+        },
+        "packets": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "protocol": {
+          "confidence": "high",
+          "note": "set probe: ambiguous value of protocol, more than one possible value matches input",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true
+        },
+        "src-address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/ip/firewall/filter"
+    },
+    "firewallMangle": {
+      "fields": {
+        "action": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "bytes": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "chain": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dst-address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "dst-port": {
+          "confidence": "high",
+          "note": "set probe: failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dynamic": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "invalid": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "new-connection-mark": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "new-packet-mark": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "packets": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "passthrough": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "protocol": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of protocol",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "src-address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "src-port": {
+          "confidence": "high",
+          "note": "set probe: failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/firewall/mangle"
+    },
+    "firewallNat": {
+      "fields": {
+        "action": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "bytes": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "chain": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dst-address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "dst-port": {
+          "confidence": "medium",
+          "note": "set probe: failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dynamic": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "invalid": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "ipsec-policy": {
+          "confidence": "high",
+          "note": "set probe: invalid value for argument ipsec-policy",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "out-interface": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of interface",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true
+        },
+        "packets": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "protocol": {
+          "confidence": "medium",
+          "note": "set probe: ambiguous value of protocol, more than one possible value matches input",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true
+        },
+        "src-address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "to-addresses": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "to-ports": {
+          "confidence": "medium",
+          "note": "set probe: failure: to-ports valid only for tcp/udp/sctp/dccp",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/firewall/nat"
+    },
+    "firewallRaw": {
+      "fields": {
+        "action": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "bytes": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "chain": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dst-address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "dst-port": {
+          "confidence": "medium",
+          "note": "set probe: failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dynamic": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "in-interface": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of interface",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true
+        },
+        "invalid": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "out-interface": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of interface",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true
+        },
+        "packets": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "protocol": {
+          "confidence": "medium",
+          "note": "set probe: ambiguous value of protocol, more than one possible value matches input",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true
+        },
+        "src-address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/ip/firewall/raw"
+    },
+    "identity": {
+      "fields": {
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/system/identity"
+    },
+    "interfaces": {
+      "fields": {
+        "actual-mtu": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "bindstr": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "bindstr2": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "caps": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "default-name": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "bool",
+          "verified": true
+        },
+        "flags": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "fp-rx-byte": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "fp-rx-packet": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "fp-tx-byte": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "fp-tx-packet": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "id": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "ifindex": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "ifname": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "last-link-up-time": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "link-downs": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "mac-address": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "mtu": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "number",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "running": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "rx-byte": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "rx-drop": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "rx-error": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "rx-packet": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "status": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "tx-byte": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "tx-drop": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "tx-error": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "tx-packet": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "tx-queue-drop": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "type": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        }
+      },
+      "path": "/interface"
+    },
+    "ipAddresses": {
+      "fields": {
+        "actual-interface": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dynamic": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "interface": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of interface",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true
+        },
+        "invalid": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "network": {
+          "confidence": "high",
+          "note": "set probe: invalid value for argument network",
+          "source": "probe-v6_set",
+          "type": "readonly",
+          "verified": true
+        }
+      },
+      "path": "/ip/address"
+    },
+    "ipv6Addresses": {
+      "fields": {
+        "actual-interface": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "address": {
+          "confidence": "high",
+          "note": "set probe: invalid value for argument address",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "advertise": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dynamic": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "eui-64": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "from-pool": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "global": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "interface": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of interface",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true
+        },
+        "invalid": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "link-local": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "no-dad": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/ipv6/address"
+    },
+    "ipv6Neighbors": {
+      "fields": {},
+      "path": "/ipv6/neighbor"
+    },
+    "ipv6Routes": {
+      "fields": {},
+      "path": "/ipv6/route"
+    },
+    "l2tpClients": {
+      "fields": {
+        "add-default-route": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "allow": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "allow-fast-path": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "connect-to": {
+          "confidence": "medium",
+          "note": "set probe: failure: bad address or dns name",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dial-on-demand": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "ipsec-secret": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "password",
+          "verified": true,
+          "writable": true
+        },
+        "keepalive-timeout": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of keepalive-timeout",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "max-mru": {
+          "confidence": "medium",
+          "note": "set probe: value of max-mru out of range (512..65535)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "max-mtu": {
+          "confidence": "medium",
+          "note": "set probe: value of max-mtu out of range (512..65535)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "mrru": {
+          "confidence": "medium",
+          "note": "set probe: value of mrru out of range (1500..16384)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "password": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "password",
+          "verified": true,
+          "writable": true
+        },
+        "profile": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of profile",
+          "source": "probe-v6_set",
+          "type": "profile-ref",
+          "verified": true
+        },
+        "running": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "use-ipsec": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "use-peer-dns": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "user": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/interface/l2tp-client"
+    },
+    "l2tpServers": {
+      "fields": {
+        "allow-fast-path": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "authentication": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "caller-id-type": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "default-profile": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "profile-ref",
+          "verified": true,
+          "writable": true
+        },
+        "enabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "ipsec-secret": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "password",
+          "verified": true,
+          "writable": true
+        },
+        "keepalive-timeout": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "max-mru": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "max-mtu": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "max-sessions": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "mrru": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "one-session-per-host": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "use-ipsec": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/interface/l2tp-server/server"
+    },
+    "neighbors": {
+      "fields": {
+        "address": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "address4": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "address6": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "age": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "board": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "identity": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "interface": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "interface-name": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "ipv6": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "mac-address": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "platform": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "software-id": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "system-caps": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "system-caps-enabled": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "unpack": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "uptime": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "version": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/neighbor"
+    },
+    "netwatch": {
+      "fields": {},
+      "path": "/tool/netwatch"
+    },
+    "ntp": {
+      "fields": {
+        "enabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "mode": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "primary-ntp": {
+          "source": "probe-v6_set",
+          "verified": true,
+          "writable": true
+        },
+        "secondary-ntp": {
+          "source": "probe-v6_set",
+          "verified": true,
+          "writable": true
+        },
+        "server-dns-names": {
+          "source": "probe-v6_set",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/system/ntp/client"
+    },
+    "ovpnClients": {
+      "fields": {
+        "add-default-route": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "auth": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "certificate": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "cipher": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "connect-to": {
+          "confidence": "medium",
+          "note": "set probe: failure: bad address or dns name",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "mac-address": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "max-mtu": {
+          "confidence": "medium",
+          "note": "set probe: value of max-mtu out of range (64..65535)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "mode": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "password": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "password",
+          "verified": true,
+          "writable": true
+        },
+        "port": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "profile": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of profile",
+          "source": "probe-v6_set",
+          "type": "profile-ref",
+          "verified": true
+        },
+        "running": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "use-peer-dns": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "user": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "verify-server-certificate": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/interface/ovpn-client"
+    },
+    "ovpnServers": {
+      "fields": {
+        "auth": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "select",
+          "verified": false,
+          "writable": true
+        },
+        "certificate": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "select",
+          "verified": false
+        },
+        "cipher": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "select",
+          "verified": false,
+          "writable": true
+        },
+        "default-profile": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "profile-ref",
+          "verified": false
+        },
+        "enabled": {
+          "source": "probe-v6_get"
+        },
+        "keepalive-timeout": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": false
+        },
+        "mac-address": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "unknown",
+          "verified": true
+        },
+        "max-mtu": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "number",
+          "verified": false
+        },
+        "mode": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "select",
+          "verified": false,
+          "writable": true
+        },
+        "netmask": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "number",
+          "verified": false,
+          "writable": true
+        },
+        "port": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "number",
+          "verified": false,
+          "writable": true
+        },
+        "require-client-certificate": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "bool",
+          "verified": false,
+          "writable": true
+        }
+      },
+      "path": "/interface/ovpn-server/server"
+    },
+    "pools": {
+      "fields": {
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "ranges": {
+          "confidence": "high",
+          "note": "set probe: value of range expects range of ip addresses",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/pool"
+    },
+    "pppActive": {
+      "fields": {},
+      "path": "/ppp/active"
+    },
+    "pppProfiles": {
+      "fields": {
+        "address-list": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "bridge-learning": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "change-tcp-mss": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "default": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "on-down": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "on-up": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "only-one": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "use-compression": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "use-encryption": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "use-ipv6": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "use-mpls": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "use-upnp": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/ppp/profile"
+    },
+    "pppSecrets": {
+      "fields": {
+        "caller-id": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "ipv6-routes": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "last-logged-out": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "limit-bytes-in": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "limit-bytes-out": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "password": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "password",
+          "verified": true,
+          "writable": true
+        },
+        "profile": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of profile",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "routes": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "service": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/ppp/secret"
+    },
+    "pppoeClients": {
+      "fields": {
+        "ac-name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "add-default-route": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "allow": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "dial-on-demand": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "interface": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "interface",
+          "verified": true,
+          "writable": true
+        },
+        "invalid": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "keepalive-timeout": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of keepalive-timeout",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "max-mru": {
+          "confidence": "medium",
+          "note": "set probe: value of max-mru out of range (512..16384)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "max-mtu": {
+          "confidence": "medium",
+          "note": "set probe: value of max-mtu out of range (512..16384)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "mrru": {
+          "confidence": "medium",
+          "note": "set probe: value of mrru out of range (1500..16384)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "password": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "password",
+          "verified": true,
+          "writable": true
+        },
+        "profile": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of profile",
+          "source": "probe-v6_set",
+          "type": "profile-ref",
+          "verified": true
+        },
+        "running": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "service-name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "use-peer-dns": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "user": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/interface/pppoe-client"
+    },
+    "pptpClients": {
+      "fields": {
+        "add-default-route": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "allow": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "connect-to": {
+          "confidence": "medium",
+          "note": "set probe: failure: bad address or dns name",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dial-on-demand": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "keepalive-timeout": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of keepalive-timeout",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "max-mru": {
+          "confidence": "medium",
+          "note": "set probe: value of max-mru out of range (512..1500)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "max-mtu": {
+          "confidence": "medium",
+          "note": "set probe: value of max-mtu out of range (512..1500)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "mrru": {
+          "confidence": "medium",
+          "note": "set probe: value of mrru out of range (1500..16384)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "password": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "password",
+          "verified": true,
+          "writable": true
+        },
+        "profile": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of profile",
+          "source": "probe-v6_set",
+          "type": "profile-ref",
+          "verified": true
+        },
+        "running": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "use-peer-dns": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "user": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/interface/pptp-client"
+    },
+    "pptpServers": {
+      "fields": {
+        "authentication": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "default-profile": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "profile-ref",
+          "verified": true,
+          "writable": true
+        },
+        "enabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "keepalive-timeout": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "max-mru": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "max-mtu": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "mrru": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/interface/pptp-server/server"
+    },
+    "queueTree": {
+      "fields": {
+        "bucket-size": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "burst-limit": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "burst-threshold": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "burst-time": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "bytes": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dropped": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "invalid": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "limit-at": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "max-limit": {
+          "confidence": "medium",
+          "note": "set probe: value of max-limit contains invalid trailing characters",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "packet-mark": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "packet-rate": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "packets": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "parent": {
+          "confidence": "medium",
+          "note": "set probe: failure: can not be parent for self",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "priority": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "queue": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "queued-bytes": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "queued-packets": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "rate": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        }
+      },
+      "path": "/queue/tree"
+    },
+    "routes": {
+      "fields": {
+        "active": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "connect": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "distance": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "dst-address": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "dynamic": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "gateway": {
+          "confidence": "high",
+          "note": "set probe: invalid value for argument gw:\r\n    invalid value for argument address\r\n    inpu",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "gateway-status": {
+          "source": "probe-v6_add"
+        },
+        "pref-src": {
+          "note": "set probe: invalid value for argument pref-src",
+          "source": "probe-v6_set",
+          "verified": true
+        },
+        "scope": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "static": {
+          "confidence": "high",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "target-scope": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "vrf-interface": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of vrf-interface",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/route"
+    },
+    "schedulers": {
+      "fields": {
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "interval": {
+          "confidence": "medium",
+          "note": "set probe: invalid time value for argument interval",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "on-event": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "textarea",
+          "verified": true,
+          "writable": true
+        },
+        "owner": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "policy": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "run-count": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "start-date": {
+          "confidence": "medium",
+          "note": "set probe: invalid date",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "start-time": {
+          "confidence": "medium",
+          "note": "set probe: invalid value for argument start-time:\r\n    input does not match any value of st",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/system/scheduler"
+    },
+    "scripts": {
+      "fields": {
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "dont-require-permissions": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "invalid": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "owner": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "readonly",
+          "verified": true,
+          "writable": true
+        },
+        "policy": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of policy",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "run-count": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": false,
+          "writable": false
+        },
+        "source": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "textarea",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/system/script"
+    },
+    "servicePorts": {
+      "fields": {
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "bool",
+          "verified": true
+        },
+        "invalid": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "ports": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "sip-direct-media": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "sip-timeout": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/firewall/service-port"
+    },
+    "servicePorts6": {
+      "fields": {
+        "disabled": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "bool",
+          "verified": false
+        },
+        "invalid": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "name": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": false
+        },
+        "ports": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "unknown",
+          "verified": true
+        },
+        "sip-direct-media": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "unknown",
+          "verified": true
+        },
+        "sip-timeout": {
+          "confidence": "medium",
+          "source": "probe-v6_get",
+          "type": "unknown",
+          "verified": true
+        }
+      },
+      "path": "/ip/firewall/service-port"
+    },
+    "services": {
+      "fields": {
+        "address": {
+          "source": "probe-v6_get"
+        },
+        "certificate": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "bool",
+          "verified": true
+        },
+        "invalid": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "port": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "number",
+          "verified": true
+        },
+        "tls-version": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/ip/service"
+    },
+    "simpleQueues": {
+      "fields": {
+        "bucket-size": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "burst-limit": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "burst-threshold": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "burst-time": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "bytes": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "dropped": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "dynamic": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "invalid": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "limit-at": {
+          "confidence": "medium",
+          "note": "set probe: value of upload-limit-at contains invalid trailing characters",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "max-limit": {
+          "confidence": "medium",
+          "note": "set probe: value of upload-max-limit contains invalid trailing characters",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "packet-marks": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "packet-rate": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "packets": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "parent": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "priority": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "queue": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "queued-bytes": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "queued-packets": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "rate": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "target": {
+          "confidence": "medium",
+          "note": "set probe: invalid value for argument target:\r\n    input does not match any value of target",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "total-bytes": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "total-dropped": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "total-packet-rate": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "total-packets": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "total-queued-bytes": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "total-queued-packets": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        },
+        "total-rate": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "unknown",
+          "verified": true
+        }
+      },
+      "path": "/queue/simple"
+    },
+    "sstpClients": {
+      "fields": {
+        "add-default-route": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "authentication": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "certificate": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "connect-to": {
+          "confidence": "medium",
+          "note": "set probe: failure: bad address or dns name",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "dial-on-demand": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "http-proxy": {
+          "confidence": "medium",
+          "note": "set probe: failure: bad proxy address or dns name",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "keepalive-timeout": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of keepalive-timeout",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "max-mru": {
+          "confidence": "medium",
+          "note": "set probe: value of max-mru out of range (512..65535)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "max-mtu": {
+          "confidence": "medium",
+          "note": "set probe: value of max-mtu out of range (512..65535)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "mrru": {
+          "confidence": "medium",
+          "note": "set probe: value of mrru out of range (1500..16384)",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "password": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "password",
+          "verified": true,
+          "writable": true
+        },
+        "pfs": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "profile": {
+          "confidence": "medium",
+          "note": "set probe: input does not match any value of profile",
+          "source": "probe-v6_set",
+          "type": "profile-ref",
+          "verified": true
+        },
+        "running": {
+          "confidence": "medium",
+          "source": "probe-v6_add",
+          "type": "readonly",
+          "verified": true
+        },
+        "tls-version": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "user": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "verify-server-address-from-certificate": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "verify-server-certificate": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/interface/sstp-client"
+    },
+    "sstpServers": {
+      "fields": {
+        "authentication": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "certificate": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "default-profile": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "profile-ref",
+          "verified": true,
+          "writable": true
+        },
+        "enabled": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "force-aes": {
+          "source": "probe-v6_set",
+          "verified": true,
+          "writable": true
+        },
+        "keepalive-timeout": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "max-mru": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "max-mtu": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "mrru": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "pfs": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "port": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "number",
+          "verified": true,
+          "writable": true
+        },
+        "tls-version": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "verify-client-certificate": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        }
+      },
+      "path": "/interface/sstp-server/server"
+    },
+    "systemPackage": {
+      "fields": {
+        "build-time": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "bundle": {
+          "source": "probe-v6_get"
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "git-commit": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "scheduled": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        },
+        "version": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true
+        }
+      },
+      "path": "/system/package"
+    },
+    "userGroups": {
+      "fields": {
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "policy": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of policy",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        },
+        "skin": {
+          "confidence": "high",
+          "note": "set probe: input does not match any value of skin",
+          "source": "probe-v6_set",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/user/group"
+    },
+    "users": {
+      "fields": {
+        "address": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "comment": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true,
+          "writable": true
+        },
+        "disabled": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "bool",
+          "verified": true,
+          "writable": true
+        },
+        "expired": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "group": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "select",
+          "verified": true,
+          "writable": true
+        },
+        "last-logged-in": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "readonly",
+          "verified": true,
+          "writable": false
+        },
+        "name": {
+          "confidence": "high",
+          "source": "probe-v6_get",
+          "type": "text",
+          "verified": true
+        }
+      },
+      "path": "/user"
+    },
+    "vlanIfaces": {
+      "fields": {},
+      "path": "/interface/vlan"
+    }
+  }
+}

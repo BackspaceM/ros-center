@@ -178,7 +178,7 @@
     const c = document.getElementById('content');
     if (!c) { setTimeout(observe, 200); return; }
     /* 重绘后立即（微任务内）恢复滚动位置与排序箭头，无防抖空窗；applying 守卫防重入 */
-    new MutationObserver(() => tune()).observe(c, { childList: true, subtree: true });
+    window.PageRuntime.onPatch(() => tune(), { priority: 10 });
     /* scroll 不冒泡，用捕获阶段记录；passive 不阻塞滚动 */
     document.addEventListener('scroll', rememberScroll, { capture: true, passive: true });
     document.addEventListener('click', onCapture, true);

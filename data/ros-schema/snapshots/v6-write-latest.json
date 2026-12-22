@@ -1,0 +1,5624 @@
+{
+  "meta": {
+    "host": "10.0.0.101",
+    "note": "WRITE probe (add/set/remove). Disposable test router only. DHCP clients kept safe.",
+    "probedAt": "2026-12-22T05:25:40.622595+08:00",
+    "sectionCount": 71,
+    "version": "6"
+  },
+  "sections": {
+    "activeUsers": {
+      "get": {
+        "count": 2,
+        "keys": [
+          ".id",
+          "address",
+          "group",
+          "name",
+          "radius",
+          "via",
+          "when"
+        ],
+        "sample": {
+          ".id": "*2",
+          "address": "10.0.0.9",
+          "group": "full",
+          "name": "admin",
+          "radius": "false",
+          "via": "winbox",
+          "when": "dec/21/2026 21:21:36"
+        },
+        "status": "!done"
+      },
+      "mode": "get-only",
+      "path": "/user/active",
+      "set_results": {},
+      "singleton": false,
+      "writable": false
+    },
+    "addressLists": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*2",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/firewall/address-list",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "list": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "timeout": {
+          "message": "invalid time value for argument timeout",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "address": "10.254.254.1/24",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "list": "__wbprobe__list"
+      },
+      "temp_full_keys": [
+        ".id",
+        "address",
+        "comment",
+        "creation-time",
+        "disabled",
+        "dynamic",
+        "list"
+      ],
+      "temp_full_sample": {
+        ".id": "*2",
+        "address": "10.254.254.0/24",
+        "comment": "__wbprobe__",
+        "creation-time": "dec/21/2026 21:25:02",
+        "disabled": "true",
+        "dynamic": "false",
+        "list": "__wbprobe__list"
+      },
+      "writable": true
+    },
+    "addressLists6": {
+      "add": {
+        "message": "failure: 10.254.254.1/24 is not a valid dns name",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ipv6/firewall/address-list",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "address": "10.254.254.1/24",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "list": "__wbprobe__list"
+      },
+      "writable": true
+    },
+    "arp": {
+      "get": {
+        "count": 2,
+        "keys": [
+          ".id",
+          "DHCP",
+          "address",
+          "complete",
+          "disabled",
+          "dynamic",
+          "interface",
+          "invalid",
+          "mac-address",
+          "published"
+        ],
+        "sample": {
+          ".id": "*2",
+          "DHCP": "false",
+          "address": "10.0.0.9",
+          "complete": "true",
+          "disabled": "false",
+          "dynamic": "true",
+          "interface": "ether1",
+          "invalid": "false",
+          "mac-address": "2C:82:17:D9:8C:2A",
+          "published": "false"
+        },
+        "status": "!done"
+      },
+      "mode": "get-only",
+      "path": "/ip/arp",
+      "set_results": {},
+      "singleton": false,
+      "writable": false
+    },
+    "bridgeIfaces": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*A",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/bridge",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "admin-mac": {
+          "message": "invalid value of admin-mac, mac address required",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "ageing-time": {
+          "message": "invalid time value for argument ageing-time",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "arp": {
+          "message": "input does not match any value of arp",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "auto-mac": {
+          "message": "failure: invalid mac address",
+          "status": "!trap",
+          "value": "false",
+          "writable": false
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "dhcp-snooping": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "igmp-snooping": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "mtu": {
+          "message": "failure: mtu bad",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "priority": {
+          "message": "value of priority contains invalid trailing characters",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "protocol-mode": {
+          "message": "input does not match any value of protocol-mode",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "vlan-filtering": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__bridgeIfac"
+      },
+      "temp_full_keys": [
+        ".id",
+        "ageing-time",
+        "arp",
+        "arp-timeout",
+        "auto-mac",
+        "comment",
+        "dhcp-snooping",
+        "disabled",
+        "fast-forward",
+        "forward-delay",
+        "igmp-snooping",
+        "mac-address",
+        "max-message-age",
+        "mtu",
+        "name",
+        "priority",
+        "protocol-mode",
+        "running",
+        "transmit-hold-count",
+        "vlan-filtering"
+      ],
+      "temp_full_sample": {
+        ".id": "*A",
+        "ageing-time": "5m",
+        "arp": "enabled",
+        "arp-timeout": "auto",
+        "auto-mac": "true",
+        "comment": "__wbprobe__",
+        "dhcp-snooping": "false",
+        "disabled": "true",
+        "fast-forward": "true",
+        "forward-delay": "15s",
+        "igmp-snooping": "false",
+        "mac-address": "26:F7:F3:29:59:75",
+        "max-message-age": "20s",
+        "mtu": "auto",
+        "name": "__wbprobe__bridgeIfac",
+        "priority": "0x8000",
+        "protocol-mode": "rstp",
+        "running": "false",
+        "transmit-hold-count": "6",
+        "vlan-filtering": "false"
+      },
+      "writable": true
+    },
+    "bridgePorts": {
+      "add": {
+        "message": "input does not match any value of bridge",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/bridge/port",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "bridge": "bridge1",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "interface": "ether1"
+      },
+      "writable": true
+    },
+    "capsmanCtl": {
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!trap"
+      },
+      "mode": "singleton-set-noop",
+      "path": "/interface/wifi/capsman",
+      "set_results": {
+        "ca-certificate": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "certificate": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "enabled": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "interfaces": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "package-path": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "require-peer-certificate": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "upgrade-policy": {
+          "reason": "not-in-print",
+          "status": "skip"
+        }
+      },
+      "singleton": true,
+      "writable": true
+    },
+    "clock": {
+      "get": {
+        "count": 1,
+        "keys": [
+          "date",
+          "dst-active",
+          "gmt-offset",
+          "time",
+          "time-zone-autodetect",
+          "time-zone-name"
+        ],
+        "sample": {
+          "date": "dec/21/2026",
+          "dst-active": "false",
+          "gmt-offset": "+00:00",
+          "time": "21:25:33",
+          "time-zone-autodetect": "true",
+          "time-zone-name": "manual"
+        },
+        "status": "!done"
+      },
+      "mode": "singleton-set-noop",
+      "path": "/system/clock",
+      "set_results": {
+        "date": {
+          "message": "",
+          "status": "!done",
+          "value": "dec/21/2026"
+        },
+        "dst-active": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "false"
+        },
+        "gmt-offset": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "+00:00"
+        },
+        "time": {
+          "message": "",
+          "status": "!done",
+          "value": "21:25:33"
+        },
+        "time-zone-autodetect": {
+          "message": "",
+          "status": "!done",
+          "value": "true"
+        },
+        "time-zone-name": {
+          "message": "",
+          "status": "!done",
+          "value": "manual"
+        }
+      },
+      "singleton": true,
+      "writable": true
+    },
+    "cloud": {
+      "get": {
+        "count": 1,
+        "keys": [
+          "ddns-enabled",
+          "ddns-update-interval",
+          "update-time"
+        ],
+        "sample": {
+          "ddns-enabled": "false",
+          "ddns-update-interval": "none",
+          "update-time": "false"
+        },
+        "status": "!done"
+      },
+      "mode": "singleton-set-noop",
+      "path": "/ip/cloud",
+      "set_results": {
+        "back-to-home-vpn": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "ddns-enabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        },
+        "ddns-update-interval": {
+          "message": "",
+          "status": "!done",
+          "value": "none"
+        },
+        "public-address": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "update-time": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        }
+      },
+      "singleton": true,
+      "writable": true
+    },
+    "connections": {
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "get-only",
+      "path": "/ip/firewall/connection",
+      "set_results": {},
+      "singleton": false,
+      "writable": false
+    },
+    "connections6": {
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "get-only",
+      "path": "/ipv6/firewall/connection",
+      "set_results": {},
+      "singleton": false,
+      "writable": false
+    },
+    "dhcpClients": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*3",
+        "status": "!done"
+      },
+      "get": {
+        "count": 1,
+        "keys": [
+          ".id",
+          "add-default-route",
+          "address",
+          "default-route-distance",
+          "dhcp-options",
+          "dhcp-server",
+          "disabled",
+          "dynamic",
+          "expires-after",
+          "gateway",
+          "interface",
+          "invalid",
+          "primary-dns",
+          "status",
+          "use-peer-dns",
+          "use-peer-ntp"
+        ],
+        "sample": {
+          ".id": "*1",
+          "add-default-route": "yes",
+          "address": "10.0.0.101/24",
+          "default-route-distance": "1",
+          "dhcp-options": "hostname,clientid",
+          "dhcp-server": "10.0.0.1",
+          "disabled": "false",
+          "dynamic": "false",
+          "expires-after": "23h51m42s",
+          "gateway": "10.0.0.1",
+          "interface": "ether1",
+          "invalid": "false",
+          "primary-dns": "10.0.0.1",
+          "status": "bound",
+          "use-peer-dns": "true",
+          "use-peer-ntp": "true"
+        },
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/dhcp-client",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "_skipped": {
+          "reason": "dhcp-client-safety",
+          "status": "skip"
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true"
+      },
+      "temp_full_keys": [
+        ".id",
+        "add-default-route",
+        "comment",
+        "default-route-distance",
+        "dhcp-options",
+        "disabled",
+        "dynamic",
+        "interface",
+        "invalid",
+        "use-peer-dns",
+        "use-peer-ntp"
+      ],
+      "temp_full_sample": {
+        ".id": "*3",
+        "add-default-route": "yes",
+        "comment": "__wbprobe__",
+        "default-route-distance": "1",
+        "dhcp-options": "hostname,clientid",
+        "disabled": "true",
+        "dynamic": "false",
+        "interface": "*FFFFFFFF",
+        "invalid": "true",
+        "use-peer-dns": "true",
+        "use-peer-ntp": "true"
+      },
+      "writable": true
+    },
+    "dhcpClients6": {
+      "add": {
+        "message": "failure: no request configured!",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ipv6/dhcp-client",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "interface": "ether1"
+      },
+      "writable": true
+    },
+    "dhcpLeases": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*1",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/dhcp-server/lease",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "address-lists": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "agent-circuit-id": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "agent-remote-id": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "allow-dual-stack-queue": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "always-broadcast": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "block-access": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "client-id": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "dhcp-option": {
+          "message": "input does not match any value of option",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "dhcp-option-set": {
+          "message": "input does not match any value of dhcp-option-set",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "disabled": {
+          "message": "failure: mac-address or client-id must be present",
+          "status": "!trap",
+          "value": "false",
+          "writable": false
+        },
+        "host-name": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "insert-queue-before": {
+          "message": "input does not match any value of queue",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "lease-time": {
+          "message": "invalid time value for argument lease-time",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "mac-address": {
+          "message": "invalid value of mac-address, mac address required",
+          "status": "!trap",
+          "value": "10.254.254.1",
+          "writable": false
+        },
+        "rate-limit": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "routes": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "server": {
+          "message": "input does not match any value of server",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "status": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "use-src-mac": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "address": "10.254.254.10",
+        "comment": "__wbprobe__",
+        "disabled": "true"
+      },
+      "temp_full_keys": [
+        ".id",
+        "address",
+        "address-lists",
+        "blocked",
+        "comment",
+        "dhcp-option",
+        "disabled",
+        "dynamic",
+        "last-seen",
+        "radius",
+        "status"
+      ],
+      "temp_full_sample": {
+        ".id": "*1",
+        "address": "10.254.254.10",
+        "address-lists": "",
+        "blocked": "false",
+        "comment": "__wbprobe__",
+        "dhcp-option": "",
+        "disabled": "true",
+        "dynamic": "false",
+        "last-seen": "never",
+        "radius": "false",
+        "status": "waiting"
+      },
+      "writable": true
+    },
+    "dhcpNetworks": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*1",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/dhcp-server/network",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "address": {
+          "message": "failure: invalid network",
+          "status": "!trap",
+          "value": "10.254.254.1",
+          "writable": false
+        },
+        "caps-manager": {
+          "message": "invalid value for argument address",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "dhcp-option": {
+          "message": "input does not match any value of option",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "dhcp-option-set": {
+          "message": "input does not match any value of dhcp-option-set",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "disabled": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "false",
+          "writable": false
+        },
+        "dns-server": {
+          "message": "invalid value for argument address",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "domain": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "gateway": {
+          "message": "invalid value for argument address",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "ntp-server": {
+          "message": "invalid value for argument address",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "wins-server": {
+          "message": "invalid value for argument address",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "address": "10.254.254.0/24"
+      },
+      "temp_full_keys": [
+        ".id",
+        "address",
+        "caps-manager",
+        "dhcp-option",
+        "dns-server",
+        "dynamic",
+        "gateway",
+        "ntp-server",
+        "wins-server"
+      ],
+      "temp_full_sample": {
+        ".id": "*1",
+        "address": "10.254.254.0/24",
+        "caps-manager": "",
+        "dhcp-option": "",
+        "dns-server": "",
+        "dynamic": "false",
+        "gateway": "",
+        "ntp-server": "",
+        "wins-server": ""
+      },
+      "writable": true
+    },
+    "dhcpOptionSets": {
+      "add": {
+        "message": "input does not match any value of option",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/dhcp-server/option/sets",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "name": "__wbprobe__dhcpOption",
+        "options": "__wbprobe__opt"
+      },
+      "writable": true
+    },
+    "dhcpOptions": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*1",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/dhcp-server/option",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "code": {
+          "message": "",
+          "status": "!done",
+          "value": "1",
+          "writable": true
+        },
+        "comment": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "force": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "false",
+          "writable": false
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "raw-value": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "value": {
+          "message": "failure: Unknown data type!",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "code": "80",
+        "name": "__wbprobe__dhcpOption"
+      },
+      "temp_full_keys": [
+        ".id",
+        "code",
+        "name",
+        "raw-value",
+        "value"
+      ],
+      "temp_full_sample": {
+        ".id": "*1",
+        "code": "80",
+        "name": "__wbprobe__dhcpOption",
+        "raw-value": "",
+        "value": ""
+      },
+      "writable": true
+    },
+    "dhcpServers": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*2",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/dhcp-server",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "add-dns-entries-suffix": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "address-lists": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "10.254.254.1",
+          "writable": false
+        },
+        "address-pool": {
+          "message": "input does not match any value of address-pool",
+          "status": "!trap",
+          "value": "10.254.254.1",
+          "writable": false
+        },
+        "comment": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "dhcp-option-set": {
+          "message": "input does not match any value of dhcp-option-set",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "interface": {
+          "message": "input does not match any value of interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "lease-script": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "lease-time": {
+          "message": "invalid time value for argument lease-time",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "use-reconfigure": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "false",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "disabled": "true",
+        "name": "__wbprobe__dhcpServer"
+      },
+      "temp_full_keys": [
+        ".id",
+        "address-pool",
+        "authoritative",
+        "disabled",
+        "dynamic",
+        "interface",
+        "invalid",
+        "lease-script",
+        "lease-time",
+        "name",
+        "use-radius"
+      ],
+      "temp_full_sample": {
+        ".id": "*2",
+        "address-pool": "static-only",
+        "authoritative": "yes",
+        "disabled": "true",
+        "dynamic": "false",
+        "interface": "*0",
+        "invalid": "false",
+        "lease-script": "",
+        "lease-time": "10m",
+        "name": "__wbprobe__dhcpServer",
+        "use-radius": "no"
+      },
+      "writable": true
+    },
+    "dns": {
+      "get": {
+        "count": 1,
+        "keys": [
+          "allow-remote-requests",
+          "cache-max-ttl",
+          "cache-size",
+          "cache-used",
+          "dynamic-servers",
+          "max-concurrent-queries",
+          "max-concurrent-tcp-sessions",
+          "max-udp-packet-size",
+          "query-server-timeout",
+          "query-total-timeout",
+          "servers",
+          "use-doh-server",
+          "verify-doh-cert"
+        ],
+        "sample": {
+          "allow-remote-requests": "false",
+          "cache-max-ttl": "1w",
+          "cache-size": "2048",
+          "cache-used": "25",
+          "dynamic-servers": "10.0.0.1",
+          "max-concurrent-queries": "100",
+          "max-concurrent-tcp-sessions": "20",
+          "max-udp-packet-size": "4096",
+          "query-server-timeout": "2s",
+          "query-total-timeout": "10s",
+          "servers": "",
+          "use-doh-server": "",
+          "verify-doh-cert": "false"
+        },
+        "status": "!done"
+      },
+      "mode": "singleton-set-noop",
+      "path": "/ip/dns",
+      "set_results": {
+        "address-list-extra-time": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "allow-remote-requests": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        },
+        "cache-max-ttl": {
+          "message": "",
+          "status": "!done",
+          "value": "1w"
+        },
+        "cache-size": {
+          "message": "",
+          "status": "!done",
+          "value": "2048"
+        },
+        "cache-used": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "25"
+        },
+        "doh-max-concurrent-queries": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "doh-max-server-connections": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "doh-timeout": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "dynamic-servers": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "10.0.0.1"
+        },
+        "max-concurrent-queries": {
+          "message": "",
+          "status": "!done",
+          "value": "100"
+        },
+        "max-concurrent-tcp-sessions": {
+          "message": "",
+          "status": "!done",
+          "value": "20"
+        },
+        "max-udp-packet-size": {
+          "message": "",
+          "status": "!done",
+          "value": "4096"
+        },
+        "mdns-repeat-ifaces": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "query-server-timeout": {
+          "message": "",
+          "status": "!done",
+          "value": "2s"
+        },
+        "query-total-timeout": {
+          "message": "",
+          "status": "!done",
+          "value": "10s"
+        },
+        "servers": {
+          "message": "",
+          "status": "!done",
+          "value": ""
+        },
+        "use-doh-server": {
+          "message": "",
+          "status": "!done",
+          "value": ""
+        },
+        "verify-doh-cert": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        },
+        "vrf": {
+          "reason": "not-in-print",
+          "status": "skip"
+        }
+      },
+      "singleton": true,
+      "writable": true
+    },
+    "dnsStatic": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*1",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/dns/static",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "ttl": {
+          "message": "invalid time value for argument ttl",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "type": {
+          "message": "input does not match any value of type",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "address": "10.254.254.10",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__dnsStatic"
+      },
+      "temp_full_keys": [
+        ".id",
+        "address",
+        "comment",
+        "disabled",
+        "dynamic",
+        "name",
+        "ttl"
+      ],
+      "temp_full_sample": {
+        ".id": "*1",
+        "address": "10.254.254.10",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dynamic": "false",
+        "name": "__wbprobe__dnsStatic",
+        "ttl": "1d"
+      },
+      "writable": true
+    },
+    "firewall6Filter": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*3",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ipv6/firewall/filter",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "action": {
+          "message": "",
+          "status": "!done",
+          "value": "accept",
+          "writable": true
+        },
+        "bytes": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "chain": {
+          "message": "",
+          "status": "!done",
+          "value": "input",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "connection-nat-state": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "srcnat",
+          "writable": false
+        },
+        "connection-state": {
+          "message": "",
+          "status": "!done",
+          "value": "new",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "dst-address": {
+          "message": "value of address expects IPv6 prefix",
+          "status": "!trap",
+          "value": "10.254.254.1",
+          "writable": false
+        },
+        "dst-port": {
+          "message": "failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "status": "!trap",
+          "value": "65000",
+          "writable": false
+        },
+        "in-interface": {
+          "message": "input does not match any value of interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "out-interface": {
+          "message": "input does not match any value of interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "packets": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "protocol": {
+          "message": "ambiguous value of protocol, more than one possible value matches input",
+          "status": "!trap",
+          "value": "",
+          "writable": false
+        },
+        "src-address": {
+          "message": "value of address expects IPv6 prefix",
+          "status": "!trap",
+          "value": "10.254.254.1",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true"
+      },
+      "temp_full_keys": [
+        ".id",
+        "bytes",
+        "chain",
+        "comment",
+        "disabled",
+        "dynamic",
+        "invalid",
+        "packets"
+      ],
+      "temp_full_sample": {
+        ".id": "*3",
+        "bytes": "0",
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dynamic": "false",
+        "invalid": "false",
+        "packets": "0"
+      },
+      "writable": true
+    },
+    "firewall6Mangle": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*3",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ipv6/firewall/mangle",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "action": {
+          "message": "",
+          "status": "!done",
+          "value": "accept",
+          "writable": true
+        },
+        "chain": {
+          "message": "",
+          "status": "!done",
+          "value": "prerouting",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "dst-address": {
+          "message": "value of address expects IPv6 prefix",
+          "status": "!trap",
+          "value": "10.254.254.1",
+          "writable": false
+        },
+        "dst-port": {
+          "message": "failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "status": "!trap",
+          "value": "65000",
+          "writable": false
+        },
+        "new-connection-mark": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "new-packet-mark": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "passthrough": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "protocol": {
+          "message": "input does not match any value of protocol",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "src-address": {
+          "message": "value of address expects IPv6 prefix",
+          "status": "!trap",
+          "value": "10.254.254.1",
+          "writable": false
+        },
+        "src-port": {
+          "message": "failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "status": "!trap",
+          "value": "65000",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true"
+      },
+      "temp_full_keys": [
+        ".id",
+        "bytes",
+        "chain",
+        "comment",
+        "disabled",
+        "dynamic",
+        "invalid",
+        "packets"
+      ],
+      "temp_full_sample": {
+        ".id": "*3",
+        "bytes": "0",
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dynamic": "false",
+        "invalid": "false",
+        "packets": "0"
+      },
+      "writable": true
+    },
+    "firewall6Raw": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*3",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ipv6/firewall/raw",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "action": {
+          "message": "",
+          "status": "!done",
+          "value": "accept",
+          "writable": true
+        },
+        "chain": {
+          "message": "",
+          "status": "!done",
+          "value": "prerouting",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "dst-address": {
+          "message": "value of address expects IPv6 prefix",
+          "status": "!trap",
+          "value": "10.254.254.1",
+          "writable": false
+        },
+        "dst-port": {
+          "message": "failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "status": "!trap",
+          "value": "65000",
+          "writable": false
+        },
+        "in-interface": {
+          "message": "input does not match any value of interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "out-interface": {
+          "message": "input does not match any value of interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "protocol": {
+          "message": "ambiguous value of protocol, more than one possible value matches input",
+          "status": "!trap",
+          "value": "",
+          "writable": false
+        },
+        "src-address": {
+          "message": "value of address expects IPv6 prefix",
+          "status": "!trap",
+          "value": "10.254.254.1",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true"
+      },
+      "temp_full_keys": [
+        ".id",
+        "bytes",
+        "chain",
+        "comment",
+        "disabled",
+        "dynamic",
+        "invalid",
+        "packets"
+      ],
+      "temp_full_sample": {
+        ".id": "*3",
+        "bytes": "0",
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dynamic": "false",
+        "invalid": "false",
+        "packets": "0"
+      },
+      "writable": true
+    },
+    "firewallFilter": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*5",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/firewall/filter",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "action": {
+          "message": "",
+          "status": "!done",
+          "value": "accept",
+          "writable": true
+        },
+        "bytes": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "chain": {
+          "message": "",
+          "status": "!done",
+          "value": "input",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "connection-nat-state": {
+          "message": "",
+          "status": "!done",
+          "value": "srcnat",
+          "writable": true
+        },
+        "connection-state": {
+          "message": "",
+          "status": "!done",
+          "value": "new",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "dst-address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "dst-port": {
+          "message": "failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "status": "!trap",
+          "value": "65000",
+          "writable": false
+        },
+        "in-interface": {
+          "message": "input does not match any value of interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "out-interface": {
+          "message": "input does not match any value of interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "packets": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "protocol": {
+          "message": "ambiguous value of protocol, more than one possible value matches input",
+          "status": "!trap",
+          "value": "",
+          "writable": false
+        },
+        "src-address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true"
+      },
+      "temp_full_keys": [
+        ".id",
+        "bytes",
+        "chain",
+        "comment",
+        "disabled",
+        "dynamic",
+        "invalid",
+        "packets"
+      ],
+      "temp_full_sample": {
+        ".id": "*5",
+        "bytes": "0",
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dynamic": "false",
+        "invalid": "false",
+        "packets": "0"
+      },
+      "writable": true
+    },
+    "firewallMangle": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*3",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/firewall/mangle",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "action": {
+          "message": "",
+          "status": "!done",
+          "value": "mark-connection",
+          "writable": true
+        },
+        "chain": {
+          "message": "",
+          "status": "!done",
+          "value": "prerouting",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "dst-address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "dst-port": {
+          "message": "failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "status": "!trap",
+          "value": "65000",
+          "writable": false
+        },
+        "new-connection-mark": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "new-packet-mark": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "passthrough": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "protocol": {
+          "message": "input does not match any value of protocol",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "src-address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "src-port": {
+          "message": "failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "status": "!trap",
+          "value": "65000",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true"
+      },
+      "temp_full_keys": [
+        ".id",
+        "bytes",
+        "chain",
+        "comment",
+        "disabled",
+        "dynamic",
+        "invalid",
+        "packets"
+      ],
+      "temp_full_sample": {
+        ".id": "*3",
+        "bytes": "0",
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dynamic": "false",
+        "invalid": "false",
+        "packets": "0"
+      },
+      "writable": true
+    },
+    "firewallNat": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*5",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/firewall/nat",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "action": {
+          "message": "",
+          "status": "!done",
+          "value": "masquerade",
+          "writable": true
+        },
+        "chain": {
+          "message": "",
+          "status": "!done",
+          "value": "srcnat",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "dst-address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "dst-port": {
+          "message": "failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "status": "!trap",
+          "value": "65000",
+          "writable": false
+        },
+        "ipsec-policy": {
+          "message": "invalid value for argument ipsec-policy",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "out-interface": {
+          "message": "input does not match any value of interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "protocol": {
+          "message": "ambiguous value of protocol, more than one possible value matches input",
+          "status": "!trap",
+          "value": "",
+          "writable": false
+        },
+        "src-address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "to-addresses": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "to-ports": {
+          "message": "failure: to-ports valid only for tcp/udp/sctp/dccp",
+          "status": "!trap",
+          "value": "65000",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true"
+      },
+      "temp_full_keys": [
+        ".id",
+        "bytes",
+        "chain",
+        "comment",
+        "disabled",
+        "dynamic",
+        "invalid",
+        "packets"
+      ],
+      "temp_full_sample": {
+        ".id": "*5",
+        "bytes": "0",
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dynamic": "false",
+        "invalid": "false",
+        "packets": "0"
+      },
+      "writable": true
+    },
+    "firewallRaw": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*3",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/firewall/raw",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "action": {
+          "message": "",
+          "status": "!done",
+          "value": "accept",
+          "writable": true
+        },
+        "chain": {
+          "message": "",
+          "status": "!done",
+          "value": "prerouting",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "dst-address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "dst-port": {
+          "message": "failure: ports can be specified if proto is tcp,udp,udp-lite,dccp,sctp",
+          "status": "!trap",
+          "value": "65000",
+          "writable": false
+        },
+        "in-interface": {
+          "message": "input does not match any value of interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "out-interface": {
+          "message": "input does not match any value of interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "protocol": {
+          "message": "ambiguous value of protocol, more than one possible value matches input",
+          "status": "!trap",
+          "value": "",
+          "writable": false
+        },
+        "src-address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true"
+      },
+      "temp_full_keys": [
+        ".id",
+        "bytes",
+        "chain",
+        "comment",
+        "disabled",
+        "dynamic",
+        "invalid",
+        "packets"
+      ],
+      "temp_full_sample": {
+        ".id": "*3",
+        "bytes": "0",
+        "chain": "input",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dynamic": "false",
+        "invalid": "false",
+        "packets": "0"
+      },
+      "writable": true
+    },
+    "identity": {
+      "get": {
+        "count": 1,
+        "keys": [
+          "name"
+        ],
+        "sample": {
+          "name": "MikroTik"
+        },
+        "status": "!done"
+      },
+      "mode": "singleton-set-noop",
+      "path": "/system/identity",
+      "set_results": {
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "MikroTik"
+        }
+      },
+      "singleton": true,
+      "writable": true
+    },
+    "interfaces": {
+      "add": {
+        "message": "no such command or directory (add)",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 1,
+        "keys": [
+          ".id",
+          "actual-mtu",
+          "bindstr",
+          "bindstr2",
+          "caps",
+          "default-name",
+          "disabled",
+          "flags",
+          "fp-rx-byte",
+          "fp-rx-packet",
+          "fp-tx-byte",
+          "fp-tx-packet",
+          "id",
+          "ifindex",
+          "ifname",
+          "last-link-up-time",
+          "link-downs",
+          "mac-address",
+          "mtu",
+          "name",
+          "running",
+          "rx-byte",
+          "rx-drop",
+          "rx-error",
+          "rx-packet",
+          "status",
+          "tx-byte",
+          "tx-drop",
+          "tx-error",
+          "tx-packet",
+          "tx-queue-drop",
+          "type"
+        ],
+        "sample": {
+          ".id": "*1",
+          "actual-mtu": "1500",
+          "bindstr": "bc:24:11:e6:ba:9d",
+          "bindstr2": "0000:06:12.0",
+          "caps": " ARP DHCP USERARP BRIDGE VLAN BOND ONLYHWQUEUE",
+          "default-name": "ether1",
+          "disabled": "false",
+          "flags": " UP BROADCAST RUNNING MULTICAST LOWER_UP (0x11043)",
+          "fp-rx-byte": "0",
+          "fp-rx-packet": "0",
+          "fp-tx-byte": "0",
+          "fp-tx-packet": "0",
+          "id": "1",
+          "ifindex": "3",
+          "ifname": "eth0",
+          "last-link-up-time": "dec/21/2026 21:16:13",
+          "link-downs": "0",
+          "mac-address": "BC:24:11:E6:BA:9D",
+          "mtu": "1500",
+          "name": "ether1",
+          "running": "true",
+          "rx-byte": "910515",
+          "rx-drop": "0",
+          "rx-error": "0",
+          "rx-packet": "9120",
+          "status": "--LERUI-O------p--",
+          "tx-byte": "844693",
+          "tx-drop": "0",
+          "tx-error": "0",
+          "tx-packet": "6113",
+          "tx-queue-drop": "0",
+          "type": "ether"
+        },
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__interfaces"
+      },
+      "writable": true
+    },
+    "ipAddresses": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*3",
+        "status": "!done"
+      },
+      "get": {
+        "count": 1,
+        "keys": [
+          ".id",
+          "actual-interface",
+          "address",
+          "disabled",
+          "dynamic",
+          "interface",
+          "invalid",
+          "network"
+        ],
+        "sample": {
+          ".id": "*1",
+          "actual-interface": "ether1",
+          "address": "10.0.0.101/24",
+          "disabled": "false",
+          "dynamic": "true",
+          "interface": "ether1",
+          "invalid": "false",
+          "network": "10.0.0.0"
+        },
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/address",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "actual-interface": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "dynamic": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "interface": {
+          "message": "input does not match any value of interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "invalid": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "network": {
+          "message": "invalid value for argument network",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "vrf": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "address": "10.254.254.1/24",
+        "comment": "__wbprobe__",
+        "disabled": "true"
+      },
+      "temp_full_keys": [
+        ".id",
+        "actual-interface",
+        "address",
+        "comment",
+        "disabled",
+        "dynamic",
+        "interface",
+        "invalid",
+        "network"
+      ],
+      "temp_full_sample": {
+        ".id": "*3",
+        "actual-interface": "*FFFFFFFF",
+        "address": "10.254.254.1/24",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dynamic": "false",
+        "interface": "*FFFFFFFF",
+        "invalid": "false",
+        "network": "10.254.254.0"
+      },
+      "writable": true
+    },
+    "ipv6Addresses": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*3",
+        "status": "!done"
+      },
+      "get": {
+        "count": 1,
+        "keys": [
+          ".id",
+          "actual-interface",
+          "address",
+          "advertise",
+          "disabled",
+          "dynamic",
+          "eui-64",
+          "from-pool",
+          "interface",
+          "invalid",
+          "link-local",
+          "no-dad"
+        ],
+        "sample": {
+          ".id": "*1",
+          "actual-interface": "ether1",
+          "address": "fe80::be24:11ff:fee6:ba9d/64",
+          "advertise": "false",
+          "disabled": "false",
+          "dynamic": "true",
+          "eui-64": "false",
+          "from-pool": "",
+          "interface": "ether1",
+          "invalid": "false",
+          "link-local": "true",
+          "no-dad": "false"
+        },
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ipv6/address",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "actual-interface": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "address": {
+          "message": "invalid value for argument address",
+          "status": "!trap",
+          "value": "10.254.254.1",
+          "writable": false
+        },
+        "advertise": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "auto-link-local": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "false",
+          "writable": false
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "dynamic": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "eui-64": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "from-pool": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "interface": {
+          "message": "input does not match any value of interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "invalid": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "link-local": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "false",
+          "writable": false
+        },
+        "no-dad": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "vrf": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "address": "2001:db8::1/64",
+        "comment": "__wbprobe__",
+        "disabled": "true"
+      },
+      "temp_full_keys": [
+        ".id",
+        "actual-interface",
+        "address",
+        "advertise",
+        "comment",
+        "disabled",
+        "dynamic",
+        "eui-64",
+        "from-pool",
+        "global",
+        "interface",
+        "invalid",
+        "no-dad"
+      ],
+      "temp_full_sample": {
+        ".id": "*3",
+        "actual-interface": "*FFFFFFFF",
+        "address": "2001:db8::1/64",
+        "advertise": "true",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dynamic": "false",
+        "eui-64": "false",
+        "from-pool": "",
+        "global": "true",
+        "interface": "*FFFFFFFF",
+        "invalid": "false",
+        "no-dad": "false"
+      },
+      "writable": true
+    },
+    "ipv6Neighbors": {
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "get-only",
+      "path": "/ipv6/neighbor",
+      "set_results": {},
+      "singleton": false,
+      "writable": false
+    },
+    "ipv6Routes": {
+      "add": {
+        "message": "value of dst-address must have IPv6 address before '/'",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ipv6/route",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dst-address": "10.254.254.1/32",
+        "gateway": "10.254.254.1"
+      },
+      "writable": true
+    },
+    "l2tpClients": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*10",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/l2tp-client",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "add-default-route": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "allow": {
+          "message": "",
+          "status": "!done",
+          "value": "pap",
+          "writable": true
+        },
+        "allow-fast-path": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "connect-to": {
+          "message": "failure: bad address or dns name",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "dial-on-demand": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "ipsec-secret": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "keepalive-timeout": {
+          "message": "input does not match any value of keepalive-timeout",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "l2tp-proto-version": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "l2tpv2",
+          "writable": false
+        },
+        "l2tpv3-digest-hash": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "md5",
+          "writable": false
+        },
+        "max-mru": {
+          "message": "value of max-mru out of range (512..65535)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "max-mtu": {
+          "message": "value of max-mtu out of range (512..65535)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "mrru": {
+          "message": "value of mrru out of range (1500..16384)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "password": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "profile": {
+          "message": "input does not match any value of profile",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "random-source-port": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "false",
+          "writable": false
+        },
+        "use-ipsec": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "use-peer-dns": {
+          "message": "",
+          "status": "!done",
+          "value": "no",
+          "writable": true
+        },
+        "user": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "connect-to": "10.254.254.1",
+        "disabled": "true",
+        "name": "__wbprobe__l2tpClient",
+        "user": "__wbprobe__user"
+      },
+      "temp_full_keys": [
+        ".id",
+        "add-default-route",
+        "allow",
+        "allow-fast-path",
+        "comment",
+        "connect-to",
+        "dial-on-demand",
+        "disabled",
+        "ipsec-secret",
+        "keepalive-timeout",
+        "max-mru",
+        "max-mtu",
+        "mrru",
+        "name",
+        "password",
+        "profile",
+        "running",
+        "use-ipsec",
+        "use-peer-dns",
+        "user"
+      ],
+      "temp_full_sample": {
+        ".id": "*10",
+        "add-default-route": "false",
+        "allow": "pap,chap,mschap1,mschap2",
+        "allow-fast-path": "false",
+        "comment": "__wbprobe__",
+        "connect-to": "10.254.254.1",
+        "dial-on-demand": "false",
+        "disabled": "true",
+        "ipsec-secret": "",
+        "keepalive-timeout": "60",
+        "max-mru": "1450",
+        "max-mtu": "1450",
+        "mrru": "disabled",
+        "name": "__wbprobe__l2tpClient",
+        "password": "",
+        "profile": "default-encryption",
+        "running": "false",
+        "use-ipsec": "false",
+        "use-peer-dns": "no",
+        "user": "__wbprobe__user"
+      },
+      "writable": true
+    },
+    "l2tpServers": {
+      "get": {
+        "count": 1,
+        "keys": [
+          "allow-fast-path",
+          "authentication",
+          "caller-id-type",
+          "default-profile",
+          "enabled",
+          "ipsec-secret",
+          "keepalive-timeout",
+          "max-mru",
+          "max-mtu",
+          "max-sessions",
+          "mrru",
+          "one-session-per-host",
+          "use-ipsec"
+        ],
+        "sample": {
+          "allow-fast-path": "false",
+          "authentication": "pap,chap,mschap1,mschap2",
+          "caller-id-type": "ip-address",
+          "default-profile": "default-encryption",
+          "enabled": "false",
+          "ipsec-secret": "",
+          "keepalive-timeout": "30",
+          "max-mru": "1450",
+          "max-mtu": "1450",
+          "max-sessions": "unlimited",
+          "mrru": "disabled",
+          "one-session-per-host": "false",
+          "use-ipsec": "no"
+        },
+        "status": "!done"
+      },
+      "mode": "singleton-set-noop",
+      "path": "/interface/l2tp-server/server",
+      "set_results": {
+        "accept-proto-version": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "accept-pseudowire-type": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "allow-fast-path": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        },
+        "authentication": {
+          "message": "",
+          "status": "!done",
+          "value": "pap,chap,mschap1,mschap2"
+        },
+        "caller-id-type": {
+          "message": "",
+          "status": "!done",
+          "value": "ip-address"
+        },
+        "default-profile": {
+          "message": "",
+          "status": "!done",
+          "value": "default-encryption"
+        },
+        "enabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        },
+        "ipsec-secret": {
+          "message": "",
+          "status": "!done",
+          "value": ""
+        },
+        "keepalive-timeout": {
+          "message": "",
+          "status": "!done",
+          "value": "30"
+        },
+        "l2tpv3-circuit-id": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "l2tpv3-cookie-length": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "l2tpv3-digest-hash": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "max-mru": {
+          "message": "",
+          "status": "!done",
+          "value": "1450"
+        },
+        "max-mtu": {
+          "message": "",
+          "status": "!done",
+          "value": "1450"
+        },
+        "max-sessions": {
+          "message": "",
+          "status": "!done",
+          "value": "unlimited"
+        },
+        "mrru": {
+          "message": "",
+          "status": "!done",
+          "value": "disabled"
+        },
+        "one-session-per-host": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        },
+        "use-ipsec": {
+          "message": "",
+          "status": "!done",
+          "value": "no"
+        }
+      },
+      "singleton": true,
+      "writable": true
+    },
+    "neighbors": {
+      "get": {
+        "count": 2,
+        "keys": [
+          ".id",
+          "address",
+          "address4",
+          "address6",
+          "age",
+          "board",
+          "identity",
+          "interface",
+          "interface-name",
+          "ipv6",
+          "mac-address",
+          "platform",
+          "software-id",
+          "system-caps",
+          "system-caps-enabled",
+          "unpack",
+          "uptime",
+          "version"
+        ],
+        "sample": {
+          ".id": "*1",
+          "address": "10.0.0.1",
+          "address4": "10.0.0.1",
+          "address6": "fe80::be24:11ff:fe49:ee80",
+          "age": "3s",
+          "board": "CHR",
+          "identity": "BackspaceMikroTik",
+          "interface": "ether1",
+          "interface-name": "bridge1/ether2",
+          "ipv6": "true",
+          "mac-address": "BC:24:11:49:EE:80",
+          "platform": "MikroTik",
+          "software-id": "ICeybfQ2LpE",
+          "system-caps": "",
+          "system-caps-enabled": "",
+          "unpack": "none",
+          "uptime": "4d1h24m43s",
+          "version": "7.25.3 2026-12-07 12:09:26"
+        },
+        "status": "!done"
+      },
+      "mode": "get-only",
+      "path": "/ip/neighbor",
+      "set_results": {},
+      "singleton": false,
+      "writable": false
+    },
+    "netwatch": {
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "get-only",
+      "path": "/tool/netwatch",
+      "set_results": {},
+      "singleton": false,
+      "writable": false
+    },
+    "ntp": {
+      "get": {
+        "count": 1,
+        "keys": [
+          "enabled",
+          "mode",
+          "primary-ntp",
+          "secondary-ntp",
+          "server-dns-names"
+        ],
+        "sample": {
+          "enabled": "false",
+          "mode": "broadcast",
+          "primary-ntp": "0.0.0.0",
+          "secondary-ntp": "0.0.0.0",
+          "server-dns-names": ""
+        },
+        "status": "!done"
+      },
+      "mode": "singleton-set-noop",
+      "path": "/system/ntp/client",
+      "set_results": {
+        "enabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        },
+        "freq-drift": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "mode": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "broadcast"
+        },
+        "primary-ntp": {
+          "message": "",
+          "status": "!done",
+          "value": "0.0.0.0"
+        },
+        "secondary-ntp": {
+          "message": "",
+          "status": "!done",
+          "value": "0.0.0.0"
+        },
+        "server-dns-names": {
+          "message": "",
+          "status": "!done",
+          "value": ""
+        },
+        "servers": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "vrf": {
+          "reason": "not-in-print",
+          "status": "skip"
+        }
+      },
+      "singleton": true,
+      "writable": true
+    },
+    "ovpnClients": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*D",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/ovpn-client",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "add-default-route": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "auth": {
+          "message": "",
+          "status": "!done",
+          "value": "sha1",
+          "writable": true
+        },
+        "certificate": {
+          "message": "",
+          "status": "!done",
+          "value": "none",
+          "writable": true
+        },
+        "cipher": {
+          "message": "",
+          "status": "!done",
+          "value": "blowfish128",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "connect-to": {
+          "message": "failure: bad address or dns name",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "hw-crypto": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "false",
+          "writable": false
+        },
+        "max-mtu": {
+          "message": "value of max-mtu out of range (64..65535)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "mode": {
+          "message": "",
+          "status": "!done",
+          "value": "ip",
+          "writable": true
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "password": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "port": {
+          "message": "",
+          "status": "!done",
+          "value": "1",
+          "writable": true
+        },
+        "profile": {
+          "message": "input does not match any value of profile",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "protocol": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "tcp",
+          "writable": false
+        },
+        "route-nopull": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "false",
+          "writable": false
+        },
+        "tls-version": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "any",
+          "writable": false
+        },
+        "use-peer-dns": {
+          "message": "",
+          "status": "!done",
+          "value": "no",
+          "writable": true
+        },
+        "user": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "verify-server-certificate": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "connect-to": "10.254.254.1",
+        "disabled": "true",
+        "name": "__wbprobe__ovpnClient",
+        "user": "__wbprobe__user"
+      },
+      "temp_full_keys": [
+        ".id",
+        "add-default-route",
+        "auth",
+        "certificate",
+        "cipher",
+        "comment",
+        "connect-to",
+        "disabled",
+        "mac-address",
+        "max-mtu",
+        "mode",
+        "name",
+        "password",
+        "port",
+        "profile",
+        "running",
+        "use-peer-dns",
+        "user",
+        "verify-server-certificate"
+      ],
+      "temp_full_sample": {
+        ".id": "*D",
+        "add-default-route": "false",
+        "auth": "sha1",
+        "certificate": "none",
+        "cipher": "blowfish128",
+        "comment": "__wbprobe__",
+        "connect-to": "10.254.254.1",
+        "disabled": "true",
+        "mac-address": "FE:7C:A5:FF:10:8B",
+        "max-mtu": "1500",
+        "mode": "ip",
+        "name": "__wbprobe__ovpnClient",
+        "password": "",
+        "port": "1194",
+        "profile": "default",
+        "running": "false",
+        "use-peer-dns": "yes",
+        "user": "__wbprobe__user",
+        "verify-server-certificate": "false"
+      },
+      "writable": true
+    },
+    "ovpnServers": {
+      "add": {
+        "message": "no such command",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 1,
+        "keys": [
+          "auth",
+          "certificate",
+          "cipher",
+          "default-profile",
+          "enabled",
+          "keepalive-timeout",
+          "mac-address",
+          "max-mtu",
+          "mode",
+          "netmask",
+          "port",
+          "require-client-certificate"
+        ],
+        "sample": {
+          "auth": "sha1,md5",
+          "certificate": "*0",
+          "cipher": "blowfish128,aes128",
+          "default-profile": "default",
+          "enabled": "false",
+          "keepalive-timeout": "60",
+          "mac-address": "FE:4B:75:66:1C:BE",
+          "max-mtu": "1500",
+          "mode": "ip",
+          "netmask": "24",
+          "port": "1194",
+          "require-client-certificate": "false"
+        },
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/ovpn-server/server",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "disabled": "true",
+        "name": "__wbprobe__ovpnServer"
+      },
+      "writable": true
+    },
+    "pools": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*1",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/pool",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "ranges": {
+          "message": "value of range expects range of ip addresses",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "name": "__wbprobe__pools",
+        "ranges": "10.254.254.10-10.254.254.20"
+      },
+      "temp_full_keys": [
+        ".id",
+        "comment",
+        "name",
+        "ranges"
+      ],
+      "temp_full_sample": {
+        ".id": "*1",
+        "comment": "__wbprobe__",
+        "name": "__wbprobe__pools",
+        "ranges": "10.254.254.10-10.254.254.20"
+      },
+      "writable": true
+    },
+    "pppActive": {
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "get-only",
+      "path": "/ppp/active",
+      "set_results": {},
+      "singleton": false,
+      "writable": false
+    },
+    "pppProfiles": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*1",
+        "status": "!done"
+      },
+      "get": {
+        "count": 2,
+        "keys": [
+          ".id",
+          "address-list",
+          "bridge-learning",
+          "change-tcp-mss",
+          "default",
+          "name",
+          "on-down",
+          "on-up",
+          "only-one",
+          "use-compression",
+          "use-encryption",
+          "use-ipv6",
+          "use-mpls",
+          "use-upnp"
+        ],
+        "sample": {
+          ".id": "*0",
+          "address-list": "",
+          "bridge-learning": "default",
+          "change-tcp-mss": "yes",
+          "default": "true",
+          "name": "default",
+          "on-down": "",
+          "on-up": "",
+          "only-one": "default",
+          "use-compression": "default",
+          "use-encryption": "default",
+          "use-ipv6": "yes",
+          "use-mpls": "default",
+          "use-upnp": "default"
+        },
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ppp/profile",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "address-list": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "bridge-learning": {
+          "message": "",
+          "status": "!done",
+          "value": "default",
+          "writable": true
+        },
+        "change-tcp-mss": {
+          "message": "",
+          "status": "!done",
+          "value": "default",
+          "writable": true
+        },
+        "default": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "false",
+          "writable": false
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "on-down": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "on-up": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "only-one": {
+          "message": "",
+          "status": "!done",
+          "value": "default",
+          "writable": true
+        },
+        "use-compression": {
+          "message": "",
+          "status": "!done",
+          "value": "default",
+          "writable": true
+        },
+        "use-encryption": {
+          "message": "",
+          "status": "!done",
+          "value": "default",
+          "writable": true
+        },
+        "use-ipv6": {
+          "message": "",
+          "status": "!done",
+          "value": "default",
+          "writable": true
+        },
+        "use-mpls": {
+          "message": "",
+          "status": "!done",
+          "value": "default",
+          "writable": true
+        },
+        "use-upnp": {
+          "message": "",
+          "status": "!done",
+          "value": "default",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "name": "__wbprobe__pppProfile"
+      },
+      "temp_full_keys": [
+        ".id",
+        "address-list",
+        "bridge-learning",
+        "change-tcp-mss",
+        "default",
+        "name",
+        "on-down",
+        "on-up",
+        "only-one",
+        "use-compression",
+        "use-encryption",
+        "use-ipv6",
+        "use-mpls",
+        "use-upnp"
+      ],
+      "temp_full_sample": {
+        ".id": "*1",
+        "address-list": "",
+        "bridge-learning": "default",
+        "change-tcp-mss": "default",
+        "default": "false",
+        "name": "__wbprobe__pppProfile",
+        "on-down": "",
+        "on-up": "",
+        "only-one": "default",
+        "use-compression": "default",
+        "use-encryption": "default",
+        "use-ipv6": "yes",
+        "use-mpls": "default",
+        "use-upnp": "default"
+      },
+      "writable": true
+    },
+    "pppSecrets": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*1",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ppp/secret",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "ipv6-routes": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "limit-bytes-in": {
+          "message": "",
+          "status": "!done",
+          "value": "1",
+          "writable": true
+        },
+        "limit-bytes-out": {
+          "message": "",
+          "status": "!done",
+          "value": "1",
+          "writable": true
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "password": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "profile": {
+          "message": "input does not match any value of profile",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "routes": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "service": {
+          "message": "",
+          "status": "!done",
+          "value": "pppoe",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__pppSecrets"
+      },
+      "temp_full_keys": [
+        ".id",
+        "caller-id",
+        "comment",
+        "disabled",
+        "ipv6-routes",
+        "last-logged-out",
+        "limit-bytes-in",
+        "limit-bytes-out",
+        "name",
+        "password",
+        "profile",
+        "routes",
+        "service"
+      ],
+      "temp_full_sample": {
+        ".id": "*1",
+        "caller-id": "",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "ipv6-routes": "",
+        "last-logged-out": "jan/01/1970 00:00:00",
+        "limit-bytes-in": "0",
+        "limit-bytes-out": "0",
+        "name": "__wbprobe__pppSecrets",
+        "password": "",
+        "profile": "default",
+        "routes": "",
+        "service": "any"
+      },
+      "writable": true
+    },
+    "pppoeClients": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*C",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/pppoe-client",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "ac-name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "add-default-route": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "allow": {
+          "message": "",
+          "status": "!done",
+          "value": "pap",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "dial-on-demand": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "interface": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "keepalive-timeout": {
+          "message": "input does not match any value of keepalive-timeout",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "max-mru": {
+          "message": "value of max-mru out of range (512..16384)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "max-mtu": {
+          "message": "value of max-mtu out of range (512..16384)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "mrru": {
+          "message": "value of mrru out of range (1500..16384)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "password": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "profile": {
+          "message": "input does not match any value of profile",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "service-name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "use-peer-dns": {
+          "message": "",
+          "status": "!done",
+          "value": "no",
+          "writable": true
+        },
+        "user": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "interface": "ether1",
+        "name": "__wbprobe__pppoeClien",
+        "user": "__wbprobe__user"
+      },
+      "temp_full_keys": [
+        ".id",
+        "ac-name",
+        "add-default-route",
+        "allow",
+        "comment",
+        "dial-on-demand",
+        "disabled",
+        "interface",
+        "invalid",
+        "keepalive-timeout",
+        "max-mru",
+        "max-mtu",
+        "mrru",
+        "name",
+        "password",
+        "profile",
+        "running",
+        "service-name",
+        "use-peer-dns",
+        "user"
+      ],
+      "temp_full_sample": {
+        ".id": "*C",
+        "ac-name": "",
+        "add-default-route": "false",
+        "allow": "pap,chap,mschap1,mschap2",
+        "comment": "__wbprobe__",
+        "dial-on-demand": "false",
+        "disabled": "true",
+        "interface": "ether1",
+        "invalid": "false",
+        "keepalive-timeout": "10",
+        "max-mru": "auto",
+        "max-mtu": "auto",
+        "mrru": "disabled",
+        "name": "__wbprobe__pppoeClien",
+        "password": "",
+        "profile": "default",
+        "running": "false",
+        "service-name": "",
+        "use-peer-dns": "false",
+        "user": "__wbprobe__user"
+      },
+      "writable": true
+    },
+    "pptpClients": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*F",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/pptp-client",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "add-default-route": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "allow": {
+          "message": "",
+          "status": "!done",
+          "value": "pap",
+          "writable": true
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "connect-to": {
+          "message": "failure: bad address or dns name",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "dial-on-demand": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "keepalive-timeout": {
+          "message": "input does not match any value of keepalive-timeout",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "max-mru": {
+          "message": "value of max-mru out of range (512..1500)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "max-mtu": {
+          "message": "value of max-mtu out of range (512..1500)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "mrru": {
+          "message": "value of mrru out of range (1500..16384)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "password": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "profile": {
+          "message": "input does not match any value of profile",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "use-peer-dns": {
+          "message": "",
+          "status": "!done",
+          "value": "no",
+          "writable": true
+        },
+        "user": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "connect-to": "10.254.254.1",
+        "disabled": "true",
+        "name": "__wbprobe__pptpClient",
+        "user": "__wbprobe__user"
+      },
+      "temp_full_keys": [
+        ".id",
+        "add-default-route",
+        "allow",
+        "comment",
+        "connect-to",
+        "dial-on-demand",
+        "disabled",
+        "keepalive-timeout",
+        "max-mru",
+        "max-mtu",
+        "mrru",
+        "name",
+        "password",
+        "profile",
+        "running",
+        "use-peer-dns",
+        "user"
+      ],
+      "temp_full_sample": {
+        ".id": "*F",
+        "add-default-route": "false",
+        "allow": "pap,chap,mschap1,mschap2",
+        "comment": "__wbprobe__",
+        "connect-to": "10.254.254.1",
+        "dial-on-demand": "false",
+        "disabled": "true",
+        "keepalive-timeout": "60",
+        "max-mru": "1450",
+        "max-mtu": "1450",
+        "mrru": "disabled",
+        "name": "__wbprobe__pptpClient",
+        "password": "",
+        "profile": "default-encryption",
+        "running": "false",
+        "use-peer-dns": "no",
+        "user": "__wbprobe__user"
+      },
+      "writable": true
+    },
+    "pptpServers": {
+      "get": {
+        "count": 1,
+        "keys": [
+          "authentication",
+          "default-profile",
+          "enabled",
+          "keepalive-timeout",
+          "max-mru",
+          "max-mtu",
+          "mrru"
+        ],
+        "sample": {
+          "authentication": "mschap1,mschap2",
+          "default-profile": "default-encryption",
+          "enabled": "false",
+          "keepalive-timeout": "30",
+          "max-mru": "1450",
+          "max-mtu": "1450",
+          "mrru": "disabled"
+        },
+        "status": "!done"
+      },
+      "mode": "singleton-set-noop",
+      "path": "/interface/pptp-server/server",
+      "set_results": {
+        "authentication": {
+          "message": "",
+          "status": "!done",
+          "value": "mschap1,mschap2"
+        },
+        "default-profile": {
+          "message": "",
+          "status": "!done",
+          "value": "default-encryption"
+        },
+        "enabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        },
+        "keepalive-timeout": {
+          "message": "",
+          "status": "!done",
+          "value": "30"
+        },
+        "max-mru": {
+          "message": "",
+          "status": "!done",
+          "value": "1450"
+        },
+        "max-mtu": {
+          "message": "",
+          "status": "!done",
+          "value": "1450"
+        },
+        "mrru": {
+          "message": "",
+          "status": "!done",
+          "value": "disabled"
+        }
+      },
+      "singleton": true,
+      "writable": true
+    },
+    "queueTree": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*1000001",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/queue/tree",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "max-limit": {
+          "message": "value of max-limit contains invalid trailing characters",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "packet-mark": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "parent": {
+          "message": "failure: can not be parent for self",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "priority": {
+          "message": "",
+          "status": "!done",
+          "value": "1",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__queueTree"
+      },
+      "temp_full_keys": [
+        ".id",
+        "bucket-size",
+        "burst-limit",
+        "burst-threshold",
+        "burst-time",
+        "bytes",
+        "comment",
+        "disabled",
+        "dropped",
+        "invalid",
+        "limit-at",
+        "max-limit",
+        "name",
+        "packet-mark",
+        "packet-rate",
+        "packets",
+        "parent",
+        "priority",
+        "queue",
+        "queued-bytes",
+        "queued-packets",
+        "rate"
+      ],
+      "temp_full_sample": {
+        ".id": "*1000001",
+        "bucket-size": "0.1",
+        "burst-limit": "0",
+        "burst-threshold": "0",
+        "burst-time": "0s",
+        "bytes": "0",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dropped": "0",
+        "invalid": "true",
+        "limit-at": "0",
+        "max-limit": "0",
+        "name": "__wbprobe__queueTree",
+        "packet-mark": "",
+        "packet-rate": "0",
+        "packets": "0",
+        "parent": "*0",
+        "priority": "8",
+        "queue": "default-small",
+        "queued-bytes": "0",
+        "queued-packets": "0",
+        "rate": "0"
+      },
+      "writable": true
+    },
+    "routes": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*2",
+        "status": "!done"
+      },
+      "get": {
+        "count": 2,
+        "keys": [
+          ".id",
+          "active",
+          "connect",
+          "disabled",
+          "distance",
+          "dst-address",
+          "dynamic",
+          "gateway",
+          "gateway-status",
+          "pref-src",
+          "scope",
+          "static",
+          "target-scope",
+          "vrf-interface"
+        ],
+        "sample": {
+          ".id": "*30000001",
+          "active": "true",
+          "disabled": "false",
+          "distance": "1",
+          "dst-address": "0.0.0.0/0",
+          "dynamic": "true",
+          "gateway": "10.0.0.1",
+          "gateway-status": "10.0.0.1 reachable via  ether1",
+          "scope": "30",
+          "static": "true",
+          "target-scope": "10",
+          "vrf-interface": "ether1"
+        },
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/route",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "active": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "connect": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "distance": {
+          "message": "",
+          "status": "!done",
+          "value": "1",
+          "writable": true
+        },
+        "dst-address": {
+          "message": "",
+          "status": "!done",
+          "value": "10.254.254.1",
+          "writable": true
+        },
+        "dynamic": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "gateway": {
+          "message": "invalid value for argument gw:\r\n    invalid value for argument address\r\n    input does not match any value of interface\r",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "gateway-status": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "pref-src": {
+          "message": "invalid value for argument pref-src",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "routing-table": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "scope": {
+          "message": "",
+          "status": "!done",
+          "value": "1",
+          "writable": true
+        },
+        "static": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "target-scope": {
+          "message": "",
+          "status": "!done",
+          "value": "1",
+          "writable": true
+        },
+        "vrf-interface": {
+          "message": "input does not match any value of vrf-interface",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dst-address": "10.254.254.1/32",
+        "gateway": "10.254.254.1"
+      },
+      "temp_full_keys": [
+        ".id",
+        "active",
+        "comment",
+        "disabled",
+        "distance",
+        "dst-address",
+        "gateway",
+        "gateway-status",
+        "scope",
+        "static",
+        "target-scope"
+      ],
+      "temp_full_sample": {
+        ".id": "*2",
+        "active": "false",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "distance": "1",
+        "dst-address": "10.254.254.1/32",
+        "gateway": "10.254.254.1",
+        "gateway-status": "10.254.254.1 inactive",
+        "scope": "30",
+        "static": "true",
+        "target-scope": "10"
+      },
+      "writable": true
+    },
+    "schedulers": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*1",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/system/scheduler",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "interval": {
+          "message": "invalid time value for argument interval",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "on-event": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "start-date": {
+          "message": "invalid date",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "start-time": {
+          "message": "invalid value for argument start-time:\r\n    input does not match any value of startup\r\n    invalid time",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__schedulers"
+      },
+      "temp_full_keys": [
+        ".id",
+        "comment",
+        "disabled",
+        "interval",
+        "name",
+        "on-event",
+        "owner",
+        "policy",
+        "run-count",
+        "start-date",
+        "start-time"
+      ],
+      "temp_full_sample": {
+        ".id": "*1",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "interval": "0s",
+        "name": "__wbprobe__schedulers",
+        "on-event": "",
+        "owner": "Backspace",
+        "policy": "ftp,reboot,read,write,policy,test,password,sniff,sensitive,romon",
+        "run-count": "0",
+        "start-date": "dec/21/2026",
+        "start-time": "21:25:36"
+      },
+      "writable": true
+    },
+    "scripts": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*2",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/system/script",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "dont-require-permissions": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "last-started": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "owner": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "policy": {
+          "message": "input does not match any value of policy",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "run-count": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "source": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "name": "__wbprobe__scripts"
+      },
+      "temp_full_keys": [
+        ".id",
+        "comment",
+        "dont-require-permissions",
+        "invalid",
+        "name",
+        "owner",
+        "policy",
+        "run-count",
+        "source"
+      ],
+      "temp_full_sample": {
+        ".id": "*2",
+        "comment": "__wbprobe__",
+        "dont-require-permissions": "false",
+        "invalid": "true",
+        "name": "__wbprobe__scripts",
+        "owner": "Backspace",
+        "policy": "ftp,reboot,read,write,policy,test,password,sniff,sensitive,romon",
+        "run-count": "0",
+        "source": ""
+      },
+      "writable": true
+    },
+    "servicePorts": {
+      "add": {
+        "message": "no such command",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 9,
+        "keys": [
+          ".id",
+          "disabled",
+          "invalid",
+          "name",
+          "ports",
+          "sip-direct-media",
+          "sip-timeout"
+        ],
+        "sample": {
+          ".id": "*1",
+          "disabled": "false",
+          "invalid": "true",
+          "name": "ftp",
+          "ports": "21"
+        },
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/firewall/service-port",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__servicePor"
+      },
+      "writable": true
+    },
+    "servicePorts6": {
+      "add": {
+        "message": "no such command",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 9,
+        "keys": [
+          ".id",
+          "disabled",
+          "invalid",
+          "name",
+          "ports",
+          "sip-direct-media",
+          "sip-timeout"
+        ],
+        "sample": {
+          ".id": "*1",
+          "disabled": "false",
+          "invalid": "true",
+          "name": "ftp",
+          "ports": "21"
+        },
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/firewall/service-port",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__servicePor"
+      },
+      "writable": true
+    },
+    "services": {
+      "add": {
+        "message": "no such command",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 8,
+        "keys": [
+          ".id",
+          "address",
+          "certificate",
+          "disabled",
+          "invalid",
+          "name",
+          "port",
+          "tls-version"
+        ],
+        "sample": {
+          ".id": "*0",
+          "address": "",
+          "disabled": "false",
+          "invalid": "false",
+          "name": "telnet",
+          "port": "23"
+        },
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/ip/service",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__services"
+      },
+      "writable": true
+    },
+    "simpleQueues": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*2",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/queue/simple",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "limit-at": {
+          "message": "value of upload-limit-at contains invalid trailing characters",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "max-limit": {
+          "message": "value of upload-max-limit contains invalid trailing characters",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "priority": {
+          "message": "",
+          "status": "!done",
+          "value": "1",
+          "writable": true
+        },
+        "target": {
+          "message": "invalid value for argument target:\r\n    input does not match any value of target-interface\r\n    invalid value for argume",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__simpleQueu",
+        "target": "10.254.254.1/32"
+      },
+      "temp_full_keys": [
+        ".id",
+        "bucket-size",
+        "burst-limit",
+        "burst-threshold",
+        "burst-time",
+        "bytes",
+        "comment",
+        "disabled",
+        "dropped",
+        "dynamic",
+        "invalid",
+        "limit-at",
+        "max-limit",
+        "name",
+        "packet-marks",
+        "packet-rate",
+        "packets",
+        "parent",
+        "priority",
+        "queue",
+        "queued-bytes",
+        "queued-packets",
+        "rate",
+        "target",
+        "total-bytes",
+        "total-dropped",
+        "total-packet-rate",
+        "total-packets",
+        "total-queued-bytes",
+        "total-queued-packets",
+        "total-rate"
+      ],
+      "temp_full_sample": {
+        ".id": "*2",
+        "bucket-size": "0.1/0.1",
+        "burst-limit": "0/0",
+        "burst-threshold": "0/0",
+        "burst-time": "0s/0s",
+        "bytes": "0/0",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "dropped": "0/0",
+        "dynamic": "false",
+        "invalid": "true",
+        "limit-at": "0/0",
+        "max-limit": "0/0",
+        "name": "__wbprobe__simpleQueu",
+        "packet-marks": "",
+        "packet-rate": "0/0",
+        "packets": "0/0",
+        "parent": "none",
+        "priority": "8/8",
+        "queue": "default-small/default-small",
+        "queued-bytes": "0/0",
+        "queued-packets": "0/0",
+        "rate": "0/0",
+        "target": "10.254.254.1/32",
+        "total-bytes": "0",
+        "total-dropped": "0",
+        "total-packet-rate": "0",
+        "total-packets": "0",
+        "total-queued-bytes": "0",
+        "total-queued-packets": "0",
+        "total-rate": "0"
+      },
+      "writable": true
+    },
+    "sstpClients": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*E",
+        "status": "!done"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/sstp-client",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "add-default-route": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "add-sni": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "authentication": {
+          "message": "",
+          "status": "!done",
+          "value": "pap",
+          "writable": true
+        },
+        "certificate": {
+          "message": "",
+          "status": "!done",
+          "value": "none",
+          "writable": true
+        },
+        "ciphers": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "connect-to": {
+          "message": "failure: bad address or dns name",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "dial-on-demand": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "disabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "http-proxy": {
+          "message": "failure: bad proxy address or dns name",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "hw-crypto": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "false",
+          "writable": false
+        },
+        "keepalive-timeout": {
+          "message": "input does not match any value of keepalive-timeout",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "max-mru": {
+          "message": "value of max-mru out of range (512..65535)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "max-mtu": {
+          "message": "value of max-mtu out of range (512..65535)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "mrru": {
+          "message": "value of mrru out of range (1500..16384)",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "password": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "pfs": {
+          "message": "",
+          "status": "!done",
+          "value": "no",
+          "writable": true
+        },
+        "port": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "profile": {
+          "message": "input does not match any value of profile",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "proxy-port": {
+          "message": "unknown parameter",
+          "status": "!trap",
+          "value": "1",
+          "writable": false
+        },
+        "tls-version": {
+          "message": "",
+          "status": "!done",
+          "value": "any",
+          "writable": true
+        },
+        "user": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "verify-server-address-from-certificate": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        },
+        "verify-server-certificate": {
+          "message": "",
+          "status": "!done",
+          "value": "false",
+          "writable": true
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "connect-to": "10.254.254.1",
+        "disabled": "true",
+        "name": "__wbprobe__sstpClient",
+        "user": "__wbprobe__user"
+      },
+      "temp_full_keys": [
+        ".id",
+        "add-default-route",
+        "authentication",
+        "certificate",
+        "comment",
+        "connect-to",
+        "dial-on-demand",
+        "disabled",
+        "http-proxy",
+        "keepalive-timeout",
+        "max-mru",
+        "max-mtu",
+        "mrru",
+        "name",
+        "password",
+        "pfs",
+        "profile",
+        "running",
+        "tls-version",
+        "user",
+        "verify-server-address-from-certificate",
+        "verify-server-certificate"
+      ],
+      "temp_full_sample": {
+        ".id": "*E",
+        "add-default-route": "false",
+        "authentication": "pap,chap,mschap1,mschap2",
+        "certificate": "none",
+        "comment": "__wbprobe__",
+        "connect-to": "10.254.254.1:443",
+        "dial-on-demand": "false",
+        "disabled": "true",
+        "http-proxy": "0.0.0.0:443",
+        "keepalive-timeout": "60",
+        "max-mru": "1500",
+        "max-mtu": "1500",
+        "mrru": "disabled",
+        "name": "__wbprobe__sstpClient",
+        "password": "",
+        "pfs": "false",
+        "profile": "default",
+        "running": "false",
+        "tls-version": "any",
+        "user": "__wbprobe__user",
+        "verify-server-address-from-certificate": "true",
+        "verify-server-certificate": "false"
+      },
+      "writable": true
+    },
+    "sstpServers": {
+      "get": {
+        "count": 1,
+        "keys": [
+          "authentication",
+          "certificate",
+          "default-profile",
+          "enabled",
+          "force-aes",
+          "keepalive-timeout",
+          "max-mru",
+          "max-mtu",
+          "mrru",
+          "pfs",
+          "port",
+          "tls-version",
+          "verify-client-certificate"
+        ],
+        "sample": {
+          "authentication": "pap,chap,mschap1,mschap2",
+          "certificate": "none",
+          "default-profile": "default",
+          "enabled": "false",
+          "force-aes": "false",
+          "keepalive-timeout": "60",
+          "max-mru": "1500",
+          "max-mtu": "1500",
+          "mrru": "disabled",
+          "pfs": "false",
+          "port": "443",
+          "tls-version": "any",
+          "verify-client-certificate": "false"
+        },
+        "status": "!done"
+      },
+      "mode": "singleton-set-noop",
+      "path": "/interface/sstp-server/server",
+      "set_results": {
+        "authentication": {
+          "message": "",
+          "status": "!done",
+          "value": "pap,chap,mschap1,mschap2"
+        },
+        "certificate": {
+          "message": "",
+          "status": "!done",
+          "value": "none"
+        },
+        "ciphers": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "default-profile": {
+          "message": "",
+          "status": "!done",
+          "value": "default"
+        },
+        "enabled": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        },
+        "force-aes": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        },
+        "keepalive-timeout": {
+          "message": "",
+          "status": "!done",
+          "value": "60"
+        },
+        "max-mru": {
+          "message": "",
+          "status": "!done",
+          "value": "1500"
+        },
+        "max-mtu": {
+          "message": "",
+          "status": "!done",
+          "value": "1500"
+        },
+        "mrru": {
+          "message": "",
+          "status": "!done",
+          "value": "disabled"
+        },
+        "pfs": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        },
+        "port": {
+          "message": "",
+          "status": "!done",
+          "value": "443"
+        },
+        "tls-version": {
+          "message": "",
+          "status": "!done",
+          "value": "any"
+        },
+        "verify-client-certificate": {
+          "message": "",
+          "status": "!done",
+          "value": "false"
+        }
+      },
+      "singleton": true,
+      "writable": true
+    },
+    "systemPackage": {
+      "get": {
+        "count": 14,
+        "keys": [
+          ".id",
+          "build-time",
+          "bundle",
+          "disabled",
+          "git-commit",
+          "name",
+          "scheduled",
+          "version"
+        ],
+        "sample": {
+          ".id": "*1",
+          "build-time": "sep/16/2026 13:05:51",
+          "disabled": "false",
+          "git-commit": "9bad08a359113cc4490bffd408f5f55f84390ab9",
+          "name": "option",
+          "scheduled": "",
+          "version": "6.49.22"
+        },
+        "status": "!done"
+      },
+      "mode": "get-only",
+      "path": "/system/package",
+      "set_results": {},
+      "singleton": false,
+      "writable": false
+    },
+    "userGroups": {
+      "add": {
+        "message": "",
+        "ok": true,
+        "ret": "*5",
+        "status": "!done"
+      },
+      "get": {
+        "count": 3,
+        "keys": [
+          ".id",
+          "name",
+          "policy",
+          "skin"
+        ],
+        "sample": {
+          ".id": "*1",
+          "name": "read",
+          "policy": "local,telnet,ssh,reboot,read,test,winbox,password,web,sniff,sensitive,api,romon,tikapp,!ftp,!write,!policy,!dude",
+          "skin": "default"
+        },
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/user/group",
+      "remove": {
+        "message": "",
+        "residue_after_cleanup": 0,
+        "status": "!done"
+      },
+      "set_results": {
+        "comment": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__",
+          "writable": true
+        },
+        "name": {
+          "message": "",
+          "status": "!done",
+          "value": "__wbprobe__n",
+          "writable": true
+        },
+        "policy": {
+          "message": "input does not match any value of policy",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        },
+        "skin": {
+          "message": "input does not match any value of skin",
+          "status": "!trap",
+          "value": "__wbprobe__",
+          "writable": false
+        }
+      },
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "name": "__wbprobe__userGroups"
+      },
+      "temp_full_keys": [
+        ".id",
+        "comment",
+        "name",
+        "policy",
+        "skin"
+      ],
+      "temp_full_sample": {
+        ".id": "*5",
+        "comment": "__wbprobe__",
+        "name": "__wbprobe__userGroups",
+        "policy": "!local,!telnet,!ssh,!ftp,!reboot,!read,!write,!policy,!test,!winbox,!password,!web,!sniff,!sensitive,!api,!romon,!dude,!tikapp",
+        "skin": "default"
+      },
+      "writable": true
+    },
+    "users": {
+      "add": {
+        "message": "failure: invalid user group",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 2,
+        "keys": [
+          ".id",
+          "address",
+          "comment",
+          "disabled",
+          "expired",
+          "group",
+          "last-logged-in",
+          "name"
+        ],
+        "sample": {
+          ".id": "*1",
+          "address": "",
+          "comment": "system default user",
+          "disabled": "false",
+          "expired": "false",
+          "group": "full",
+          "last-logged-in": "dec/21/2026 21:20:59",
+          "name": "admin"
+        },
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/user",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__users"
+      },
+      "writable": true
+    },
+    "vethIfaces": {
+      "add": {
+        "message": "no such command or directory (veth)",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!trap"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/veth",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__vethIfaces"
+      },
+      "writable": true
+    },
+    "vlanIfaces": {
+      "add": {
+        "message": "failure: vlan-id bad",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!done"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/vlan",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__vlanIfaces"
+      },
+      "writable": true
+    },
+    "wgPeers": {
+      "add": {
+        "message": "no such command or directory (wireguard)",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!trap"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/wireguard/peers",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "allowed-address": "10.254.254.1/32",
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__wgPeers"
+      },
+      "writable": true
+    },
+    "wifi": {
+      "add": {
+        "message": "no such command or directory (wifi)",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!trap"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/wifi",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__wifi"
+      },
+      "writable": true
+    },
+    "wifiCap": {
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!trap"
+      },
+      "mode": "singleton-set-noop",
+      "path": "/interface/wifi/cap",
+      "set_results": {
+        "bridge": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "capsman-addresses": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "capsman-names": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "certificate": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "discovery-interface": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "enabled": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "interfaces": {
+          "reason": "not-in-print",
+          "status": "skip"
+        },
+        "static-virtual": {
+          "reason": "not-in-print",
+          "status": "skip"
+        }
+      },
+      "singleton": true,
+      "writable": true
+    },
+    "wifiConfig": {
+      "add": {
+        "message": "no such command or directory (wifi)",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!trap"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/wifi/configuration",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__wifiConfig"
+      },
+      "writable": true
+    },
+    "wifiProv": {
+      "add": {
+        "message": "no such command or directory (wifi)",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!trap"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/wifi/provisioning",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__wifiProv"
+      },
+      "writable": true
+    },
+    "wifiReg": {
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!trap"
+      },
+      "mode": "get-only",
+      "path": "/interface/wifi/registration-table",
+      "set_results": {},
+      "singleton": false,
+      "writable": false
+    },
+    "wifiRemote": {
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!trap"
+      },
+      "mode": "get-only",
+      "path": "/interface/wifi/capsman/remote-cap",
+      "set_results": {},
+      "singleton": false,
+      "writable": false
+    },
+    "wireguard": {
+      "add": {
+        "message": "no such command or directory (wireguard)",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!trap"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/wireguard",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "comment": "__wbprobe__",
+        "disabled": "true",
+        "name": "__wbprobe__wireguard"
+      },
+      "writable": true
+    },
+    "wirelessSec": {
+      "add": {
+        "message": "no such command or directory (wifi)",
+        "ok": false,
+        "status": "!trap"
+      },
+      "get": {
+        "count": 0,
+        "keys": [],
+        "sample": {},
+        "status": "!trap"
+      },
+      "mode": "add-set-remove",
+      "path": "/interface/wifi/security",
+      "set_results": {},
+      "singleton": false,
+      "temp_body": {
+        "name": "__wbprobe__wirelessSe"
+      },
+      "writable": true
+    }
+  }
+}

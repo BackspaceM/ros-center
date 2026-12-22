@@ -35,7 +35,7 @@
   };
   const PAGE_SIZE = 12;
 
-  const R = { section: 'identity', q: '', chip: 'all', page: 1, data: {}, err: {}, loadedAt: 0, loading: false, interfaces: [] };
+  const R = { section: 'identity', q: '', chip: 'all', page: 1, data: {}, err: {}, loadedAt: 0, loading: false, softSig: '', interfaces: [] };
 
   /* ---------- 基础工具 ---------- */
   function sectionDef(sec) { return ((state.schema && state.schema.sections) || []).find((s) => s.id === sec) || null; }
@@ -51,13 +51,6 @@
   function findRow(sec, id) { return rows(sec).find((r) => String(r['.id']) === String(id)) || null; }
   function isOn(r) { return !boolOn(r && r.disabled); }
   function tabLabel(sec) { const t = TABS.find((x) => x[0] === sec); return t ? L(t[1], t[2]) : secTitle(sec); }
-  function relTime(ts) {
-    if (!ts) return '—';
-    const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-    if (s < 2) return L('刚刚', 'just now');
-    if (s < 60) return s + L(' 秒前', 's ago');
-    return Math.round(s / 60) + L(' 分钟前', 'min ago');
-  }
   function say(msg, kind) {
     const u = window.UI;
     if (u && typeof u.toast === 'function') u.toast(msg, kind || 'ok');
@@ -115,9 +108,9 @@
   }
 
   /* ---------- 真实数据读取 ---------- */
-  async function loadAll(force) {
+  async function loadAll(force, soft, ctx) {
     if (R.loading) return;
-    if (!force && R.loadedAt && Date.now() - R.loadedAt < 8000) { safePaint(); return; }
+    if (!force && R.loadedAt && Date.now() - R.loadedAt < 8000) { safePaint(soft, ctx); return; }
     R.loading = true;
     const results = await Promise.all(SECTIONS.map((s) => api('/api/config?section=' + encodeURIComponent(s)).then((d) => {
       const list = (d && d.rows) || [];
@@ -131,11 +124,24 @@
     });
     R.loadedAt = Date.now();
     R.loading = false;
-    if (SECTIONS.indexOf(state.section) >= 0) safePaint();
+    if (SECTIONS.indexOf(state.section) >= 0 && (!ctx || ctx.isCurrent())) safePaint(soft, ctx);
   }
-  function safePaint() {
+  /* 当前页全部数据签名：定时刷新未变则不重建 DOM */
+  function dataSig() {
+    return SECTIONS.map((s) => {
+      const rs = rows(s);
+      return s + ':' + rs.length + ':' + rs.map((r) => JSON.stringify(r)).join('|');
+    }).join('#');
+  }
+  function safePaint(soft, ctx) {
+    if (ctx && !ctx.isCurrent()) return;
     const ae = document.activeElement, c = $('content');
     if (ae && c && c.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+    if (soft) {
+      const sig = dataSig();
+      if (sig === R.softSig) return;
+      R.softSig = sig;
+    }
     paint();
   }
 
@@ -317,22 +323,8 @@
       k, render, l: k === 'disabled' ? L('状态', 'Status') : colLabel(sec, k, zh, en),
     }));
   }
-  /* 相对时间：把绝对时间翻成"22 分钟前 / 31 天前"，无法解析则原样返回 */
-  function relTime(v) {
-    const s = String(v == null ? '' : v).trim();
-    if (!s) return '—';
-    const t = Date.parse(s.replace(' ', 'T'));
-    if (!Number.isFinite(t)) return s;
-    const diff = Date.now() - t;
-    if (diff < 0) return s;
-    const mins = Math.floor(diff / 60000);
-    if (mins < 1) return L('刚刚', 'Just now');
-    if (mins < 60) return mins + L(' 分钟前', ' min ago');
-    const hours = Math.floor(mins / 60);
-    if (hours < 24) return hours + L(' 小时前', ' h ago');
-    const days = Math.floor(hours / 24);
-    return days + L(' 天前', ' days ago');
-  }
+  /* 相对时间口径统一由 PageRuntime.relTime 提供，保留双语 */
+  function relTime(v) { return window.PageRuntime.relTime(v, L); }
   /* 计划任务：RouterOS interval（1d / 00:05:00 / 5m30s）翻中文 */
   function intervalSec(s) {
     const t = String(s || '').trim();
@@ -710,24 +702,16 @@
   function repaintPanel() {
     const host = document.querySelector('.ui-v2 .content.pg-sys .tab-panel');
     if (!host) return;
-    host.innerHTML = panelBody(R.section);
+    window.PageRuntime.patch(host, panelBody(R.section), { source: 'sys:panel' });
     bindSearch();
-  }
-  function scrollActiveTab() {
-    const bar = document.querySelector('.ui-v2 .content.pg-sys .panel-tabs');
-    const on = bar && bar.querySelector('.panel-tab.on');
-    if (!bar || !on || bar.scrollWidth <= bar.clientWidth || R.scrolledTab === R.section) return;
-    R.scrolledTab = R.section;
-    const br = bar.getBoundingClientRect(), or = on.getBoundingClientRect();
-    bar.scrollLeft = Math.max(0, bar.scrollLeft + (or.left - br.left) - (br.width - or.width) / 2);
   }
   function paint() {
     const c = $('content');
     if (!c || SECTIONS.indexOf(state.section) < 0) return;
     c.className = 'content dash pg-dhcp pg-sys';
-    c.innerHTML = html();
+    window.PageRuntime.patch(c, html(), { source: 'sys:paint' });
     bindSearch();
-    scrollActiveTab();
+    R.softSig = dataSig();
   }
   function goSection(sec) {
     if (SECTIONS.indexOf(sec) < 0) return;
@@ -802,7 +786,12 @@
       };
     }
     if (SECTIONS.indexOf(state.section) >= 0 && $('content')) { R.section = state.section; paint(); loadAll(false); }
-    setInterval(() => { if (SECTIONS.indexOf(state.section) >= 0 && !document.hidden && !(window.__uiShouldDeferRefresh && window.__uiShouldDeferRefresh())) loadAll(true); }, 8000);
+    window.PageRuntime.register({
+      id: 'systemV3',
+      sections: SECTIONS,
+      defer: true,
+      poll: { interval: 8000, run: (ctx) => loadAll(true, true, ctx) }
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
 })();

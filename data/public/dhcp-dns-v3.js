@@ -45,7 +45,7 @@
 
   const R = {
     section: 'dhcpLeases', q: '', chip: 'all', page: 1,
-    data: {}, err: {}, loadedAt: 0, loading: false,
+    data: {}, err: {}, loadedAt: 0, loading: false, softSig: '',
     interfaces: [], pools: [],
   };
 
@@ -224,9 +224,9 @@
   }
 
   /* ---------- 真实数据读取 ---------- */
-  async function loadAll(force) {
+  async function loadAll(force, soft, ctx) {
     if (R.loading) return;
-    if (!force && R.loadedAt && Date.now() - R.loadedAt < 8000) { safePaint(); return; }
+    if (!force && R.loadedAt && Date.now() - R.loadedAt < 8000) { safePaint(soft, ctx); return; }
     R.loading = true;
     const all = SECTIONS.concat(['pools']);
     const [results] = await Promise.all([
@@ -253,12 +253,25 @@
       const d = await loadInterfacesData();
       R.interfaces = uniq(((d && d.rows) || []).map((r) => r.name));
     } catch (e) { /* ignore */ }
-    if (SECTIONS.indexOf(state.section) >= 0) safePaint();
+    if (SECTIONS.indexOf(state.section) >= 0 && (!ctx || ctx.isCurrent())) safePaint(soft, ctx);
   }
-  function safePaint() {
+  /* 当前页全部数据签名：定时刷新时数据未变则完全不重建 DOM，消除闪烁 */
+  function dataSig() {
+    return SECTIONS.map((s) => {
+      const rs = rows(s);
+      return s + ':' + rs.length + ':' + rs.map((r) => JSON.stringify(r)).join('|');
+    }).join('#');
+  }
+  function safePaint(soft, ctx) {
+    if (ctx && !ctx.isCurrent()) return;
     const ae = document.activeElement, c = $('content');
     /* 自动刷新不打断用户正在输入的搜索框 */
     if (ae && c && c.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+    if (soft) {
+      const sig = dataSig();
+      if (sig === R.softSig) return; /* 数据未变，跳过整页重建 */
+      R.softSig = sig;
+    }
     paint();
   }
 
@@ -1113,26 +1126,16 @@
   function repaintPanel() {
     const host = document.querySelector('.ui-v2 .content.pg-dhcp .tab-panel');
     if (!host) return;
-    host.innerHTML = panelBody(R.section);
+    window.PageRuntime.patch(host, panelBody(R.section), { source: 'dhcp:panel' });
     bindSearch();
-  }
-  function scrollActiveTab() {
-    const bar = document.querySelector('.ui-v2 .content.pg-dhcp .panel-tabs');
-    const on = bar && bar.querySelector('.panel-tab.on');
-    if (!bar || !on || bar.scrollWidth <= bar.clientWidth || R.scrolledTab === R.section) return;
-    /* 当前分类变化时居中（如选项集），后面的静态 DNS / DNS 服务随之进入可视区；
-       自动刷新不重复滚动，避免打断用户手动滑动 */
-    R.scrolledTab = R.section;
-    const br = bar.getBoundingClientRect(), or = on.getBoundingClientRect();
-    bar.scrollLeft = Math.max(0, bar.scrollLeft + (or.left - br.left) - (br.width - or.width) / 2);
   }
   function paint() {
     const c = $('content');
     if (!c || SECTIONS.indexOf(state.section) < 0) return;
     c.className = 'content dash pg-dhcp';
-    c.innerHTML = html();
+    window.PageRuntime.patch(c, html(), { source: 'dhcp:paint' });
     bindSearch();
-    scrollActiveTab();
+    R.softSig = dataSig();
   }
   function goSection(sec) {
     if (SECTIONS.indexOf(sec) < 0) return;
@@ -1212,7 +1215,12 @@
       };
     }
     if (SECTIONS.indexOf(state.section) >= 0 && $('content')) { R.section = state.section; paint(); loadAll(false); }
-    setInterval(() => { if (SECTIONS.indexOf(state.section) >= 0 && !document.hidden && !(window.__uiShouldDeferRefresh && window.__uiShouldDeferRefresh())) loadAll(true); }, 8000);
+    window.PageRuntime.register({
+      id: 'dhcpDns',
+      sections: SECTIONS,
+      defer: true,
+      poll: { interval: 8000, run: (ctx) => loadAll(true, true, ctx) }
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
 })();

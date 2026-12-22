@@ -91,11 +91,11 @@
       if (rw) rw.textContent = (s.wanIface || '—') + ' · ' + (val('qsMode') || 'pppoe').toUpperCase();
       if (rl) rl.textContent = s.lanCidr || '—';
       const warns = d.warnings || [];
-      $('qsWarn').innerHTML = warns.length
+      PageRuntime.patch($('qsWarn'), warns.length
         ? `<b>${esc(L('注意事项', 'Notes'))}</b><ul>${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`
-        : '';
+        : '');
       $('qsWarn').style.display = warns.length ? '' : 'none';
-      $('qsResult').innerHTML = '';
+      PageRuntime.patch($('qsResult'), '');
     } catch (e) {
       box.textContent = '// ' + (e.message || L('预览失败', 'preview failed'));
       $('qsSteps').textContent = '';
@@ -132,7 +132,7 @@
       ...(r.warnings || []).slice(0, 8).map((w) => '· ' + w),
     ].filter(Boolean);
     box.className = 'qs-result ' + kind;
-    box.innerHTML = `<b>${esc(r.ok ? L('执行完成', 'Done') : L('执行结果', 'Result'))}</b><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+    PageRuntime.patch(box, `<b>${esc(r.ok ? L('执行完成', 'Done') : L('执行结果', 'Result'))}</b><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`);
   }
 
   function apply() {
@@ -167,8 +167,8 @@
     const head = `<div class="qs-combo-head">${esc(L('来自', 'From'))} <b>${esc(devName)}</b>${live ? '' : ' · ' + esc(L('未连接，显示常用接口', 'Offline — common ports'))}</div>`;
     /* 只填接口类 combo；DNS 等固定选项的菜单不要覆盖 */
     document.querySelectorAll('[data-combo-menu="qsWan"], [data-combo-menu="qsLan"], [data-combo-menu="advWan"]').forEach((menu) => {
-      menu.innerHTML = head + (all.map((n) => `<button type="button" class="qs-combo-opt" data-val="${esc(n)}">${esc(n)}</button>`).join('')
-        || `<div class="qs-combo-empty">${esc(L('没有扫描到接口，可直接输入', 'No interfaces found — type a name'))}</div>`);
+      PageRuntime.patch(menu, head + (all.map((n) => `<button type="button" class="qs-combo-opt" data-val="${esc(n)}">${esc(n)}</button>`).join('')
+        || `<div class="qs-combo-empty">${esc(L('没有扫描到接口，可直接输入', 'No interfaces found — type a name'))}</div>`));
     });
   }
 
@@ -991,6 +991,7 @@
       }
       result.forEach((el, i) => { el.style.order = String(i); });
     };
+    window.__qsArrangeAdv = arrangeAdv;
     /* 一键应用：只下发真正的 ROS 命令（以 / 开头），剔除所有 # 说明、
        备份提示、safe-mode 回滚提示——那些是给人看的，ROS 脚本里多余。
        一次性交给 RouterOS 原生脚本执行，支持 [find] / :if 等语法。 */
@@ -1075,7 +1076,7 @@
           setDelHidden(r.querySelector('.qs-rule-del'), rows.length <= 1);
         });
       };
-      if (!box.querySelector('.qs-rule-row')) box.insertAdjacentHTML('beforeend', rowWrap(rowHtml));
+      if (!box.querySelector('.qs-rule-row')) PageRuntime.append(box, rowWrap(rowHtml));
       syncDel();
       if (add) add.onclick = () => {
         const first = box.querySelector('.qs-rule-row');
@@ -1396,14 +1397,14 @@
         const rows = sgBox.querySelectorAll('.qs-rule-row');
         rows.forEach((r) => setDelHidden(r.querySelector('.qs-rule-del'), rows.length <= 1));
       };
-      if (!sgBox.querySelector('.qs-rule-row')) sgBox.insertAdjacentHTML('beforeend', sgWrap(sgRowHtml()));
+      if (!sgBox.querySelector('.qs-rule-row')) PageRuntime.append(sgBox, sgWrap(sgRowHtml()));
       sgBox.querySelectorAll('.qs-rule-row').forEach(syncSgRow);
       sgCountRefresh(); sgSyncDel();
       sgBox.onchange = (e) => {
         if (e.target.classList.contains('g-type') || e.target.classList.contains('g-traffic')) syncSgRow(e.target.closest('.qs-rule-row'));
       };
       if ($('sgAdd')) $('sgAdd').onclick = () => {
-        sgBox.insertAdjacentHTML('beforeend', sgWrap(sgRowHtml()));
+        PageRuntime.append(sgBox, sgWrap(sgRowHtml()));
         const rows = sgBox.querySelectorAll('.qs-rule-row');
         syncSgRow(rows[rows.length - 1]); renumber(sgBox); sgCountRefresh(); sgSyncDel();
       };
@@ -1447,7 +1448,7 @@
           });
         });
         if (!added.length) { toast(L('CSV 没有可导入的行', 'No importable rows in CSV'), 'err'); return; }
-        sgBox.innerHTML = added.map((d) => sgWrap(sgRowHtml(d))).join('');
+        PageRuntime.patch(sgBox, added.map((d) => sgWrap(sgRowHtml(d))).join(''));
         sgBox.querySelectorAll('.qs-rule-row').forEach(syncSgRow);
         renumber(sgBox); sgCountRefresh(); sgSyncDel();
         toast(L(`已导入 ${added.length} 个分组`, `Imported ${added.length} groups`), 'ok');
@@ -1674,7 +1675,7 @@
     </div>${help ? `<div class="form-hint">${esc(help)}</div>` : ''}`;
     };
     $('content').className = 'content dash pg-quickset';
-    $('content').innerHTML = `
+    PageRuntime.patch($('content'), `
       <div class="page-head">
         <div><h1>${esc(L('快速配置', 'Quick setup'))}</h1></div>
       </div>
@@ -2043,7 +2044,7 @@ ether2,198.51.100.1</textarea>
             ${extraCardsHtml(ALL_EXTRA.filter((m) => m.id !== 'tgw' && m.id !== 'subeg'))}
           </div>
         </div>
-      </section>`;
+      </section>`);
 
     /* 接入类型卡片 → 同步隐藏的 select（collect 依赖 qsMode） */
     document.querySelectorAll('input[name="qsModeRadio"]').forEach((r) => {
@@ -2129,7 +2130,7 @@ ether2,198.51.100.1</textarea>
         btn.setAttribute('aria-expanded', open ? 'true' : 'false');
         body.hidden = !open;
         if (tool) tool.classList.toggle('open', open);
-        arrangeAdv();
+        if (typeof window.__qsArrangeAdv === 'function') window.__qsArrangeAdv();
       };
     });
     /* 步骤导航 */

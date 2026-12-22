@@ -39,14 +39,14 @@
     const buttons = actionList.map((b, i) => b
       ? `<button class="ui-btn ${esc(b.kind || '')}" type="button" data-btn="${i}">${esc(b.label || '')}</button>`
       : '').join('');
-    backdrop.innerHTML = `<div class="ui-modal${o.wide ? ' wide' : ''}" role="dialog" aria-modal="true">
+    PageRuntime.patch(backdrop, `<div class="ui-modal${o.wide ? ' wide' : ''}" role="dialog" aria-modal="true">
       <div class="ui-modal-head">
         <div><h3>${esc(o.title || '')}</h3>${o.sub ? `<p>${esc(o.sub)}</p>` : ''}</div>
         <button class="ui-x" type="button" data-ui-close data-close aria-label="Close">×</button>
       </div>
       <div class="ui-modal-body">${o.body || ''}</div>
       <div class="ui-modal-foot">${o.footLeft ? `<span class="ui-foot-left">${esc(o.footLeft)}</span>` : ''}${o.foot || ''}${buttons}</div>
-    </div>`;
+    </div>`);
     document.body.appendChild(backdrop);
     document.body.classList.add('ui-modal-open');
     /* 点弹窗外（遮罩空白处）关闭；点弹窗内容不关闭；✕/取消/ESC 亦可关闭 */
@@ -204,7 +204,7 @@
         ${it.checkSlot ? `<span class="ui-check">${it.checked ? '✓' : ''}</span>` : it.dot ? `<span class="ui-mi-dot ${esc(it.dot)}"></span>` : it.icon ? `<svg class="i" style="width:14px;height:14px"><use href="#${esc(it.icon)}"/></svg>` : ''}
         ${main}${it.badge ? `<span class="ui-k">${esc(it.badge)}</span>` : it.key ? `<span class="ui-k">${esc(it.key)}</span>` : ''}${it.checked && !it.checkSlot ? '<svg class="i ui-mi-check" style="width:14px;height:14px"><use href="#i-check"/></svg>' : ''}</button>`;
     }).join('');
-    menuEl.innerHTML = (o.head || '') + rows;
+    PageRuntime.patch(menuEl, (o.head || '') + rows);
     if (o.wide) menuEl.classList.add('ui-menu-wide');
     document.body.appendChild(menuEl);
     const mw = menuEl.offsetWidth, mh = menuEl.offsetHeight;
@@ -263,10 +263,10 @@
     const icon = { success: 'i-check', ok: 'i-check', warn: 'i-alert', danger: 'i-alert', error: 'i-alert', info: 'i-bell' }[kind] || 'i-bell';
     const el = document.createElement('div');
     el.className = 'ui-toast toast-' + (kind || 'info');
-    el.innerHTML = `<span class="ui-toast-ico"><svg class="i" aria-hidden="true"><use href="#${icon}"/></svg></span>
+    PageRuntime.patch(el, `<span class="ui-toast-ico"><svg class="i" aria-hidden="true"><use href="#${icon}"/></svg></span>
       <div class="ui-toast-copy"><b>${esc(title)}</b>${desc ? `<p>${esc(desc)}</p>` : ''}</div>
       <button class="ui-toast-x" type="button" aria-label="Close">×</button>
-      <span class="ui-toast-progress"></span>`;
+      <span class="ui-toast-progress"></span>`);
     const dismiss = () => { if (!el.isConnected) return; el.classList.add('is-out'); setTimeout(() => el.remove(), 200); };
     el.querySelector('.ui-toast-x').onclick = dismiss;
     toastWrap.appendChild(el);

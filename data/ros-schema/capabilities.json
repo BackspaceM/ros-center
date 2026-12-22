@@ -1,0 +1,392 @@
+{
+  "capabilities": {
+    "api-8728": {
+      "note": "RouterOS API service; available on both generations.",
+      "versions": [
+        "6.x",
+        "7.x"
+      ]
+    },
+    "doh": {
+      "note": "DoH client fields; use-doh-server/verify-doh-cert present in v6 6.49.22, extra doh-* tuning fields are v7 only.",
+      "sections": [
+        "dns"
+      ],
+      "versions": [
+        "6.x",
+        "7.x"
+      ]
+    },
+    "rest-api": {
+      "note": "REST /rest endpoint; v7 only and returns non-default fields only.",
+      "versions": [
+        "7.x"
+      ]
+    },
+    "v7-fields": {
+      "note": "Fields absent on ROS v6 6.49.22, confirmed by full WRITE probe.",
+      "versions": [
+        "7.x"
+      ]
+    },
+    "v7-sections": {
+      "note": "Whole paths absent on ROS v6 6.49.22 (wifi, wireguard, veth).",
+      "versions": [
+        "7.x"
+      ]
+    }
+  },
+  "fieldRules": [
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "comment",
+        "vrf"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "interfaces"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "vrf"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "ipAddresses"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "auto-link-local",
+        "vrf"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "ipv6Addresses"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "add-dns-entries-suffix",
+        "address-lists",
+        "comment",
+        "use-reconfigure"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "dhcpServers"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "agent-circuit-id",
+        "agent-remote-id",
+        "host-name",
+        "routes"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "dhcpLeases"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "comment",
+        "force"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "dhcpOptions"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "address-list-extra-time",
+        "doh-max-concurrent-queries",
+        "doh-max-server-connections",
+        "doh-timeout",
+        "mdns-repeat-ifaces",
+        "vrf"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "dns"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "routing-table"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "routes"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "comment",
+        "vrf"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "arp"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "comment",
+        "port",
+        "protocol"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "servicePorts"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "connection-nat-state"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "firewall6Filter"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "comment",
+        "port",
+        "protocol"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "servicePorts6"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "disabled",
+        "enable-tun-ipv6",
+        "ipv6-prefix-len",
+        "name",
+        "protocol",
+        "push-routes",
+        "push-routes-ipv6",
+        "redirect-gateway",
+        "reneg-sec",
+        "tls-version",
+        "tun-server-ipv6",
+        "user-auth-method",
+        "vrf"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "ovpnServers"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "ciphers"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "sstpServers"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "protocol",
+        "route-nopull",
+        "tls-version"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "ovpnClients"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "add-sni",
+        "ciphers",
+        "port",
+        "proxy-port"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "sstpClients"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "l2tp-proto-version",
+        "l2tpv3-digest-hash",
+        "random-source-port"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "l2tpClients"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "accept-proto-version",
+        "accept-pseudowire-type",
+        "l2tpv3-circuit-id",
+        "l2tpv3-cookie-length",
+        "l2tpv3-digest-hash"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "l2tpServers"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "freq-drift",
+        "servers",
+        "vrf"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "ntp"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "back-to-home-vpn",
+        "public-address"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "cloud"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "password"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "users"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "available-from",
+        "comment",
+        "max-sessions",
+        "proto",
+        "vrf"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "services"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "last-started"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "scripts"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "fields": [
+        "enabled"
+      ],
+      "introducedIn": 7,
+      "note": "Fields absent on ROS v6 (6.49.22 write probe).",
+      "sections": [
+        "systemPackage"
+      ]
+    },
+    {
+      "capability": "v7-sections",
+      "fields": [],
+      "hideSection": true,
+      "introducedIn": 7,
+      "note": "Paths do not exist on ROS v6 (6.49.22 probe).",
+      "sections": [
+        "capsmanCtl",
+        "vethIfaces",
+        "wgPeers",
+        "wifi",
+        "wifiCap",
+        "wifiConfig",
+        "wifiProv",
+        "wifiReg",
+        "wifiRemote",
+        "wireguard",
+        "wirelessSec"
+      ]
+    },
+    {
+      "capability": "v7-fields",
+      "introducedIn": 7,
+      "sections": [
+        "firewallMangle",
+        "firewall6Mangle"
+      ],
+      "fields": [
+        "sniff-target-port"
+      ],
+      "note": "Fields absent on ROS v6 (6.49.22 write probe)."
+    }
+  ],
+  "meta": {
+    "generatedAt": "2026-12-22",
+    "note": "Rules derived from full WRITE probe (add/set/remove) on ROS 6.49.22 vs 7.25.2. Only confirmed generation differences are encoded.",
+    "schemaVersion": "1.1",
+    "status": "verified-v6-v7"
+  }
+}

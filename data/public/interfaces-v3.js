@@ -55,7 +55,7 @@
 
   const IV = {
     tab: 'ifaces', addrTab: 'addrs', q: '', aq: '', filter: 'all',
-    data: {}, loadedAt: 0, ifLoadedAt: 0, loading: false, pending: false, err: '', ipRates: [],
+    data: {}, loadedAt: 0, ifLoadedAt: 0, loading: false, pending: false, err: '', ipRates: [], softSig: '',
     spark: {}, sparkAt: 0,
     sparkLive: {}, /* 每秒滚动的实时缓冲，优先于历史序列驱动迷你图 */
     leases: [], /* DHCP 租约：地址池使用率按租约地址落点统计 */
@@ -170,7 +170,7 @@
   }
 
   /* ---------- 加载：接口优先出，其余 section 并行 ---------- */
-  async function loadAll(force) {
+  async function loadAll(force, soft, ctx) {
     if (IV.loading) { if (force) IV.pending = true; return; }
     if (!force && IV.loadedAt && Date.now() - IV.loadedAt < 8000) { paint(); return; }
     IV.loading = true;
@@ -195,10 +195,10 @@
       IV.leases = (leaseRes && leaseRes.rows) || [];
       IV.ipRates = (state.ipRatesRows || []).slice();
       IV.loadedAt = Date.now();
-      if (state.section === 'interfacesCenter') paint();
+      if (state.section === 'interfacesCenter' && (!ctx || ctx.isCurrent())) paintIfChanged(soft);
     } catch (e) { IV.err = (e && e.message) || '加载失败'; }
     IV.loading = false;
-    if (state.section === 'interfacesCenter') { paint(); updateLive(); }
+    if (state.section === 'interfacesCenter' && (!ctx || ctx.isCurrent())) { paintIfChanged(soft); updateLive(); }
     if (IV.pending) { IV.pending = false; loadAll(true); }
   }
 
@@ -945,32 +945,30 @@
 
   /* 接口负载排行：按每个接口实时速率（rx+tx）降序取 TOP3。
      与顶部 KPI「实时速率」不重复——这里回答的是「带宽被谁吃掉」。 */
-  function topLoad() {
-    const ifs = liveIfaces();
-    if (!ifs.length) return null;
-    const rows = ifs.map((i) => ({ name: i.name || '—', rate: num(i.rxBps) + num(i.txBps) }))
-      .filter((x) => x.rate > 0).sort((a, b) => b.rate - a.rate);
-    if (!rows.length) return null;
-    const total = rows.reduce((s, x) => s + x.rate, 0);
-    return { rows: rows.slice(0, 3), total, top: rows[0] };
+  /* 把实时接口速率切片交给 Vue 状态中心，TOP3 占比口径由 PageRuntime.computed 统一派生 */
+  function syncIfaceDerived() {
+    window.PageRuntime.sync({ ifaceRates: liveIfaces().map((i) => ({ name: i.name || '—', rxBps: num(i.rxBps), txBps: num(i.txBps) })) });
   }
+  function topLoad() { return window.PageRuntime.derived.ifaceTopLoad.value; }
   function loadRankInner() {
+    syncIfaceDerived();
     const t = topLoad();
+    const color = ['var(--v2-accent)', 'var(--v2-teal)', 'var(--v2-violet)'];
     if (!t) {
       return '<div class="usage-summary"><b>—</b><span>' + esc(L('等待接口速率采样', 'Waiting for samples')) + '</span></div>' +
-        '<div class="ivrank-empty">' + esc(L('暂无实时速率数据', 'No live rate data yet')) + '</div>';
+        '<div class="usage-bar" style="height:7px;margin:10px 0 8px"></div>' +
+        '<div class="bw-legend"><span>' + esc(L('暂无实时速率数据', 'No live rate data yet')) + '</span></div>';
     }
-    const max = t.top.rate || 1;
     const topPct = Math.round(t.top.rate / t.total * 100);
-    const color = ['var(--v2-accent)', 'var(--v2-teal)', 'var(--v2-violet)'];
-    const bars = t.rows.map((x, idx) => '<div class="ivrank-row">' +
-      '<span class="ivrank-name mono">' + ex(x.name) + '</span>' +
-      '<span class="ivrank-track"><i style="width:' + (x.rate / max * 100).toFixed(1) + '%;background:' + color[idx] + '"></i></span>' +
-      '<b class="ivrank-val">' + ex(fmtRate(x.rate)) + '</b></div>').join('');
+    const segs = t.rows.map((x, idx) =>
+      '<i style="width:' + (x.rate / t.total * 100).toFixed(1) + '%;background:' + color[idx] + '"></i>').join('');
+    const legend = t.rows.map((x, idx) =>
+      '<span><i style="background:' + color[idx] + '"></i>' + ex(x.name) + ' <b>' + ex(fmtRate(x.rate)) + '</b></span>').join('');
     return '<div class="usage-summary"><b>' + topPct + '%</b>' +
       '<span>' + ex(t.top.name) + ' · ' + esc(L('最忙接口', 'busiest')) + '</span>' +
-      '<span class="badge info" style="margin-left:auto">TOP 3</span></div>' +
-      '<div class="ivrank-list">' + bars + '</div>';
+      '<span class="badge info" style="margin-left:auto">' + esc(L('合计', 'Total')) + ' ' + ex(fmtRate(t.total)) + '</span></div>' +
+      '<div class="usage-bar" style="height:7px;margin:10px 0 8px">' + segs + '</div>' +
+      '<div class="bw-legend">' + legend + '</div>';
   }
 
   function html() {
@@ -1010,25 +1008,25 @@
   }
 
   /* ---------- 渲染 ---------- */
-  function setText(id, t) { const n = $(id); if (n && n.textContent !== t) n.textContent = t; }
+  function setText(id, t) { const n = $(id); if (n) window.PageRuntime.patchText(n, t); }
   function updateLive() {
     if (state.section !== 'interfacesCenter' || !$('ivRateMain')) return;
+    const PR = window.PageRuntime;
     const r = rateSources();
     const f = fmtRate(r.rx + r.tx);
     setText('ivRateMain', f.split(' ')[0]);
     setText('ivRateUnit', f.split(' ')[1]);
     setText('ivRateFoot', 'RX ' + fmtRate(r.rx) + ' · TX ' + fmtRate(r.tx));
-    /* 接口列表卡片负载排行同步刷新（整个 innerHTML 重建，项少、每秒一次，开销可忽略） */
     const rank = $('ivLoadRank');
-    if (rank) rank.innerHTML = loadRankInner();
+    if (rank) PR.patch(rank, loadRankInner(), { source: 'interfaces:rank' });
     /* 表格内每个接口的实时速率（↑/↓ 两行）/ 累计跟随快照逐帧刷新，不必等整表重绘 */
     const byName = new Map(liveIfaces().map((i) => [i.name, i]));
     document.querySelectorAll('[data-iv-rate]').forEach((td) => {
       const i = byName.get(td.dataset.ivRate);
       if (!i) return;
       const down = td.querySelector('.rate-down'), up = td.querySelector('.rate-up');
-      if (down) down.textContent = '↓ ' + fmtRate(i.rxBps);
-      if (up) up.textContent = '↑ ' + fmtRate(i.txBps);
+      if (down) PR.patchText(down, '↓ ' + fmtRate(i.rxBps));
+      if (up) PR.patchText(up, '↑ ' + fmtRate(i.txBps));
       /* 迷你走势线每秒滚动一格：把当前速率追加进实时缓冲，定点重绘 SVG 与悬停卡 */
       const wrap = td.querySelector('.iv-spark-wrap');
       if (wrap) {
@@ -1037,12 +1035,12 @@
         if (!s) s = IV.sparkLive[name] = [];
         s.push(num(i.rxBps) + num(i.txBps));
         if (s.length > 24) s.shift();
-        if (s.length >= 2) wrap.innerHTML = sparkSvg(s) + sparkCard(name, s);
+        if (s.length >= 2) PR.patch(wrap, sparkSvg(s) + sparkCard(name, s), { source: 'interfaces:spark' });
       }
     });
     document.querySelectorAll('[data-iv-total]').forEach((td) => {
       const i = byName.get(td.dataset.ivTotal);
-      if (i) td.textContent = (i.rxBytes == null && i.txBytes == null) ? '—' : fmtBytes(num(i.rxBytes) + num(i.txBytes));
+      if (i) PR.patchText(td, (i.rxBytes == null && i.txBytes == null) ? '—' : fmtBytes(num(i.rxBytes) + num(i.txBytes)));
     });
     const name = wanName(), li = liveIfaces().find((i) => i.name === name);
     setText('ivWanRx', fmtRate(li ? li.rxBps : 0));
@@ -1050,11 +1048,11 @@
     /* 多 WAN 卡片：每条 WAN 的下行 / 上行跟随快照刷新 */
     document.querySelectorAll('[data-iv-wan-rx]').forEach((n) => {
       const i = byName.get(n.dataset.ivWanRx);
-      if (i) n.textContent = fmtRate(i.rxBps);
+      if (i) PR.patchText(n, fmtRate(i.rxBps));
     });
     document.querySelectorAll('[data-iv-wan-tx]').forEach((n) => {
       const i = byName.get(n.dataset.ivWanTx);
-      if (i) n.textContent = fmtRate(i.txBps);
+      if (i) PR.patchText(n, fmtRate(i.txBps));
     });
   }
   function focusInput(id) { const n = $(id); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }
@@ -1070,19 +1068,36 @@
     const fid = active && (active.id === 'ivSearch' || active.id === 'ivAddrSearch') ? active.id : null;
     const pos = fid ? active.selectionStart : 0;
     c.className = 'content dash pg-interfaces';
-    c.innerHTML = html();
+    window.PageRuntime.patch(c, html(), { source: 'interfaces:paint' });
     bindSearch();
     if (fid) { const n = $(fid); if (n) { try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } n.focus(); } }
+    IV.softSig = dataSig();
+  }
+  /* 配置数据签名：定时刷新数据未变时不整页重建（速率由 updateLive 每秒局部更新） */
+  function dataSig() {
+    return ALL_SECTIONS.map((s) => {
+      const rs = IV.data[s] || [];
+      return s + ':' + rs.length + ':' + rs.map((r) => r['.id'] || '').join(',');
+    }).join('#');
+  }
+  function paintIfChanged(soft) {
+    if (soft) {
+      const sig = dataSig();
+      if (sig === IV.softSig) return;
+      IV.softSig = sig;
+    }
+    paint();
   }
   function repaintCard(cls) {
     const card = document.querySelector('.pg-interfaces ' + cls); if (!card) return;
+    const PR = window.PageRuntime;
     const tabs = card.querySelector('.panel-tabs'), panel = card.querySelector('.tab-panel');
     if (cls === '.iv-card-ifaces') {
-      if (tabs) tabs.innerHTML = ifaceTabsHtml();
-      if (panel) panel.innerHTML = toolbarHtml('if') + (IV.tab === 'ifaces' ? ifacesPanel() : bridgePanel(bridgePortRows()));
+      if (tabs) PR.patch(tabs, ifaceTabsHtml(), { source: 'interfaces:tabs' });
+      if (panel) PR.patch(panel, toolbarHtml('if') + (IV.tab === 'ifaces' ? ifacesPanel() : bridgePanel(bridgePortRows())), { source: 'interfaces:panel' });
     } else {
-      if (tabs) tabs.innerHTML = addrTabsHtml();
-      if (panel) panel.innerHTML = toolbarHtml('addr') + (['addrs', 'ipv6'].indexOf(IV.addrTab) >= 0 ? addrRichPanel(IV.addrTab) : genericPanel(IV.addrTab));
+      if (tabs) PR.patch(tabs, addrTabsHtml(), { source: 'interfaces:tabs' });
+      if (panel) PR.patch(panel, toolbarHtml('addr') + (['addrs', 'ipv6'].indexOf(IV.addrTab) >= 0 ? addrRichPanel(IV.addrTab) : genericPanel(IV.addrTab)), { source: 'interfaces:panel' });
     }
     bindSearch();
   }
@@ -1442,8 +1457,14 @@
       const orig = window.renderPage;
       window.renderPage = function () { const r = orig.apply(this, arguments); if (state.section === 'interfacesCenter') render(); return r; };
     }
-    setInterval(() => { if (state.section === 'interfacesCenter' && !(window.__uiShouldDeferRefresh && window.__uiShouldDeferRefresh())) loadAll(true); }, 8000);
-    setInterval(updateLive, 1000); /* 实时速率每秒刷新，贴近 RouterOS 实时监控 */
+    /* 1s 实时速率 + 8s 配置轮询由 PageRuntime 统一调度（单飞 / 序号丢弃 / 焦点与滚动保护） */
+    window.PageRuntime.register({
+      id: 'interfacesCenter',
+      sections: ['interfacesCenter'],
+      defer: true,
+      live: { interval: 1000, run: () => updateLive() },
+      poll: { interval: 8000, run: (ctx) => loadAll(true, true, ctx) }
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
 })();

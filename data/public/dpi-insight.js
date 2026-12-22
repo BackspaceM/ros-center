@@ -922,13 +922,13 @@
         clearPicker();
         syncModel();
         segs.splice(Number(rm.dataset.rm), 1);
-        list.innerHTML = renderRows();
+        PageRuntime.patch(list, renderRows());
       });
       m.querySelector('[data-add]').onclick = () => {
         clearPicker();
         syncModel();
         segs.push(['09:00', '12:00']);
-        list.innerHTML = renderRows();
+        PageRuntime.patch(list, renderRows());
       };
       m.querySelector('[data-ok]').onclick = () => {
         clearPicker();
@@ -961,10 +961,10 @@
     pop.className = 'dpi-tp-inline';
     const build = () => {
       const cell = (v, g) => `<button type="button" class="dpi-tp-cell${v === (g === 'h' ? selH : selM) ? ' on' : ''}" data-v="${v}" data-g="${g}">${v}</button>`;
-      pop.innerHTML = `<div class="dpi-tp-cols">
+      PageRuntime.patch(pop, `<div class="dpi-tp-cols">
           <div><div class="dpi-tp-label">${esc(L('时', 'Hour'))}</div><div class="dpi-tp-grid">${hours.map((v) => cell(v, 'h')).join('')}</div></div>
           <div><div class="dpi-tp-label">${esc(L('分', 'Minute'))}</div><div class="dpi-tp-grid">${mins.map((v) => cell(v, 'm')).join('')}</div></div>
-        </div>`;
+        </div>`);
     };
     pop.addEventListener('click', (e) => {
       const c = e.target.closest('.dpi-tp-cell');
@@ -1581,8 +1581,8 @@
       const b = num(el.dataset.b);
       const p = el.dataset.p || '0';
       setMapHov(wrap, cc);
-      tip.innerHTML = `<b>${flag(cc)} ${esc(countryName(cc))}<span class="code">${esc(cc)}</span></b>
-        <span>${b > 0 ? esc(fmtB(b)) + ' · ' + esc(p) + '%' : esc(L('无流量', 'No traffic'))}</span>`;
+      PageRuntime.patch(tip, `<b>${flag(cc)} ${esc(countryName(cc))}<span class="code">${esc(cc)}</span></b>
+        <span>${b > 0 ? esc(fmtB(b)) + ' · ' + esc(p) + '%' : esc(L('无流量', 'No traffic'))}</span>`);
       const r = wrap.getBoundingClientRect();
       let x = e.clientX - r.left + 14;
       const y = e.clientY - r.top + 8;
@@ -1929,7 +1929,7 @@
   }
   function paintAsnProgress(p) {
     const el = document.getElementById('dpiAsnProg');
-    if (el) el.innerHTML = asnProgressHtml(p);
+    if (el) PageRuntime.patch(el, asnProgressHtml(p));
   }
   function asnRowHtml() {
     const a = (R.lib && R.lib.asn) || {};
@@ -2002,16 +2002,16 @@
       } });
   }
   function stopAsnPolling() {
-    if (asnPollTimer) { clearInterval(asnPollTimer); asnPollTimer = null; }
+    if (asnPollTimer) { asnPollTimer.stop(); asnPollTimer = null; }
   }
   function startAsnPolling() {
     stopAsnPolling();
-    asnPollTimer = setInterval(() => {
+    asnPollTimer = window.PageRuntime.interval(() => {
       dpiGet('/admin/asn/progress', true).then((p) => {
         R.asnProgress = p;
         paintAsnProgress(p);
       }).catch(() => {});
-    }, 500);
+    }, 500, { source: 'dpi:asnProgress', autoRefresh: true });
   }
   async function downloadAsn(urlOverride) {
     if (R.libBusyAsn) return;
@@ -2198,14 +2198,14 @@
        <button class="btn primary" id="dpiPrioSave">${esc(L('保存', 'Save'))}</button>`, onMount: (m) => {
         const host = m.querySelector('#dpiPrioList');
         function renderRows() {
-          host.innerHTML = order.map((tok, i) => {
+          PageRuntime.patch(host, order.map((tok, i) => {
             const isCustom = tok === 'custom';
             return `<div class="dpi-prio-row${isCustom ? ' is-custom' : ''}" draggable="true" data-i="${i}">
               <span class="dpi-prio-grip" title="${esc(L('拖动排序', 'Drag to reorder'))}">⠿</span>
               <span class="dpi-prio-idx">${i + 1}</span>
               <b>${esc(prioLabel(tok, names))}</b>
             </div>`;
-          }).join('');
+          }).join(''));
         }
         let dragI = -1;
         host.addEventListener('dragstart', (ev) => {
@@ -2414,7 +2414,7 @@
     const newId = m.querySelector('#dpiNewAppId');
     const catSel = m.querySelector('#dpiNewAppCat');
     const cats = (R.meta && R.meta.categories) || [];
-    catSel.innerHTML = `<option value="">${esc(L('选择分类…', 'Category…'))}</option>` + cats.map((c) => `<option value="${esc(c.id)}">${esc(L(c.name || c.id, c.name_en || c.id))}</option>`).join('');
+    PageRuntime.patch(catSel, `<option value="">${esc(L('选择分类…', 'Category…'))}</option>` + cats.map((c) => `<option value="${esc(c.id)}">${esc(L(c.name || c.id, c.name_en || c.id))}</option>`).join(''));
     const picked = { id: st.app_id || '', name: st.app_name || '', cat: st.category || '' };
     let mode = st.isNew ? 'new' : 'pick';
 
@@ -2432,13 +2432,13 @@
     }
     function renderSel() {
       if (mode === 'new') {
-        sel.innerHTML = st.app_id
+        PageRuntime.patch(sel, st.app_id
           ? `<span class="chip on">${appAvatar(st.app_id, newName.value || st.app_id, true)}${esc(L('将新建', 'New'))} <b>${esc(st.app_id)}</b></span>`
-          : `<span class="muted">${esc(L('填写下方新应用信息', 'Fill the new-app form below'))}</span>`;
+          : `<span class="muted">${esc(L('填写下方新应用信息', 'Fill the new-app form below'))}</span>`);
       } else if (picked.id) {
-        sel.innerHTML = `<span class="chip on">${appAvatar(picked.id, picked.name, true)}${esc(picked.name || picked.id)} <b>${esc(picked.id)}</b></span>`;
+        PageRuntime.patch(sel, `<span class="chip on">${appAvatar(picked.id, picked.name, true)}${esc(picked.name || picked.id)} <b>${esc(picked.id)}</b></span>`);
       } else {
-        sel.innerHTML = `<span class="muted">${esc(L('尚未选择应用', 'No app selected'))}</span>`;
+        PageRuntime.patch(sel, `<span class="muted">${esc(L('尚未选择应用', 'No app selected'))}</span>`);
       }
       if (refreshShare) refreshShare();
     }
@@ -2446,10 +2446,10 @@
       const s = (st.q || '').toLowerCase();
       const apps = ((R.meta && R.meta.apps) || []).filter((a) => !s || [a.id, a.name, a.name_en, a.category].join(' ').toLowerCase().indexOf(s) >= 0);
       const shown = apps.slice(0, 80);
-      list.innerHTML = (shown.map((a) => `<button type="button" class="dpi-app-item ${mode === 'pick' && a.id === picked.id ? 'on' : ''}" data-pick="${esc(a.id)}" data-name="${esc(a.name || '')}" data-cat="${esc(a.category || '')}">
+      PageRuntime.patch(list, (shown.map((a) => `<button type="button" class="dpi-app-item ${mode === 'pick' && a.id === picked.id ? 'on' : ''}" data-pick="${esc(a.id)}" data-name="${esc(a.name || '')}" data-cat="${esc(a.category || '')}">
           ${appAvatar(a.id, a.name)}<span class="dpi-app-meta"><b>${esc(a.name || a.id)}</b><small>${esc(a.id)} · ${esc(a.category || '')}</small></span></button>`).join('')
         || `<div class="muted dpi-more">${esc(L('没有匹配的应用', 'No matching apps'))}</div>`)
-        + (apps.length > 80 ? `<div class="muted dpi-more">… ${apps.length - 80} ${esc(L('个，请用搜索缩小范围', 'more, refine search'))}</div>` : '');
+        + (apps.length > 80 ? `<div class="muted dpi-more">… ${apps.length - 80} ${esc(L('个，请用搜索缩小范围', 'more, refine search'))}</div>` : ''));
     }
     function setMode(next) {
       mode = next;
@@ -2776,7 +2776,7 @@
     // 地图节点跨重绘复用，避免动画每次刷新从头播放
     const oldMap = c.querySelector('#dpiMapLive');
     c.className = 'content dash pg-dpi pg-' + state.section;
-    c.innerHTML = pageHtml();
+    PageRuntime.patch(c, pageHtml());
     const newMap = c.querySelector('#dpiMapLive');
     if (oldMap && newMap && oldMap.dataset.struct === newMap.dataset.struct) {
       newMap.replaceWith(oldMap);
@@ -2811,7 +2811,7 @@
     const as = $('dpiAppSearch');
     if (as) {
       as.value = R.aq;
-      as.oninput = () => { R.aq = as.value; R.apage = 1; const host = $('dpiAppsTable'); if (host) host.innerHTML = appsTableHtml(); };
+      as.oninput = () => { R.aq = as.value; R.apage = 1; const host = $('dpiAppsTable'); if (host) PageRuntime.patch(host, appsTableHtml()); };
     }
     const rs = $('dpiRuleSearch');
     if (rs) {
@@ -2823,7 +2823,7 @@
         R.rqTimer = setTimeout(() => {
           R.focus = 'dpiRuleSearch';
           const host = $('dpiRulesTable');
-          if (host) host.innerHTML = customRulesTableHtml();
+          if (host) PageRuntime.patch(host, customRulesTableHtml());
         }, 300);
       };
       if (R.focus === 'dpiRuleSearch') {
@@ -2842,7 +2842,7 @@
         R.rqTimer = setTimeout(() => {
           R.focus = 'dpiRuleAppSearch';
           const host = $('dpiRulesTable');
-          if (host) host.innerHTML = customRulesTableHtml();
+          if (host) PageRuntime.patch(host, customRulesTableHtml());
         }, 300);
       };
       if (R.focus === 'dpiRuleAppSearch') {
@@ -3096,14 +3096,17 @@
     /* 保持 3s 轮询 + 1.2s TTL，不拉长：用户注重数据新鲜度。
        减负已由后端响应缓存承担（落库即失效 + 30s TTL 兜底），前端命中时零后端查询开销。
        实时速率另走 /api/ip-rates（1.5s），不受此处影响。 */
-    setInterval(() => {
-      if (!onPage() || document.hidden) return;
-      // 先把之前被弹窗/焦点挡住的数据更新补绘出来，不受下面的 activeElement 守卫影响。
-      flushRepaint();
-      if (modalOpen()) return;
-      if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.pg-dpi')) return;
-      loadCurrent();
-    }, 3000);
+    window.PageRuntime.register({
+      id: 'dpiInsight',
+      poll: { interval: 3000, run: () => {
+        if (!onPage()) return;
+        // 先把之前被弹窗/焦点挡住的数据更新补绘出来，不受下面的 activeElement 守卫影响。
+        flushRepaint();
+        if (modalOpen()) return;
+        if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.pg-dpi')) return;
+        loadCurrent();
+      } }
+    });
     // 页面从后台切回可见时补一次：后台期间到达的数据常被 document.hidden 挡住未重绘。
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) flushRepaint();

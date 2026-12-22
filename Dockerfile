@@ -16,6 +16,9 @@ RUN sed -i 's|https://dl-cdn.alpinelinux.org|https://mirrors.aliyun.com|g' /etc/
 COPY --from=builder /out/ros-center /app/ros-center
 COPY data/catalog.json /app/catalog.json
 COPY data/demo-seed.json /app/demo-seed.json
+COPY data/ros-schema/capabilities.json /app/ros-schema/capabilities.json
+COPY data/ros-schema/v6.json /app/ros-schema/v6.json
+COPY data/ros-schema/v7.json /app/ros-schema/v7.json
 COPY data/public /app/public
 WORKDIR /app
 ENV PORT=10086 HOST=0.0.0.0 DATA_DIR=/app/data PUBLIC_DIR=/app/public

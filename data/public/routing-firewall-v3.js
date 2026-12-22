@@ -54,7 +54,7 @@
   };
   const R = {
     group: '', section: '', q: '', chip: 'all', data: {}, err: {}, loadedAt: 0,
-    loadedGroup: '', loading: false, interfaces: [], interfaceRows: [],
+    loadedGroup: '', loading: false, softSig: '', interfaces: [], interfaceRows: [],
     ipAddresses: [], ipv6Addresses: [],
     page: 1, fwTab: 'v4', lastNavSection: '',
     nextHop: null, netwatch: [], qualityRows: [], gwQuality: [], logs: [],
@@ -103,8 +103,8 @@
         });
     }
     if (sec === PORTS_SEC) {
-      return rows('servicePorts').map((r) => Object.assign({ _sec: 'servicePorts', _ip: 4 }, r))
-        .concat(rows('servicePorts6').map((r) => Object.assign({ _sec: 'servicePorts6', _ip: 6 }, r)));
+      /* ROS 7 的 service-port 是全局表（无独立 IPv6 表），只显示一次避免重复 */
+      return rows('servicePorts').map((r) => Object.assign({ _sec: 'servicePorts', _ip: 4 }, r));
     }
     return rows(sec);
   }
@@ -341,10 +341,10 @@
       R.interfaces = uniq(R.interfaceRows.map((r) => r.name));
     } catch (e) { /* ignore */ }
   }
-  async function loadAll(force) {
+  async function loadAll(force, soft, ctx) {
     const g = groupOf(state.section);
     if (!g || R.loading) return;
-    if (!force && R.loadedGroup === g && R.loadedAt && Date.now() - R.loadedAt < 8000) { safePaint(); return; }
+    if (!force && R.loadedGroup === g && R.loadedAt && Date.now() - R.loadedAt < 8000) { safePaint(soft); return; }
     R.loading = true;
     const secs = secsOf(g);
     const results = await Promise.all(secs.map((s) => api('/api/config?section=' + encodeURIComponent(s)).then((d) => {
@@ -370,18 +370,32 @@
         R.interfaces = uniq(R.interfaceRows.map((r) => r.name));
       }
     }
-    if (groupOf(state.section) === g) safePaint();
+    if (groupOf(state.section) === g && (!ctx || ctx.isCurrent())) safePaint(soft, ctx);
     const extras = [];
     if (g === 'routes') extras.push(loadRouteExtras(force));
     if (g === 'firewall') extras.push(loadFirewallLogs(force));
     extras.push(loadInterfacesExtras(force));
     await Promise.all(extras.map((p) => p.catch(() => {})));
     R.loading = false;
-    if (groupOf(state.section) === g) safePaint();
+    if (groupOf(state.section) === g && (!ctx || ctx.isCurrent())) safePaint(soft, ctx);
   }
-  function safePaint() {
+  /* 当前分组主表数据签名：定时刷新未变则不重建 DOM */
+  function dataSig() {
+    const g = groupOf(state.section);
+    return secsOf(g).map((s) => {
+      const rs = rows(s);
+      return s + ":" + rs.length + ":" + rs.map((r) => JSON.stringify(r)).join("|");
+    }).join("#");
+  }
+  function safePaint(soft, ctx) {
+    if (ctx && !ctx.isCurrent()) return;
     const ae = document.activeElement, c = $('content');
     if (ae && c && c.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+    if (soft) {
+      const sig = dataSig();
+      if (sig === R.softSig) return;
+      R.softSig = sig;
+    }
     paint();
   }
   async function write(sec, action, ids, values) {
@@ -1403,7 +1417,7 @@
   function repaintPanel() {
     const host = document.querySelector('.ui-v2 .content.pg-rf .tab-panel');
     if (!host) return;
-    host.innerHTML = panelBody(R.section);
+    window.PageRuntime.patch(host, panelBody(R.section), { source: 'rf:panel' });
     bindSearch();
     tuneExpands();
   }
@@ -1411,9 +1425,10 @@
     const c = $('content');
     if (!c || !groupOf(state.section)) return;
     c.className = 'content dash pg-rf';
-    c.innerHTML = html();
+    window.PageRuntime.patch(c, html(), { source: 'rf:paint' });
     bindSearch();
     tuneExpands();
+    R.softSig = dataSig();
   }
 
   /* ---------- 导出（真实数据） ---------- */
@@ -1528,7 +1543,12 @@
       if (R.group === 'routes') R.section = state.section; else syncFwTab(state.section);
       paint(); loadAll(false);
     }
-    setInterval(() => { if (ALL_SECS.indexOf(state.section) >= 0 && !document.hidden && !(window.__uiShouldDeferRefresh && window.__uiShouldDeferRefresh())) loadAll(true); }, 6000);
+    window.PageRuntime.register({
+      id: 'routingFirewall',
+      sections: ALL_SECS,
+      defer: true,
+      poll: { interval: 6000, run: (ctx) => loadAll(true, true, ctx) }
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
 })();

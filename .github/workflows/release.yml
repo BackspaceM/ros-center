@@ -73,6 +73,7 @@ jobs:
           fi
           cp data/catalog.json data/demo-seed.json staging/
           cp -R data/public staging/public
+          rm -rf staging/public/_sim
           cp README.md README_EN.md staging/
           if [ "${{ matrix.os }}" = "windows" ]; then
             cp cmd/ros-center-desktop/install-service.bat cmd/ros-center-desktop/uninstall-service.bat staging/
@@ -189,6 +190,7 @@ jobs:
           VER="$(tr -d '[:space:]' < VERSION)"
           rm -rf /tmp/pbundle && mkdir -p /tmp/pbundle
           cp -R data/public /tmp/pbundle/public
+          rm -rf /tmp/pbundle/public/_sim
           printf '%s\n' "$VER" > /tmp/pbundle/VERSION
           python3 - <<'PY' > /tmp/pbundle/manifest.json
           import os, json, hashlib

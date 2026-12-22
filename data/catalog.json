@@ -285,6 +285,38 @@
             "en": "Bytes"
           },
           "type": "readonly"
+        },
+        {
+          "key": "orig-bytes",
+          "label": {
+            "zh": "原始字节",
+            "en": "Orig bytes"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "repl-bytes",
+          "label": {
+            "zh": "回复字节",
+            "en": "Repl bytes"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "tcp-state",
+          "label": {
+            "zh": "TCP 状态",
+            "en": "TCP state"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "timeout",
+          "label": {
+            "zh": "超时",
+            "en": "Timeout"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -432,6 +464,38 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "vrf",
+          "label": {
+            "zh": "VRF",
+            "en": "VRF"
+          },
+          "type": "text"
+        },
+        {
+          "key": "default-name",
+          "label": {
+            "zh": "默认名称",
+            "en": "Default name"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "bindstr",
+          "label": {
+            "zh": "绑定",
+            "en": "Bindstr"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "running",
+          "label": {
+            "zh": "运行中",
+            "en": "Running"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -883,8 +947,6 @@
       "columns": [
         "interface",
         "bridge",
-        "role",
-        "state",
         "priority",
         "pvid",
         "edge",
@@ -947,6 +1009,22 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "vrf",
+          "label": {
+            "zh": "VRF",
+            "en": "VRF"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "actual-interface",
+          "label": {
+            "zh": "实际接口",
+            "en": "Actual interface"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -1016,6 +1094,54 @@
           "label": {
             "zh": "禁用",
             "en": "Disabled"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "vrf",
+          "label": {
+            "zh": "VRF",
+            "en": "VRF"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "from-pool",
+          "label": {
+            "zh": "从地址池",
+            "en": "From pool"
+          },
+          "type": "text"
+        },
+        {
+          "key": "eui-64",
+          "label": {
+            "zh": "EUI-64",
+            "en": "EUI-64"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "link-local",
+          "label": {
+            "zh": "链路本地",
+            "en": "Link local"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "no-dad",
+          "label": {
+            "zh": "禁用 DAD",
+            "en": "No DAD"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "auto-link-local",
+          "label": {
+            "zh": "自动链路本地",
+            "en": "Auto link-local"
           },
           "type": "bool"
         }
@@ -1305,6 +1431,38 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "lease-script",
+          "label": {
+            "zh": "租约脚本",
+            "en": "Lease script"
+          },
+          "type": "text"
+        },
+        {
+          "key": "use-reconfigure",
+          "label": {
+            "zh": "重配置",
+            "en": "Use reconfigure"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "address-lists",
+          "label": {
+            "zh": "地址列表",
+            "en": "Address lists"
+          },
+          "type": "text"
+        },
+        {
+          "key": "add-dns-entries-suffix",
+          "label": {
+            "zh": "DNS 后缀",
+            "en": "Add DNS entries suffix"
+          },
+          "type": "text"
         }
       ],
       "title": {
@@ -1396,12 +1554,28 @@
           "type": "text"
         },
         {
-          "key": "disabled",
+          "key": "ntp-server",
           "label": {
-            "zh": "禁用",
-            "en": "Disabled"
+            "zh": "NTP 服务器",
+            "en": "NTP server"
           },
-          "type": "bool"
+          "type": "text"
+        },
+        {
+          "key": "wins-server",
+          "label": {
+            "zh": "WINS 服务器",
+            "en": "WINS server"
+          },
+          "type": "text"
+        },
+        {
+          "key": "caps-manager",
+          "label": {
+            "zh": "CAPsMAN",
+            "en": "CAPsMAN"
+          },
+          "type": "text"
         }
       ],
       "title": {
@@ -1418,8 +1592,7 @@
         "domain",
         "dhcp-option",
         "dhcp-option-set",
-        "comment",
-        "disabled"
+        "comment"
       ]
     },
     {
@@ -1662,15 +1835,6 @@
           "placeholder": "s'192.168.88.1' / 0x18C0A858 / 'text'"
         },
         {
-          "key": "raw-value",
-          "label": {
-            "zh": "原始值(十六进制)",
-            "en": "Raw value"
-          },
-          "type": "text",
-          "placeholder": "0x..."
-        },
-        {
           "key": "force",
           "label": {
             "zh": "强制下发",
@@ -1697,7 +1861,6 @@
         "name",
         "code",
         "value",
-        "raw-value",
         "force",
         "comment"
       ]
@@ -1763,104 +1926,117 @@
       "fields": [
         {
           "key": ".id",
-          "label": {
-            "zh": "ID",
-            "en": "ID"
-          },
+          "label": "ID",
           "type": "id"
         },
         {
           "key": "servers",
-          "label": {
-            "zh": "上游 DNS",
-            "en": "Upstream servers"
-          },
+          "label": "上游 DNS",
           "type": "text",
+          "label_en": "Upstream servers",
           "placeholder": "223.5.5.5,119.29.29.29"
         },
         {
           "key": "dynamic-servers",
-          "label": {
-            "zh": "动态下发 DNS",
-            "en": "Dynamic servers"
-          },
-          "type": "readonly"
+          "label": "动态 DNS",
+          "type": "readonly",
+          "label_en": "Dynamic servers"
         },
         {
           "key": "allow-remote-requests",
-          "label": {
-            "zh": "允许远程查询",
-            "en": "Allow remote requests"
-          },
-          "type": "bool"
+          "label": "允许远程查询",
+          "type": "bool",
+          "label_en": "Allow remote requests"
         },
         {
           "key": "cache-size",
-          "label": {
-            "zh": "缓存大小",
-            "en": "Cache size"
-          },
-          "type": "text"
+          "label": "缓存大小",
+          "type": "number",
+          "label_en": "Cache size"
         },
         {
           "key": "cache-max-ttl",
-          "label": {
-            "zh": "缓存最大 TTL",
-            "en": "Cache max TTL"
-          },
-          "type": "text"
+          "label": "缓存 TTL",
+          "type": "text",
+          "label_en": "Cache max TTL"
         },
         {
           "key": "query-server-timeout",
-          "label": {
-            "zh": "查询超时",
-            "en": "Query timeout"
-          },
-          "type": "text"
+          "label": "查询超时",
+          "type": "text",
+          "label_en": "Query server timeout"
         },
         {
           "key": "query-total-timeout",
-          "label": {
-            "zh": "总查询超时",
-            "en": "Total query timeout"
-          },
-          "type": "text"
+          "label": "总超时",
+          "type": "text",
+          "label_en": "Query total timeout"
         },
         {
           "key": "max-concurrent-queries",
-          "label": {
-            "zh": "最大并发查询",
-            "en": "Max concurrent queries"
-          },
-          "type": "number"
+          "label": "最大并发查询",
+          "type": "number",
+          "label_en": "Max concurrent queries"
         },
         {
-          "key": "max-cache-entry-count",
-          "label": {
-            "zh": "最大缓存条目",
-            "en": "Max cache entries"
-          },
-          "type": "number"
+          "key": "max-concurrent-tcp-sessions",
+          "label": "最大 TCP 会话",
+          "type": "number",
+          "label_en": "Max TCP sessions"
         },
         {
-          "key": "address-preferred",
-          "label": {
-            "zh": "地址首选",
-            "en": "Address preferred"
-          },
-          "type": "select",
-          "options": [
-            "ipv4",
-            "ipv6"
-          ]
+          "key": "max-udp-packet-size",
+          "label": "UDP 包大小",
+          "type": "number",
+          "label_en": "Max UDP packet size"
         },
         {
-          "key": "use-dns-server-fqdn",
-          "label": {
-            "zh": "使用 FQDN",
-            "en": "Use FQDN"
-          },
-          "type": "bool"
+          "key": "use-doh-server",
+          "label": "DoH 服务器",
+          "type": "text",
+          "label_en": "Use DoH server"
+        },
+        {
+          "key": "verify-doh-cert",
+          "label": "验证 DoH 证书",
+          "type": "bool",
+          "label_en": "Verify DoH cert"
+        },
+        {
+          "key": "doh-max-server-connections",
+          "label": "DoH 连接数",
+          "type": "number",
+          "label_en": "DoH max connections"
+        },
+        {
+          "key": "doh-max-concurrent-queries",
+          "label": "DoH 并发查询",
+          "type": "number",
+          "label_en": "DoH max queries"
+        },
+        {
+          "key": "doh-timeout",
+          "label": "DoH 超时",
+          "type": "text",
+          "label_en": "DoH timeout"
+        },
+        {
+          "key": "address-list-extra-time",
+          "label": "地址列表额外时间",
+          "type": "text",
+          "label_en": "Address list extra time"
+        },
+        {
+          "key": "mdns-repeat-ifaces",
+          "label": "mDNS 转发接口",
+          "type": "text",
+          "label_en": "mDNS repeat interfaces"
+        },
+        {
+          "key": "vrf",
+          "label": "VRF",
+          "type": "text",
+          "label_en": "VRF"
         }
       ],
       "title": {
@@ -1874,8 +2050,7 @@
         "dynamic-servers",
         "allow-remote-requests",
         "cache-size",
-        "cache-max-ttl",
-        "use-dns-server-fqdn"
+        "cache-max-ttl"
       ],
       "singleton": true
     },
@@ -1933,6 +2108,14 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "type",
+          "label": {
+            "zh": "类型",
+            "en": "Type"
+          },
+          "type": "text"
         }
       ],
       "title": {
@@ -2013,6 +2196,30 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "vrf-interface",
+          "label": {
+            "zh": "VRF 接口",
+            "en": "VRF interface"
+          },
+          "type": "text"
+        },
+        {
+          "key": "scope",
+          "label": {
+            "zh": "作用域",
+            "en": "Scope"
+          },
+          "type": "number"
+        },
+        {
+          "key": "target-scope",
+          "label": {
+            "zh": "目标作用域",
+            "en": "Target scope"
+          },
+          "type": "number"
         }
       ],
       "title": {
@@ -2086,6 +2293,30 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "vrf-interface",
+          "label": {
+            "zh": "VRF 接口",
+            "en": "VRF interface"
+          },
+          "type": "text"
+        },
+        {
+          "key": "scope",
+          "label": {
+            "zh": "作用域",
+            "en": "Scope"
+          },
+          "type": "number"
+        },
+        {
+          "key": "target-scope",
+          "label": {
+            "zh": "目标作用域",
+            "en": "Target scope"
+          },
+          "type": "number"
         }
       ],
       "title": {
@@ -2141,6 +2372,30 @@
             "en": "Comment"
           },
           "type": "text"
+        },
+        {
+          "key": "used",
+          "label": {
+            "zh": "已用",
+            "en": "Used"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "total",
+          "label": {
+            "zh": "总数",
+            "en": "Total"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "available",
+          "label": {
+            "zh": "可用",
+            "en": "Available"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -2208,6 +2463,30 @@
             "en": "Platform"
           },
           "type": "readonly"
+        },
+        {
+          "key": "board",
+          "label": {
+            "zh": "板型",
+            "en": "Board"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "version",
+          "label": {
+            "zh": "版本",
+            "en": "Version"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "uptime",
+          "label": {
+            "zh": "运行时间",
+            "en": "Uptime"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -2222,7 +2501,10 @@
         "address",
         "mac-address",
         "interface",
-        "platform"
+        "platform",
+        "board",
+        "version",
+        "uptime"
       ],
       "readonly": true
     },
@@ -2286,6 +2568,22 @@
             "en": "Comment"
           },
           "type": "readonly"
+        },
+        {
+          "key": "vrf",
+          "label": {
+            "zh": "VRF",
+            "en": "VRF"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
         }
       ],
       "title": {
@@ -2348,6 +2646,30 @@
             "en": "Status"
           },
           "type": "readonly"
+        },
+        {
+          "key": "vrf",
+          "label": {
+            "zh": "VRF",
+            "en": "VRF"
+          },
+          "type": "text"
+        },
+        {
+          "key": "router",
+          "label": {
+            "zh": "路由器通告",
+            "en": "Router"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
         }
       ],
       "title": {
@@ -2494,6 +2816,34 @@
             "en": "Hit traffic"
           },
           "type": "readonly"
+        },
+        {
+          "key": "connection-state",
+          "label": {
+            "zh": "连接状态",
+            "en": "Connection state"
+          },
+          "type": "select",
+          "options": [
+            "new",
+            "established",
+            "related",
+            "invalid",
+            "untracked"
+          ]
+        },
+        {
+          "key": "connection-nat-state",
+          "label": {
+            "zh": "NAT 状态",
+            "en": "Connection NAT state"
+          },
+          "type": "select",
+          "options": [
+            "srcnat",
+            "dstnat",
+            ""
+          ]
         }
       ],
       "title": {
@@ -2635,6 +2985,14 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "ipsec-policy",
+          "label": {
+            "zh": "IPsec 策略",
+            "en": "IPsec policy"
+          },
+          "type": "text"
         }
       ],
       "title": {
@@ -2756,6 +3114,38 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "text"
+        },
+        {
+          "key": "dst-port",
+          "label": {
+            "zh": "目标端口",
+            "en": "Dst port"
+          },
+          "type": "text"
+        },
+        {
+          "key": "src-port",
+          "label": {
+            "zh": "源端口",
+            "en": "Src port"
+          },
+          "type": "text"
+        },
+        {
+          "key": "sniff-target-port",
+          "label": {
+            "zh": "抓包目标端口",
+            "en": "Sniff target port"
+          },
+          "type": "text"
         }
       ],
       "title": {
@@ -2774,7 +3164,8 @@
         "new-packet-mark",
         "passthrough",
         "comment",
-        "disabled"
+        "disabled",
+        "sniff-target-port"
       ]
     },
     {
@@ -3002,15 +3393,23 @@
             "zh": "服务",
             "en": "Service"
           },
-          "type": "text"
+          "type": "readonly"
         },
         {
-          "key": "ports",
+          "key": "port",
           "label": {
             "zh": "端口",
             "en": "Port"
           },
-          "type": "text"
+          "type": "number"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "readonly"
         },
         {
           "key": "comment",
@@ -3027,6 +3426,14 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "ports",
+          "label": {
+            "zh": "端口",
+            "en": "Ports"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -3173,6 +3580,34 @@
             "en": "Hit traffic"
           },
           "type": "readonly"
+        },
+        {
+          "key": "connection-state",
+          "label": {
+            "zh": "连接状态",
+            "en": "Connection state"
+          },
+          "type": "select",
+          "options": [
+            "new",
+            "established",
+            "related",
+            "invalid",
+            "untracked"
+          ]
+        },
+        {
+          "key": "connection-nat-state",
+          "label": {
+            "zh": "NAT 状态",
+            "en": "Connection NAT state"
+          },
+          "type": "select",
+          "options": [
+            "srcnat",
+            "dstnat",
+            ""
+          ]
         }
       ],
       "title": {
@@ -3295,6 +3730,38 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "text"
+        },
+        {
+          "key": "dst-port",
+          "label": {
+            "zh": "目标端口",
+            "en": "Dst port"
+          },
+          "type": "text"
+        },
+        {
+          "key": "src-port",
+          "label": {
+            "zh": "源端口",
+            "en": "Src port"
+          },
+          "type": "text"
+        },
+        {
+          "key": "sniff-target-port",
+          "label": {
+            "zh": "抓包目标端口",
+            "en": "Sniff target port"
+          },
+          "type": "text"
         }
       ],
       "title": {
@@ -3313,7 +3780,8 @@
         "new-packet-mark",
         "passthrough",
         "comment",
-        "disabled"
+        "disabled",
+        "sniff-target-port"
       ]
     },
     {
@@ -3526,7 +3994,7 @@
     {
       "id": "servicePorts6",
       "group": "firewall6",
-      "path": "/ipv6/firewall/service-port",
+      "path": "/ip/firewall/service-port",
       "fields": [
         {
           "key": ".id",
@@ -4426,6 +4894,8 @@
             "l2tp",
             "pptp",
             "sstp",
+            "ovpn",
+            "async",
             "any"
           ]
         },
@@ -4438,20 +4908,36 @@
           "type": "text"
         },
         {
-          "key": "local-address",
+          "key": "ipv6-routes",
           "label": {
-            "zh": "本地地址",
-            "en": "Local address"
+            "zh": "IPv6 路由",
+            "en": "IPv6 routes"
           },
           "type": "text"
         },
         {
-          "key": "remote-address",
+          "key": "limit-bytes-out",
           "label": {
-            "zh": "远端地址",
-            "en": "Remote address"
+            "zh": "出站流量限额",
+            "en": "Limit bytes out"
+          },
+          "type": "number"
+        },
+        {
+          "key": "routes",
+          "label": {
+            "zh": "路由",
+            "en": "Routes"
           },
           "type": "text"
+        },
+        {
+          "key": "limit-bytes-in",
+          "label": {
+            "zh": "入站流量限额",
+            "en": "Limit bytes in"
+          },
+          "type": "number"
         },
         {
           "key": "comment",
@@ -4480,7 +4966,6 @@
         "name",
         "service",
         "profile",
-        "remote-address",
         "comment",
         "disabled"
       ]
@@ -4508,34 +4993,138 @@
           "required": true
         },
         {
-          "key": "local-address",
+          "key": "on-up",
           "label": {
-            "zh": "本地地址",
-            "en": "Local address"
+            "zh": "连接脚本",
+            "en": "On up"
           },
           "type": "text"
         },
         {
-          "key": "remote-address",
+          "key": "use-encryption",
           "label": {
-            "zh": "远端地址",
-            "en": "Remote address"
+            "zh": "加密",
+            "en": "Encryption"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "use-compression",
+          "label": {
+            "zh": "压缩",
+            "en": "Compression"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "use-mpls",
+          "label": {
+            "zh": "MPLS",
+            "en": "MPLS"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "use-upnp",
+          "label": {
+            "zh": "UPnP",
+            "en": "UPnP"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "use-ipv6",
+          "label": {
+            "zh": "IPv6",
+            "en": "IPv6"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "bridge-learning",
+          "label": {
+            "zh": "桥接学习",
+            "en": "Bridge learning"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "change-tcp-mss",
+          "label": {
+            "zh": "调整 TCP MSS",
+            "en": "Change TCP MSS"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "only-one",
+          "label": {
+            "zh": "单会话",
+            "en": "Only one"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "default",
+          "label": {
+            "zh": "默认配置",
+            "en": "Default"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "on-down",
+          "label": {
+            "zh": "断开脚本",
+            "en": "On down"
           },
           "type": "text"
         },
         {
-          "key": "dns-server",
+          "key": "address-list",
           "label": {
-            "zh": "DNS",
-            "en": "DNS server"
-          },
-          "type": "text"
-        },
-        {
-          "key": "comment",
-          "label": {
-            "zh": "备注",
-            "en": "Comment"
+            "zh": "地址列表",
+            "en": "Address list"
           },
           "type": "text"
         }
@@ -4548,11 +5137,7 @@
       "writable": true,
       "columns": [
         ".id",
-        "name",
-        "local-address",
-        "remote-address",
-        "dns-server",
-        "comment"
+        "name"
       ]
     },
     {
@@ -4843,6 +5428,1728 @@
         "comment",
         "disabled"
       ]
+    },
+    {
+      "id": "pppoeClients",
+      "group": "vpn",
+      "path": "/interface/pppoe-client",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "name",
+          "label": {
+            "zh": "名称",
+            "en": "Name"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "pppoe-out1"
+        },
+        {
+          "key": "interface",
+          "label": {
+            "zh": "物理接口",
+            "en": "Interface"
+          },
+          "type": "interface",
+          "required": true
+        },
+        {
+          "key": "user",
+          "label": {
+            "zh": "用户名",
+            "en": "User"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "password",
+          "label": {
+            "zh": "密码",
+            "en": "Password"
+          },
+          "type": "password"
+        },
+        {
+          "key": "profile",
+          "label": {
+            "zh": "配置文件",
+            "en": "Profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "service-name",
+          "label": {
+            "zh": "服务名",
+            "en": "Service name"
+          },
+          "type": "text"
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number",
+          "placeholder": "1480"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number",
+          "placeholder": "1480"
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "add-default-route",
+          "label": {
+            "zh": "添加默认路由",
+            "en": "Add default route"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "use-peer-dns",
+          "label": {
+            "zh": "使用运营商 DNS",
+            "en": "Use peer DNS"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "exclusively"
+          ]
+        },
+        {
+          "key": "dial-on-demand",
+          "label": {
+            "zh": "按需拨号",
+            "en": "Dial on demand"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "allow",
+          "label": {
+            "zh": "允许协议",
+            "en": "Allow"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "ac-name",
+          "label": {
+            "zh": "AC 名称",
+            "en": "AC name"
+          },
+          "type": "text"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "running",
+          "label": {
+            "zh": "运行中",
+            "en": "Running"
+          },
+          "type": "readonly"
+        }
+      ],
+      "title": {
+        "zh": "PPPoE 拨号",
+        "en": "PPPoE dial-up"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        "name",
+        "interface",
+        "user",
+        "max-mtu",
+        "running",
+        "disabled"
+      ]
+    },
+    {
+      "id": "ovpnServers",
+      "group": "vpn",
+      "path": "/interface/ovpn-server/server",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "name",
+          "label": {
+            "zh": "名称",
+            "en": "Name"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "ovpn-server1"
+        },
+        {
+          "key": "port",
+          "label": {
+            "zh": "端口",
+            "en": "Port"
+          },
+          "type": "number",
+          "placeholder": "1194"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "select",
+          "options": [
+            "tcp",
+            "udp"
+          ]
+        },
+        {
+          "key": "mode",
+          "label": {
+            "zh": "模式",
+            "en": "Mode"
+          },
+          "type": "select",
+          "options": [
+            "ip",
+            "ethernet"
+          ]
+        },
+        {
+          "key": "netmask",
+          "label": {
+            "zh": "子网掩码",
+            "en": "Netmask"
+          },
+          "type": "number"
+        },
+        {
+          "key": "certificate",
+          "label": {
+            "zh": "服务端证书",
+            "en": "Certificate"
+          },
+          "type": "select",
+          "options": [
+            "none"
+          ]
+        },
+        {
+          "key": "default-profile",
+          "label": {
+            "zh": "默认配置",
+            "en": "Default profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "require-client-certificate",
+          "label": {
+            "zh": "要求客户端证书",
+            "en": "Require client cert"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "auth",
+          "label": {
+            "zh": "认证算法",
+            "en": "Auth"
+          },
+          "type": "select",
+          "options": [
+            "sha1",
+            "md5",
+            "sha256",
+            "sha384",
+            "sha512",
+            "null"
+          ]
+        },
+        {
+          "key": "cipher",
+          "label": {
+            "zh": "加密算法",
+            "en": "Cipher"
+          },
+          "type": "select",
+          "options": [
+            "blowfish128",
+            "aes128-cbc",
+            "aes192-cbc",
+            "aes256-cbc",
+            "aes128-gcm",
+            "aes192-gcm",
+            "aes256-gcm",
+            "null"
+          ]
+        },
+        {
+          "key": "redirect-gateway",
+          "label": {
+            "zh": "下发网关",
+            "en": "Redirect gateway"
+          },
+          "type": "select",
+          "options": [
+            "disabled",
+            "def1",
+            "ipv6"
+          ]
+        },
+        {
+          "key": "push-routes",
+          "label": {
+            "zh": "下发路由",
+            "en": "Push routes"
+          },
+          "type": "text"
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "tls-version",
+          "label": {
+            "zh": "TLS 版本",
+            "en": "TLS version"
+          },
+          "type": "select",
+          "options": [
+            "any",
+            "only-1.2"
+          ]
+        },
+        {
+          "key": "enable-tun-ipv6",
+          "label": {
+            "zh": "启用 IPv6 tun",
+            "en": "Enable tun IPv6"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "vrf",
+          "label": {
+            "zh": "VRF",
+            "en": "VRF"
+          },
+          "type": "text"
+        },
+        {
+          "key": "user-auth-method",
+          "label": {
+            "zh": "用户认证方式",
+            "en": "User auth method"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "push-routes-ipv6",
+          "label": {
+            "zh": "下发 IPv6 路由",
+            "en": "Push routes IPv6"
+          },
+          "type": "text"
+        },
+        {
+          "key": "reneg-sec",
+          "label": {
+            "zh": "重协商间隔",
+            "en": "Renegotiate sec"
+          },
+          "type": "number"
+        },
+        {
+          "key": "ipv6-prefix-len",
+          "label": {
+            "zh": "IPv6 前缀长度",
+            "en": "IPv6 prefix len"
+          },
+          "type": "number"
+        },
+        {
+          "key": "tun-server-ipv6",
+          "label": {
+            "zh": "IPv6 tun 地址",
+            "en": "IPv6 tun server"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "OVPN 服务端",
+        "en": "OVPN servers"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        "name",
+        "port",
+        "protocol",
+        "mode",
+        "certificate",
+        "disabled"
+      ]
+    },
+    {
+      "id": "sstpServers",
+      "group": "vpn",
+      "path": "/interface/sstp-server/server",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "enabled",
+          "label": {
+            "zh": "启用",
+            "en": "Enabled"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "port",
+          "label": {
+            "zh": "端口",
+            "en": "Port"
+          },
+          "type": "number",
+          "placeholder": "443"
+        },
+        {
+          "key": "certificate",
+          "label": {
+            "zh": "服务端证书",
+            "en": "Certificate"
+          },
+          "type": "select",
+          "options": [
+            "none"
+          ]
+        },
+        {
+          "key": "authentication",
+          "label": {
+            "zh": "认证方式",
+            "en": "Authentication"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "default-profile",
+          "label": {
+            "zh": "默认配置",
+            "en": "Default profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "verify-client-certificate",
+          "label": {
+            "zh": "验证客户端证书",
+            "en": "Verify client cert"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "pfs",
+          "label": {
+            "zh": "PFS",
+            "en": "PFS"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "required"
+          ]
+        },
+        {
+          "key": "tls-version",
+          "label": {
+            "zh": "TLS 版本",
+            "en": "TLS version"
+          },
+          "type": "select",
+          "options": [
+            "any",
+            "only-1.2"
+          ]
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "ciphers",
+          "label": {
+            "zh": "加密套件",
+            "en": "Ciphers"
+          },
+          "type": "text"
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        }
+      ],
+      "title": {
+        "zh": "SSTP 服务端",
+        "en": "SSTP server"
+      },
+      "toggle": false,
+      "writable": true,
+      "singleton": true
+    },
+    {
+      "id": "pptpServers",
+      "group": "vpn",
+      "path": "/interface/pptp-server/server",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "enabled",
+          "label": {
+            "zh": "启用",
+            "en": "Enabled"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "authentication",
+          "label": {
+            "zh": "认证方式",
+            "en": "Authentication"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "default-profile",
+          "label": {
+            "zh": "默认配置",
+            "en": "Default profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        }
+      ],
+      "title": {
+        "zh": "PPTP 服务端",
+        "en": "PPTP server"
+      },
+      "toggle": false,
+      "writable": true,
+      "singleton": true
+    },
+    {
+      "id": "ovpnClients",
+      "group": "vpn",
+      "path": "/interface/ovpn-client",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "name",
+          "label": {
+            "zh": "名称",
+            "en": "Name"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "ovpn-out1"
+        },
+        {
+          "key": "connect-to",
+          "label": {
+            "zh": "服务器地址",
+            "en": "Connect to"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "port",
+          "label": {
+            "zh": "端口",
+            "en": "Port"
+          },
+          "type": "number",
+          "placeholder": "1194"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "select",
+          "options": [
+            "tcp",
+            "udp"
+          ]
+        },
+        {
+          "key": "mode",
+          "label": {
+            "zh": "模式",
+            "en": "Mode"
+          },
+          "type": "select",
+          "options": [
+            "ip",
+            "ethernet"
+          ]
+        },
+        {
+          "key": "user",
+          "label": {
+            "zh": "用户名",
+            "en": "User"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "password",
+          "label": {
+            "zh": "密码",
+            "en": "Password"
+          },
+          "type": "password"
+        },
+        {
+          "key": "profile",
+          "label": {
+            "zh": "配置文件",
+            "en": "Profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "certificate",
+          "label": {
+            "zh": "客户端证书",
+            "en": "Certificate"
+          },
+          "type": "select",
+          "options": [
+            "none"
+          ]
+        },
+        {
+          "key": "auth",
+          "label": {
+            "zh": "认证算法",
+            "en": "Auth"
+          },
+          "type": "select",
+          "options": [
+            "sha1",
+            "md5",
+            "sha256",
+            "sha384",
+            "sha512",
+            "null"
+          ]
+        },
+        {
+          "key": "cipher",
+          "label": {
+            "zh": "加密算法",
+            "en": "Cipher"
+          },
+          "type": "select",
+          "options": [
+            "blowfish128",
+            "aes128-cbc",
+            "aes192-cbc",
+            "aes256-cbc",
+            "aes128-gcm",
+            "aes192-gcm",
+            "aes256-gcm",
+            "null"
+          ]
+        },
+        {
+          "key": "verify-server-certificate",
+          "label": {
+            "zh": "验证服务端证书",
+            "en": "Verify server cert"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "add-default-route",
+          "label": {
+            "zh": "添加默认路由",
+            "en": "Add default route"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "tls-version",
+          "label": {
+            "zh": "TLS 版本",
+            "en": "TLS version"
+          },
+          "type": "select",
+          "options": [
+            "any",
+            "only-1.2"
+          ]
+        },
+        {
+          "key": "use-peer-dns",
+          "label": {
+            "zh": "使用运营商 DNS",
+            "en": "Use peer DNS"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "exclusively"
+          ]
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "route-nopull",
+          "label": {
+            "zh": "不拉取路由",
+            "en": "Route nopull"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "OVPN 客户端",
+        "en": "OVPN clients"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        "name",
+        "connect-to",
+        "port",
+        "protocol",
+        "user",
+        "disabled"
+      ]
+    },
+    {
+      "id": "sstpClients",
+      "group": "vpn",
+      "path": "/interface/sstp-client",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "name",
+          "label": {
+            "zh": "名称",
+            "en": "Name"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "sstp-out1"
+        },
+        {
+          "key": "connect-to",
+          "label": {
+            "zh": "服务器地址",
+            "en": "Connect to"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "user",
+          "label": {
+            "zh": "用户名",
+            "en": "User"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "password",
+          "label": {
+            "zh": "密码",
+            "en": "Password"
+          },
+          "type": "password"
+        },
+        {
+          "key": "profile",
+          "label": {
+            "zh": "配置文件",
+            "en": "Profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "port",
+          "label": {
+            "zh": "端口",
+            "en": "Port"
+          },
+          "type": "number",
+          "placeholder": "443"
+        },
+        {
+          "key": "certificate",
+          "label": {
+            "zh": "客户端证书",
+            "en": "Certificate"
+          },
+          "type": "select",
+          "options": [
+            "none"
+          ]
+        },
+        {
+          "key": "verify-server-certificate",
+          "label": {
+            "zh": "验证服务端证书",
+            "en": "Verify server cert"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "tls-version",
+          "label": {
+            "zh": "TLS 版本",
+            "en": "TLS version"
+          },
+          "type": "select",
+          "options": [
+            "any",
+            "only-1.2"
+          ]
+        },
+        {
+          "key": "add-default-route",
+          "label": {
+            "zh": "添加默认路由",
+            "en": "Add default route"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "authentication",
+          "label": {
+            "zh": "认证方式",
+            "en": "Authentication"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "ciphers",
+          "label": {
+            "zh": "加密套件",
+            "en": "Ciphers"
+          },
+          "type": "text"
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "dial-on-demand",
+          "label": {
+            "zh": "按需拨号",
+            "en": "Dial on demand"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "pfs",
+          "label": {
+            "zh": "PFS",
+            "en": "PFS"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "required"
+          ]
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "proxy-port",
+          "label": {
+            "zh": "代理端口",
+            "en": "Proxy port"
+          },
+          "type": "number"
+        },
+        {
+          "key": "verify-server-address-from-certificate",
+          "label": {
+            "zh": "校验证书地址",
+            "en": "Verify server address from cert"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "add-sni",
+          "label": {
+            "zh": "SNI",
+            "en": "Add SNI"
+          },
+          "type": "text"
+        },
+        {
+          "key": "http-proxy",
+          "label": {
+            "zh": "HTTP 代理",
+            "en": "HTTP proxy"
+          },
+          "type": "text"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "SSTP 客户端",
+        "en": "SSTP clients"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        "name",
+        "connect-to",
+        "user",
+        "port",
+        "disabled"
+      ]
+    },
+    {
+      "id": "pptpClients",
+      "group": "vpn",
+      "path": "/interface/pptp-client",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "name",
+          "label": {
+            "zh": "名称",
+            "en": "Name"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "pptp-out1"
+        },
+        {
+          "key": "connect-to",
+          "label": {
+            "zh": "服务器地址",
+            "en": "Connect to"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "user",
+          "label": {
+            "zh": "用户名",
+            "en": "User"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "password",
+          "label": {
+            "zh": "密码",
+            "en": "Password"
+          },
+          "type": "password"
+        },
+        {
+          "key": "profile",
+          "label": {
+            "zh": "配置文件",
+            "en": "Profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "add-default-route",
+          "label": {
+            "zh": "添加默认路由",
+            "en": "Add default route"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "allow",
+          "label": {
+            "zh": "允许协议",
+            "en": "Allow"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "use-peer-dns",
+          "label": {
+            "zh": "使用运营商 DNS",
+            "en": "Use peer DNS"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "exclusively"
+          ]
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "dial-on-demand",
+          "label": {
+            "zh": "按需拨号",
+            "en": "Dial on demand"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "PPTP 客户端",
+        "en": "PPTP clients"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        "name",
+        "connect-to",
+        "user",
+        "max-mtu",
+        "disabled"
+      ]
+    },
+    {
+      "id": "l2tpClients",
+      "group": "vpn",
+      "path": "/interface/l2tp-client",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "name",
+          "label": {
+            "zh": "名称",
+            "en": "Name"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "l2tp-out1"
+        },
+        {
+          "key": "connect-to",
+          "label": {
+            "zh": "服务器地址",
+            "en": "Connect to"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "VPN 服务器 IP / 域名"
+        },
+        {
+          "key": "user",
+          "label": {
+            "zh": "用户名",
+            "en": "User"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "password",
+          "label": {
+            "zh": "密码",
+            "en": "Password"
+          },
+          "type": "password"
+        },
+        {
+          "key": "profile",
+          "label": {
+            "zh": "配置文件",
+            "en": "Profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "use-ipsec",
+          "label": {
+            "zh": "启用 IPsec",
+            "en": "Use IPsec"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "ipsec-secret",
+          "label": {
+            "zh": "IPsec 密钥",
+            "en": "IPsec secret"
+          },
+          "type": "password"
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "add-default-route",
+          "label": {
+            "zh": "添加默认路由",
+            "en": "Add default route"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "dial-on-demand",
+          "label": {
+            "zh": "按需拨号",
+            "en": "Dial on demand"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "use-peer-dns",
+          "label": {
+            "zh": "使用运营商 DNS",
+            "en": "Use peer DNS"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "exclusively"
+          ]
+        },
+        {
+          "key": "l2tp-proto-version",
+          "label": {
+            "zh": "L2TP 协议版本",
+            "en": "L2TP proto version"
+          },
+          "type": "select",
+          "options": [
+            "l2tpv2",
+            "l2tpv3"
+          ]
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "l2tpv3-digest-hash",
+          "label": {
+            "zh": "L2TPv3 摘要",
+            "en": "L2TPv3 digest hash"
+          },
+          "type": "select",
+          "options": [
+            "md5",
+            "sha1",
+            "sha256"
+          ]
+        },
+        {
+          "key": "allow",
+          "label": {
+            "zh": "允许协议",
+            "en": "Allow"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "allow-fast-path",
+          "label": {
+            "zh": "允许快速路径",
+            "en": "Allow fast path"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "random-source-port",
+          "label": {
+            "zh": "随机源端口",
+            "en": "Random source port"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "L2TP 客户端",
+        "en": "L2TP clients"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        "name",
+        "connect-to",
+        "user",
+        "use-ipsec",
+        "max-mtu",
+        "disabled"
+      ]
+    },
+    {
+      "id": "l2tpServers",
+      "group": "vpn",
+      "path": "/interface/l2tp-server/server",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "enabled",
+          "label": {
+            "zh": "启用",
+            "en": "Enabled"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "authentication",
+          "label": {
+            "zh": "认证方式",
+            "en": "Authentication"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "default-profile",
+          "label": {
+            "zh": "默认配置",
+            "en": "Default profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "use-ipsec",
+          "label": {
+            "zh": "IPsec 模式",
+            "en": "Use IPsec"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "required"
+          ]
+        },
+        {
+          "key": "ipsec-secret",
+          "label": {
+            "zh": "IPsec 密钥",
+            "en": "IPsec secret"
+          },
+          "type": "password"
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "max-sessions",
+          "label": {
+            "zh": "最大会话数",
+            "en": "Max sessions"
+          },
+          "type": "number"
+        },
+        {
+          "key": "one-session-per-host",
+          "label": {
+            "zh": "每主机单会话",
+            "en": "One session per host"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "caller-id-type",
+          "label": {
+            "zh": "Caller ID 类型",
+            "en": "Caller ID type"
+          },
+          "type": "select",
+          "options": [
+            "ip-address",
+            "number"
+          ]
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "l2tpv3-digest-hash",
+          "label": {
+            "zh": "L2TPv3 摘要",
+            "en": "L2TPv3 digest hash"
+          },
+          "type": "select",
+          "options": [
+            "md5",
+            "sha1",
+            "sha256"
+          ]
+        },
+        {
+          "key": "l2tpv3-cookie-length",
+          "label": {
+            "zh": "L2TPv3 Cookie 长度",
+            "en": "L2TPv3 cookie length"
+          },
+          "type": "number"
+        },
+        {
+          "key": "accept-pseudowire-type",
+          "label": {
+            "zh": "接受伪线类型",
+            "en": "Accept pseudowire type"
+          },
+          "type": "text"
+        },
+        {
+          "key": "allow-fast-path",
+          "label": {
+            "zh": "允许快速路径",
+            "en": "Allow fast path"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "l2tpv3-circuit-id",
+          "label": {
+            "zh": "L2TPv3 电路 ID",
+            "en": "L2TPv3 circuit ID"
+          },
+          "type": "text"
+        },
+        {
+          "key": "accept-proto-version",
+          "label": {
+            "zh": "接受协议版本",
+            "en": "Accept proto version"
+          },
+          "type": "select",
+          "options": [
+            "all",
+            "l2tpv2",
+            "l2tpv3"
+          ]
+        }
+      ],
+      "title": {
+        "zh": "L2TP 服务端",
+        "en": "L2TP server"
+      },
+      "toggle": true,
+      "writable": true,
+      "singleton": true
     },
     {
       "id": "simpleQueues",
@@ -5175,6 +7482,12 @@
             "en": "Time zone"
           },
           "type": "text"
+        },
+        {
+          "key": "time-zone-autodetect",
+          "label": "自动时区",
+          "type": "bool",
+          "label_en": "Time zone autodetect"
         }
       ],
       "title": {
@@ -5198,43 +7511,45 @@
       "fields": [
         {
           "key": ".id",
-          "label": {
-            "zh": "ID",
-            "en": "ID"
-          },
+          "label": "ID",
           "type": "id"
         },
         {
           "key": "enabled",
-          "label": {
-            "zh": "启用",
-            "en": "Enabled"
-          },
-          "type": "bool"
+          "label": "启用",
+          "type": "bool",
+          "label_en": "Enabled"
         },
         {
-          "key": "server",
-          "label": {
-            "zh": "主服务器",
-            "en": "Primary server"
-          },
-          "type": "text"
+          "key": "servers",
+          "label": "NTP 服务器",
+          "type": "text",
+          "label_en": "NTP servers",
+          "placeholder": "0.pool.ntp.org,1.pool.ntp.org"
         },
         {
-          "key": "server2",
-          "label": {
-            "zh": "备用服务器",
-            "en": "Secondary server"
-          },
-          "type": "text"
+          "key": "mode",
+          "label": "模式",
+          "type": "select",
+          "label_en": "Mode",
+          "options": [
+            "unicast",
+            "manycast",
+            "broadcast"
+          ]
         },
         {
-          "key": "frequency",
-          "label": {
-            "zh": "同步频率",
-            "en": "Frequency"
-          },
-          "type": "text"
+          "key": "vrf",
+          "label": "VRF",
+          "type": "text",
+          "label_en": "VRF",
+          "default": "main"
+        },
+        {
+          "key": "freq-drift",
+          "label": "频率漂移",
+          "type": "readonly",
+          "label_en": "Frequency drift"
         }
       ],
       "title": {
@@ -5245,10 +7560,7 @@
       "writable": true,
       "columns": [
         ".id",
-        "enabled",
-        "server",
-        "server2",
-        "frequency"
+        "enabled"
       ],
       "singleton": true
     },
@@ -5259,68 +7571,43 @@
       "fields": [
         {
           "key": ".id",
-          "label": {
-            "zh": "ID",
-            "en": "ID"
-          },
+          "label": "ID",
           "type": "id"
         },
         {
           "key": "ddns-enabled",
-          "label": {
-            "zh": "启用 DDNS",
-            "en": "DDNS enabled"
-          },
-          "type": "bool"
+          "label": "DDNS 启用",
+          "type": "select",
+          "label_en": "DDNS enabled",
+          "options": [
+            "auto",
+            "yes",
+            "no"
+          ]
         },
         {
           "key": "ddns-update-interval",
-          "label": {
-            "zh": "更新间隔",
-            "en": "Update interval"
-          },
+          "label": "更新间隔",
           "type": "text",
-          "placeholder": "00:01:00"
+          "label_en": "Update interval"
         },
         {
           "key": "update-time",
-          "label": {
-            "zh": "自动更新时间",
-            "en": "Update time"
-          },
-          "type": "bool"
-        },
-        {
-          "key": "use-local-address",
-          "label": {
-            "zh": "使用本地地址",
-            "en": "Use local address"
-          },
-          "type": "bool"
+          "label": "更新时间",
+          "type": "bool",
+          "label_en": "Update time"
         },
         {
           "key": "public-address",
-          "label": {
-            "zh": "公网地址",
-            "en": "Public address"
-          },
-          "type": "readonly"
+          "label": "公网地址",
+          "type": "readonly",
+          "label_en": "Public address"
         },
         {
-          "key": "dns-name",
-          "label": {
-            "zh": "DDNS 域名",
-            "en": "DNS name"
-          },
-          "type": "readonly"
-        },
-        {
-          "key": "warning",
-          "label": {
-            "zh": "提示",
-            "en": "Warning"
-          },
-          "type": "readonly"
+          "key": "back-to-home-vpn",
+          "label": "Back To Home",
+          "type": "readonly",
+          "label_en": "Back To Home VPN"
         }
       ],
       "title": {
@@ -5333,10 +7620,7 @@
         "ddns-enabled",
         "ddns-update-interval",
         "update-time",
-        "use-local-address",
-        "public-address",
-        "dns-name",
-        "warning"
+        "public-address"
       ],
       "singleton": true
     },
@@ -5564,59 +7848,72 @@
       "fields": [
         {
           "key": ".id",
-          "label": {
-            "zh": "ID",
-            "en": "ID"
-          },
+          "label": "ID",
           "type": "id"
         },
         {
           "key": "name",
-          "label": {
-            "zh": "服务",
-            "en": "Service"
-          },
-          "type": "readonly"
+          "label": "服务",
+          "type": "readonly",
+          "label_en": "Service"
         },
         {
           "key": "port",
-          "label": {
-            "zh": "端口",
-            "en": "Port"
-          },
-          "type": "number"
+          "label": "端口",
+          "type": "number",
+          "label_en": "Port"
         },
         {
-          "key": "protocol",
+          "key": "proto",
+          "label": "协议",
+          "type": "readonly",
+          "label_en": "Protocol"
+        },
+        {
+          "key": "available-from",
+          "label": "允许来源",
+          "type": "text",
+          "label_en": "Available from"
+        },
+        {
+          "key": "max-sessions",
+          "label": "最大会话",
+          "type": "number",
+          "label_en": "Max sessions"
+        },
+        {
+          "key": "vrf",
+          "label": "VRF",
+          "type": "text",
+          "label_en": "VRF"
+        },
+        {
+          "key": "comment",
+          "label": "备注",
+          "type": "text",
+          "label_en": "Comment"
+        },
+        {
+          "key": "disabled",
+          "label": "禁用",
+          "type": "bool",
+          "label_en": "Disabled"
+        },
+        {
+          "key": "local",
           "label": {
-            "zh": "协议",
-            "en": "Protocol"
+            "zh": "本地地址",
+            "en": "Local"
           },
           "type": "readonly"
         },
         {
-          "key": "available-from",
+          "key": "remote",
           "label": {
-            "zh": "允许来源",
-            "en": "Available from"
+            "zh": "远端地址",
+            "en": "Remote"
           },
-          "type": "text"
-        },
-        {
-          "key": "comment",
-          "label": {
-            "zh": "备注",
-            "en": "Comment"
-          },
-          "type": "text"
-        },
-        {
-          "key": "disabled",
-          "label": {
-            "zh": "禁用",
-            "en": "Disabled"
-          },
-          "type": "bool"
+          "type": "readonly"
         }
       ],
       "title": {
@@ -5629,7 +7926,6 @@
         ".id",
         "name",
         "port",
-        "protocol",
         "available-from",
         "comment",
         "disabled"
@@ -6094,6 +8390,38 @@
             "en": "Bytes"
           },
           "type": "readonly"
+        },
+        {
+          "key": "orig-bytes",
+          "label": {
+            "zh": "原始字节",
+            "en": "Orig bytes"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "repl-bytes",
+          "label": {
+            "zh": "回复字节",
+            "en": "Repl bytes"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "tcp-state",
+          "label": {
+            "zh": "TCP 状态",
+            "en": "TCP state"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "timeout",
+          "label": {
+            "zh": "超时",
+            "en": "Timeout"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -6241,6 +8569,38 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "vrf",
+          "label": {
+            "zh": "VRF",
+            "en": "VRF"
+          },
+          "type": "text"
+        },
+        {
+          "key": "default-name",
+          "label": {
+            "zh": "默认名称",
+            "en": "Default name"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "bindstr",
+          "label": {
+            "zh": "绑定",
+            "en": "Bindstr"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "running",
+          "label": {
+            "zh": "运行中",
+            "en": "Running"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -6692,8 +9052,6 @@
       "columns": [
         "interface",
         "bridge",
-        "role",
-        "state",
         "priority",
         "pvid",
         "edge",
@@ -6756,6 +9114,22 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "vrf",
+          "label": {
+            "zh": "VRF",
+            "en": "VRF"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "actual-interface",
+          "label": {
+            "zh": "实际接口",
+            "en": "Actual interface"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -6825,6 +9199,54 @@
           "label": {
             "zh": "禁用",
             "en": "Disabled"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "vrf",
+          "label": {
+            "zh": "VRF",
+            "en": "VRF"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "from-pool",
+          "label": {
+            "zh": "从地址池",
+            "en": "From pool"
+          },
+          "type": "text"
+        },
+        {
+          "key": "eui-64",
+          "label": {
+            "zh": "EUI-64",
+            "en": "EUI-64"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "link-local",
+          "label": {
+            "zh": "链路本地",
+            "en": "Link local"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "no-dad",
+          "label": {
+            "zh": "禁用 DAD",
+            "en": "No DAD"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "auto-link-local",
+          "label": {
+            "zh": "自动链路本地",
+            "en": "Auto link-local"
           },
           "type": "bool"
         }
@@ -7114,6 +9536,38 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "lease-script",
+          "label": {
+            "zh": "租约脚本",
+            "en": "Lease script"
+          },
+          "type": "text"
+        },
+        {
+          "key": "use-reconfigure",
+          "label": {
+            "zh": "重配置",
+            "en": "Use reconfigure"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "address-lists",
+          "label": {
+            "zh": "地址列表",
+            "en": "Address lists"
+          },
+          "type": "text"
+        },
+        {
+          "key": "add-dns-entries-suffix",
+          "label": {
+            "zh": "DNS 后缀",
+            "en": "Add DNS entries suffix"
+          },
+          "type": "text"
         }
       ],
       "title": {
@@ -7205,12 +9659,28 @@
           "type": "text"
         },
         {
-          "key": "disabled",
+          "key": "ntp-server",
           "label": {
-            "zh": "禁用",
-            "en": "Disabled"
+            "zh": "NTP 服务器",
+            "en": "NTP server"
           },
-          "type": "bool"
+          "type": "text"
+        },
+        {
+          "key": "wins-server",
+          "label": {
+            "zh": "WINS 服务器",
+            "en": "WINS server"
+          },
+          "type": "text"
+        },
+        {
+          "key": "caps-manager",
+          "label": {
+            "zh": "CAPsMAN",
+            "en": "CAPsMAN"
+          },
+          "type": "text"
         }
       ],
       "title": {
@@ -7227,8 +9697,7 @@
         "domain",
         "dhcp-option",
         "dhcp-option-set",
-        "comment",
-        "disabled"
+        "comment"
       ]
     },
     "dhcpLeases": {
@@ -7471,15 +9940,6 @@
           "placeholder": "s'192.168.88.1' / 0x18C0A858 / 'text'"
         },
         {
-          "key": "raw-value",
-          "label": {
-            "zh": "原始值(十六进制)",
-            "en": "Raw value"
-          },
-          "type": "text",
-          "placeholder": "0x..."
-        },
-        {
           "key": "force",
           "label": {
             "zh": "强制下发",
@@ -7506,7 +9966,6 @@
         "name",
         "code",
         "value",
-        "raw-value",
         "force",
         "comment"
       ]
@@ -7572,104 +10031,117 @@
       "fields": [
         {
           "key": ".id",
-          "label": {
-            "zh": "ID",
-            "en": "ID"
-          },
+          "label": "ID",
           "type": "id"
         },
         {
           "key": "servers",
-          "label": {
-            "zh": "上游 DNS",
-            "en": "Upstream servers"
-          },
+          "label": "上游 DNS",
           "type": "text",
+          "label_en": "Upstream servers",
           "placeholder": "223.5.5.5,119.29.29.29"
         },
         {
           "key": "dynamic-servers",
-          "label": {
-            "zh": "动态下发 DNS",
-            "en": "Dynamic servers"
-          },
-          "type": "readonly"
+          "label": "动态 DNS",
+          "type": "readonly",
+          "label_en": "Dynamic servers"
         },
         {
           "key": "allow-remote-requests",
-          "label": {
-            "zh": "允许远程查询",
-            "en": "Allow remote requests"
-          },
-          "type": "bool"
+          "label": "允许远程查询",
+          "type": "bool",
+          "label_en": "Allow remote requests"
         },
         {
           "key": "cache-size",
-          "label": {
-            "zh": "缓存大小",
-            "en": "Cache size"
-          },
-          "type": "text"
+          "label": "缓存大小",
+          "type": "number",
+          "label_en": "Cache size"
         },
         {
           "key": "cache-max-ttl",
-          "label": {
-            "zh": "缓存最大 TTL",
-            "en": "Cache max TTL"
-          },
-          "type": "text"
+          "label": "缓存 TTL",
+          "type": "text",
+          "label_en": "Cache max TTL"
         },
         {
           "key": "query-server-timeout",
-          "label": {
-            "zh": "查询超时",
-            "en": "Query timeout"
-          },
-          "type": "text"
+          "label": "查询超时",
+          "type": "text",
+          "label_en": "Query server timeout"
         },
         {
           "key": "query-total-timeout",
-          "label": {
-            "zh": "总查询超时",
-            "en": "Total query timeout"
-          },
-          "type": "text"
+          "label": "总超时",
+          "type": "text",
+          "label_en": "Query total timeout"
         },
         {
           "key": "max-concurrent-queries",
-          "label": {
-            "zh": "最大并发查询",
-            "en": "Max concurrent queries"
-          },
-          "type": "number"
+          "label": "最大并发查询",
+          "type": "number",
+          "label_en": "Max concurrent queries"
         },
         {
-          "key": "max-cache-entry-count",
-          "label": {
-            "zh": "最大缓存条目",
-            "en": "Max cache entries"
-          },
-          "type": "number"
+          "key": "max-concurrent-tcp-sessions",
+          "label": "最大 TCP 会话",
+          "type": "number",
+          "label_en": "Max TCP sessions"
         },
         {
-          "key": "address-preferred",
-          "label": {
-            "zh": "地址首选",
-            "en": "Address preferred"
-          },
-          "type": "select",
-          "options": [
-            "ipv4",
-            "ipv6"
-          ]
+          "key": "max-udp-packet-size",
+          "label": "UDP 包大小",
+          "type": "number",
+          "label_en": "Max UDP packet size"
         },
         {
-          "key": "use-dns-server-fqdn",
-          "label": {
-            "zh": "使用 FQDN",
-            "en": "Use FQDN"
-          },
-          "type": "bool"
+          "key": "use-doh-server",
+          "label": "DoH 服务器",
+          "type": "text",
+          "label_en": "Use DoH server"
+        },
+        {
+          "key": "verify-doh-cert",
+          "label": "验证 DoH 证书",
+          "type": "bool",
+          "label_en": "Verify DoH cert"
+        },
+        {
+          "key": "doh-max-server-connections",
+          "label": "DoH 连接数",
+          "type": "number",
+          "label_en": "DoH max connections"
+        },
+        {
+          "key": "doh-max-concurrent-queries",
+          "label": "DoH 并发查询",
+          "type": "number",
+          "label_en": "DoH max queries"
+        },
+        {
+          "key": "doh-timeout",
+          "label": "DoH 超时",
+          "type": "text",
+          "label_en": "DoH timeout"
+        },
+        {
+          "key": "address-list-extra-time",
+          "label": "地址列表额外时间",
+          "type": "text",
+          "label_en": "Address list extra time"
+        },
+        {
+          "key": "mdns-repeat-ifaces",
+          "label": "mDNS 转发接口",
+          "type": "text",
+          "label_en": "mDNS repeat interfaces"
+        },
+        {
+          "key": "vrf",
+          "label": "VRF",
+          "type": "text",
+          "label_en": "VRF"
         }
       ],
       "title": {
@@ -7683,8 +10155,7 @@
         "dynamic-servers",
         "allow-remote-requests",
         "cache-size",
-        "cache-max-ttl",
-        "use-dns-server-fqdn"
+        "cache-max-ttl"
       ],
       "singleton": true
     },
@@ -7742,6 +10213,14 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "type",
+          "label": {
+            "zh": "类型",
+            "en": "Type"
+          },
+          "type": "text"
         }
       ],
       "title": {
@@ -7822,6 +10301,30 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "vrf-interface",
+          "label": {
+            "zh": "VRF 接口",
+            "en": "VRF interface"
+          },
+          "type": "text"
+        },
+        {
+          "key": "scope",
+          "label": {
+            "zh": "作用域",
+            "en": "Scope"
+          },
+          "type": "number"
+        },
+        {
+          "key": "target-scope",
+          "label": {
+            "zh": "目标作用域",
+            "en": "Target scope"
+          },
+          "type": "number"
         }
       ],
       "title": {
@@ -7895,6 +10398,30 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "vrf-interface",
+          "label": {
+            "zh": "VRF 接口",
+            "en": "VRF interface"
+          },
+          "type": "text"
+        },
+        {
+          "key": "scope",
+          "label": {
+            "zh": "作用域",
+            "en": "Scope"
+          },
+          "type": "number"
+        },
+        {
+          "key": "target-scope",
+          "label": {
+            "zh": "目标作用域",
+            "en": "Target scope"
+          },
+          "type": "number"
         }
       ],
       "title": {
@@ -7950,6 +10477,30 @@
             "en": "Comment"
           },
           "type": "text"
+        },
+        {
+          "key": "used",
+          "label": {
+            "zh": "已用",
+            "en": "Used"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "total",
+          "label": {
+            "zh": "总数",
+            "en": "Total"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "available",
+          "label": {
+            "zh": "可用",
+            "en": "Available"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -8017,6 +10568,30 @@
             "en": "Platform"
           },
           "type": "readonly"
+        },
+        {
+          "key": "board",
+          "label": {
+            "zh": "板型",
+            "en": "Board"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "version",
+          "label": {
+            "zh": "版本",
+            "en": "Version"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "uptime",
+          "label": {
+            "zh": "运行时间",
+            "en": "Uptime"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -8031,7 +10606,10 @@
         "address",
         "mac-address",
         "interface",
-        "platform"
+        "platform",
+        "board",
+        "version",
+        "uptime"
       ],
       "readonly": true
     },
@@ -8095,6 +10673,22 @@
             "en": "Comment"
           },
           "type": "readonly"
+        },
+        {
+          "key": "vrf",
+          "label": {
+            "zh": "VRF",
+            "en": "VRF"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
         }
       ],
       "title": {
@@ -8157,6 +10751,30 @@
             "en": "Status"
           },
           "type": "readonly"
+        },
+        {
+          "key": "vrf",
+          "label": {
+            "zh": "VRF",
+            "en": "VRF"
+          },
+          "type": "text"
+        },
+        {
+          "key": "router",
+          "label": {
+            "zh": "路由器通告",
+            "en": "Router"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
         }
       ],
       "title": {
@@ -8303,6 +10921,34 @@
             "en": "Hit traffic"
           },
           "type": "readonly"
+        },
+        {
+          "key": "connection-state",
+          "label": {
+            "zh": "连接状态",
+            "en": "Connection state"
+          },
+          "type": "select",
+          "options": [
+            "new",
+            "established",
+            "related",
+            "invalid",
+            "untracked"
+          ]
+        },
+        {
+          "key": "connection-nat-state",
+          "label": {
+            "zh": "NAT 状态",
+            "en": "Connection NAT state"
+          },
+          "type": "select",
+          "options": [
+            "srcnat",
+            "dstnat",
+            ""
+          ]
         }
       ],
       "title": {
@@ -8444,6 +11090,14 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "ipsec-policy",
+          "label": {
+            "zh": "IPsec 策略",
+            "en": "IPsec policy"
+          },
+          "type": "text"
         }
       ],
       "title": {
@@ -8565,6 +11219,38 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "text"
+        },
+        {
+          "key": "dst-port",
+          "label": {
+            "zh": "目标端口",
+            "en": "Dst port"
+          },
+          "type": "text"
+        },
+        {
+          "key": "src-port",
+          "label": {
+            "zh": "源端口",
+            "en": "Src port"
+          },
+          "type": "text"
+        },
+        {
+          "key": "sniff-target-port",
+          "label": {
+            "zh": "抓包目标端口",
+            "en": "Sniff target port"
+          },
+          "type": "text"
         }
       ],
       "title": {
@@ -8583,7 +11269,8 @@
         "new-packet-mark",
         "passthrough",
         "comment",
-        "disabled"
+        "disabled",
+        "sniff-target-port"
       ]
     },
     "firewallRaw": {
@@ -8844,6 +11531,14 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "ports",
+          "label": {
+            "zh": "端口",
+            "en": "Ports"
+          },
+          "type": "readonly"
         }
       ],
       "title": {
@@ -8855,8 +11550,7 @@
       "columns": [
         ".id",
         "name",
-        "port",
-        "protocol",
+        "ports",
         "comment",
         "disabled"
       ]
@@ -8991,6 +11685,34 @@
             "en": "Hit traffic"
           },
           "type": "readonly"
+        },
+        {
+          "key": "connection-state",
+          "label": {
+            "zh": "连接状态",
+            "en": "Connection state"
+          },
+          "type": "select",
+          "options": [
+            "new",
+            "established",
+            "related",
+            "invalid",
+            "untracked"
+          ]
+        },
+        {
+          "key": "connection-nat-state",
+          "label": {
+            "zh": "NAT 状态",
+            "en": "Connection NAT state"
+          },
+          "type": "select",
+          "options": [
+            "srcnat",
+            "dstnat",
+            ""
+          ]
         }
       ],
       "title": {
@@ -9113,6 +11835,38 @@
             "en": "Disabled"
           },
           "type": "bool"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "text"
+        },
+        {
+          "key": "dst-port",
+          "label": {
+            "zh": "目标端口",
+            "en": "Dst port"
+          },
+          "type": "text"
+        },
+        {
+          "key": "src-port",
+          "label": {
+            "zh": "源端口",
+            "en": "Src port"
+          },
+          "type": "text"
+        },
+        {
+          "key": "sniff-target-port",
+          "label": {
+            "zh": "抓包目标端口",
+            "en": "Sniff target port"
+          },
+          "type": "text"
         }
       ],
       "title": {
@@ -9131,7 +11885,8 @@
         "new-packet-mark",
         "passthrough",
         "comment",
-        "disabled"
+        "disabled",
+        "sniff-target-port"
       ]
     },
     "firewall6Raw": {
@@ -9344,7 +12099,7 @@
     "servicePorts6": {
       "id": "servicePorts6",
       "group": "firewall6",
-      "path": "/ipv6/firewall/service-port",
+      "path": "/ip/firewall/service-port",
       "fields": [
         {
           "key": ".id",
@@ -10244,6 +12999,8 @@
             "l2tp",
             "pptp",
             "sstp",
+            "ovpn",
+            "async",
             "any"
           ]
         },
@@ -10256,20 +13013,36 @@
           "type": "text"
         },
         {
-          "key": "local-address",
+          "key": "ipv6-routes",
           "label": {
-            "zh": "本地地址",
-            "en": "Local address"
+            "zh": "IPv6 路由",
+            "en": "IPv6 routes"
           },
           "type": "text"
         },
         {
-          "key": "remote-address",
+          "key": "limit-bytes-out",
           "label": {
-            "zh": "远端地址",
-            "en": "Remote address"
+            "zh": "出站流量限额",
+            "en": "Limit bytes out"
+          },
+          "type": "number"
+        },
+        {
+          "key": "routes",
+          "label": {
+            "zh": "路由",
+            "en": "Routes"
           },
           "type": "text"
+        },
+        {
+          "key": "limit-bytes-in",
+          "label": {
+            "zh": "入站流量限额",
+            "en": "Limit bytes in"
+          },
+          "type": "number"
         },
         {
           "key": "comment",
@@ -10298,7 +13071,6 @@
         "name",
         "service",
         "profile",
-        "remote-address",
         "comment",
         "disabled"
       ]
@@ -10326,34 +13098,138 @@
           "required": true
         },
         {
-          "key": "local-address",
+          "key": "on-up",
           "label": {
-            "zh": "本地地址",
-            "en": "Local address"
+            "zh": "连接脚本",
+            "en": "On up"
           },
           "type": "text"
         },
         {
-          "key": "remote-address",
+          "key": "use-encryption",
           "label": {
-            "zh": "远端地址",
-            "en": "Remote address"
+            "zh": "加密",
+            "en": "Encryption"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "use-compression",
+          "label": {
+            "zh": "压缩",
+            "en": "Compression"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "use-mpls",
+          "label": {
+            "zh": "MPLS",
+            "en": "MPLS"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "use-upnp",
+          "label": {
+            "zh": "UPnP",
+            "en": "UPnP"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "use-ipv6",
+          "label": {
+            "zh": "IPv6",
+            "en": "IPv6"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "bridge-learning",
+          "label": {
+            "zh": "桥接学习",
+            "en": "Bridge learning"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "change-tcp-mss",
+          "label": {
+            "zh": "调整 TCP MSS",
+            "en": "Change TCP MSS"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "only-one",
+          "label": {
+            "zh": "单会话",
+            "en": "Only one"
+          },
+          "type": "select",
+          "options": [
+            "default",
+            "yes",
+            "no"
+          ]
+        },
+        {
+          "key": "default",
+          "label": {
+            "zh": "默认配置",
+            "en": "Default"
+          },
+          "type": "readonly"
+        },
+        {
+          "key": "on-down",
+          "label": {
+            "zh": "断开脚本",
+            "en": "On down"
           },
           "type": "text"
         },
         {
-          "key": "dns-server",
+          "key": "address-list",
           "label": {
-            "zh": "DNS",
-            "en": "DNS server"
-          },
-          "type": "text"
-        },
-        {
-          "key": "comment",
-          "label": {
-            "zh": "备注",
-            "en": "Comment"
+            "zh": "地址列表",
+            "en": "Address list"
           },
           "type": "text"
         }
@@ -10366,11 +13242,7 @@
       "writable": true,
       "columns": [
         ".id",
-        "name",
-        "local-address",
-        "remote-address",
-        "dns-server",
-        "comment"
+        "name"
       ]
     },
     "pppActive": {
@@ -10993,6 +13865,12 @@
             "en": "Time zone"
           },
           "type": "text"
+        },
+        {
+          "key": "time-zone-autodetect",
+          "label": "自动时区",
+          "type": "bool",
+          "label_en": "Time zone autodetect"
         }
       ],
       "title": {
@@ -11016,43 +13894,45 @@
       "fields": [
         {
           "key": ".id",
-          "label": {
-            "zh": "ID",
-            "en": "ID"
-          },
+          "label": "ID",
           "type": "id"
         },
         {
           "key": "enabled",
-          "label": {
-            "zh": "启用",
-            "en": "Enabled"
-          },
-          "type": "bool"
+          "label": "启用",
+          "type": "bool",
+          "label_en": "Enabled"
         },
         {
-          "key": "server",
-          "label": {
-            "zh": "主服务器",
-            "en": "Primary server"
-          },
-          "type": "text"
+          "key": "servers",
+          "label": "NTP 服务器",
+          "type": "text",
+          "label_en": "NTP servers",
+          "placeholder": "0.pool.ntp.org,1.pool.ntp.org"
         },
         {
-          "key": "server2",
-          "label": {
-            "zh": "备用服务器",
-            "en": "Secondary server"
-          },
-          "type": "text"
+          "key": "mode",
+          "label": "模式",
+          "type": "select",
+          "label_en": "Mode",
+          "options": [
+            "unicast",
+            "manycast",
+            "broadcast"
+          ]
         },
         {
-          "key": "frequency",
-          "label": {
-            "zh": "同步频率",
-            "en": "Frequency"
-          },
-          "type": "text"
+          "key": "vrf",
+          "label": "VRF",
+          "type": "text",
+          "label_en": "VRF",
+          "default": "main"
+        },
+        {
+          "key": "freq-drift",
+          "label": "频率漂移",
+          "type": "readonly",
+          "label_en": "Frequency drift"
         }
       ],
       "title": {
@@ -11063,10 +13943,7 @@
       "writable": true,
       "columns": [
         ".id",
-        "enabled",
-        "server",
-        "server2",
-        "frequency"
+        "enabled"
       ],
       "singleton": true
     },
@@ -11077,68 +13954,43 @@
       "fields": [
         {
           "key": ".id",
-          "label": {
-            "zh": "ID",
-            "en": "ID"
-          },
+          "label": "ID",
           "type": "id"
         },
         {
           "key": "ddns-enabled",
-          "label": {
-            "zh": "启用 DDNS",
-            "en": "DDNS enabled"
-          },
-          "type": "bool"
+          "label": "DDNS 启用",
+          "type": "select",
+          "label_en": "DDNS enabled",
+          "options": [
+            "auto",
+            "yes",
+            "no"
+          ]
         },
         {
           "key": "ddns-update-interval",
-          "label": {
-            "zh": "更新间隔",
-            "en": "Update interval"
-          },
+          "label": "更新间隔",
           "type": "text",
-          "placeholder": "00:01:00"
+          "label_en": "Update interval"
         },
         {
           "key": "update-time",
-          "label": {
-            "zh": "自动更新时间",
-            "en": "Update time"
-          },
-          "type": "bool"
-        },
-        {
-          "key": "use-local-address",
-          "label": {
-            "zh": "使用本地地址",
-            "en": "Use local address"
-          },
-          "type": "bool"
+          "label": "更新时间",
+          "type": "bool",
+          "label_en": "Update time"
         },
         {
           "key": "public-address",
-          "label": {
-            "zh": "公网地址",
-            "en": "Public address"
-          },
-          "type": "readonly"
+          "label": "公网地址",
+          "type": "readonly",
+          "label_en": "Public address"
         },
         {
-          "key": "dns-name",
-          "label": {
-            "zh": "DDNS 域名",
-            "en": "DNS name"
-          },
-          "type": "readonly"
-        },
-        {
-          "key": "warning",
-          "label": {
-            "zh": "提示",
-            "en": "Warning"
-          },
-          "type": "readonly"
+          "key": "back-to-home-vpn",
+          "label": "Back To Home",
+          "type": "readonly",
+          "label_en": "Back To Home VPN"
         }
       ],
       "title": {
@@ -11151,10 +14003,7 @@
         "ddns-enabled",
         "ddns-update-interval",
         "update-time",
-        "use-local-address",
-        "public-address",
-        "dns-name",
-        "warning"
+        "public-address"
       ],
       "singleton": true
     },
@@ -11382,59 +14231,72 @@
       "fields": [
         {
           "key": ".id",
-          "label": {
-            "zh": "ID",
-            "en": "ID"
-          },
+          "label": "ID",
           "type": "id"
         },
         {
           "key": "name",
-          "label": {
-            "zh": "服务",
-            "en": "Service"
-          },
-          "type": "readonly"
+          "label": "服务",
+          "type": "readonly",
+          "label_en": "Service"
         },
         {
           "key": "port",
-          "label": {
-            "zh": "端口",
-            "en": "Port"
-          },
-          "type": "number"
+          "label": "端口",
+          "type": "number",
+          "label_en": "Port"
         },
         {
-          "key": "protocol",
+          "key": "proto",
+          "label": "协议",
+          "type": "readonly",
+          "label_en": "Protocol"
+        },
+        {
+          "key": "available-from",
+          "label": "允许来源",
+          "type": "text",
+          "label_en": "Available from"
+        },
+        {
+          "key": "max-sessions",
+          "label": "最大会话",
+          "type": "number",
+          "label_en": "Max sessions"
+        },
+        {
+          "key": "vrf",
+          "label": "VRF",
+          "type": "text",
+          "label_en": "VRF"
+        },
+        {
+          "key": "comment",
+          "label": "备注",
+          "type": "text",
+          "label_en": "Comment"
+        },
+        {
+          "key": "disabled",
+          "label": "禁用",
+          "type": "bool",
+          "label_en": "Disabled"
+        },
+        {
+          "key": "local",
           "label": {
-            "zh": "协议",
-            "en": "Protocol"
+            "zh": "本地地址",
+            "en": "Local"
           },
           "type": "readonly"
         },
         {
-          "key": "available-from",
+          "key": "remote",
           "label": {
-            "zh": "允许来源",
-            "en": "Available from"
+            "zh": "远端地址",
+            "en": "Remote"
           },
-          "type": "text"
-        },
-        {
-          "key": "comment",
-          "label": {
-            "zh": "备注",
-            "en": "Comment"
-          },
-          "type": "text"
-        },
-        {
-          "key": "disabled",
-          "label": {
-            "zh": "禁用",
-            "en": "Disabled"
-          },
-          "type": "bool"
+          "type": "readonly"
         }
       ],
       "title": {
@@ -11447,7 +14309,6 @@
         ".id",
         "name",
         "port",
-        "protocol",
         "available-from",
         "comment",
         "disabled"
@@ -11807,6 +14668,1728 @@
         "message"
       ],
       "readonly": true
+    },
+    "l2tpClients": {
+      "id": "l2tpClients",
+      "group": "vpn",
+      "path": "/interface/l2tp-client",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "name",
+          "label": {
+            "zh": "名称",
+            "en": "Name"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "l2tp-out1"
+        },
+        {
+          "key": "connect-to",
+          "label": {
+            "zh": "服务器地址",
+            "en": "Connect to"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "VPN 服务器 IP / 域名"
+        },
+        {
+          "key": "user",
+          "label": {
+            "zh": "用户名",
+            "en": "User"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "password",
+          "label": {
+            "zh": "密码",
+            "en": "Password"
+          },
+          "type": "password"
+        },
+        {
+          "key": "profile",
+          "label": {
+            "zh": "配置文件",
+            "en": "Profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "use-ipsec",
+          "label": {
+            "zh": "启用 IPsec",
+            "en": "Use IPsec"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "ipsec-secret",
+          "label": {
+            "zh": "IPsec 密钥",
+            "en": "IPsec secret"
+          },
+          "type": "password"
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "add-default-route",
+          "label": {
+            "zh": "添加默认路由",
+            "en": "Add default route"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "dial-on-demand",
+          "label": {
+            "zh": "按需拨号",
+            "en": "Dial on demand"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "use-peer-dns",
+          "label": {
+            "zh": "使用运营商 DNS",
+            "en": "Use peer DNS"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "exclusively"
+          ]
+        },
+        {
+          "key": "l2tp-proto-version",
+          "label": {
+            "zh": "L2TP 协议版本",
+            "en": "L2TP proto version"
+          },
+          "type": "select",
+          "options": [
+            "l2tpv2",
+            "l2tpv3"
+          ]
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "l2tpv3-digest-hash",
+          "label": {
+            "zh": "L2TPv3 摘要",
+            "en": "L2TPv3 digest hash"
+          },
+          "type": "select",
+          "options": [
+            "md5",
+            "sha1",
+            "sha256"
+          ]
+        },
+        {
+          "key": "allow",
+          "label": {
+            "zh": "允许协议",
+            "en": "Allow"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "allow-fast-path",
+          "label": {
+            "zh": "允许快速路径",
+            "en": "Allow fast path"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "random-source-port",
+          "label": {
+            "zh": "随机源端口",
+            "en": "Random source port"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "L2TP 客户端",
+        "en": "L2TP clients"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        "name",
+        "connect-to",
+        "user",
+        "use-ipsec",
+        "max-mtu",
+        "disabled"
+      ]
+    },
+    "l2tpServers": {
+      "id": "l2tpServers",
+      "group": "vpn",
+      "path": "/interface/l2tp-server/server",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "enabled",
+          "label": {
+            "zh": "启用",
+            "en": "Enabled"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "authentication",
+          "label": {
+            "zh": "认证方式",
+            "en": "Authentication"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "default-profile",
+          "label": {
+            "zh": "默认配置",
+            "en": "Default profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "use-ipsec",
+          "label": {
+            "zh": "IPsec 模式",
+            "en": "Use IPsec"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "required"
+          ]
+        },
+        {
+          "key": "ipsec-secret",
+          "label": {
+            "zh": "IPsec 密钥",
+            "en": "IPsec secret"
+          },
+          "type": "password"
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "max-sessions",
+          "label": {
+            "zh": "最大会话数",
+            "en": "Max sessions"
+          },
+          "type": "number"
+        },
+        {
+          "key": "one-session-per-host",
+          "label": {
+            "zh": "每主机单会话",
+            "en": "One session per host"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "caller-id-type",
+          "label": {
+            "zh": "Caller ID 类型",
+            "en": "Caller ID type"
+          },
+          "type": "select",
+          "options": [
+            "ip-address",
+            "number"
+          ]
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "l2tpv3-digest-hash",
+          "label": {
+            "zh": "L2TPv3 摘要",
+            "en": "L2TPv3 digest hash"
+          },
+          "type": "select",
+          "options": [
+            "md5",
+            "sha1",
+            "sha256"
+          ]
+        },
+        {
+          "key": "l2tpv3-cookie-length",
+          "label": {
+            "zh": "L2TPv3 Cookie 长度",
+            "en": "L2TPv3 cookie length"
+          },
+          "type": "number"
+        },
+        {
+          "key": "accept-pseudowire-type",
+          "label": {
+            "zh": "接受伪线类型",
+            "en": "Accept pseudowire type"
+          },
+          "type": "text"
+        },
+        {
+          "key": "allow-fast-path",
+          "label": {
+            "zh": "允许快速路径",
+            "en": "Allow fast path"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "l2tpv3-circuit-id",
+          "label": {
+            "zh": "L2TPv3 电路 ID",
+            "en": "L2TPv3 circuit ID"
+          },
+          "type": "text"
+        },
+        {
+          "key": "accept-proto-version",
+          "label": {
+            "zh": "接受协议版本",
+            "en": "Accept proto version"
+          },
+          "type": "select",
+          "options": [
+            "all",
+            "l2tpv2",
+            "l2tpv3"
+          ]
+        }
+      ],
+      "title": {
+        "zh": "L2TP 服务端",
+        "en": "L2TP server"
+      },
+      "toggle": true,
+      "writable": true,
+      "singleton": true
+    },
+    "pptpClients": {
+      "id": "pptpClients",
+      "group": "vpn",
+      "path": "/interface/pptp-client",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "name",
+          "label": {
+            "zh": "名称",
+            "en": "Name"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "pptp-out1"
+        },
+        {
+          "key": "connect-to",
+          "label": {
+            "zh": "服务器地址",
+            "en": "Connect to"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "user",
+          "label": {
+            "zh": "用户名",
+            "en": "User"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "password",
+          "label": {
+            "zh": "密码",
+            "en": "Password"
+          },
+          "type": "password"
+        },
+        {
+          "key": "profile",
+          "label": {
+            "zh": "配置文件",
+            "en": "Profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "add-default-route",
+          "label": {
+            "zh": "添加默认路由",
+            "en": "Add default route"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "allow",
+          "label": {
+            "zh": "允许协议",
+            "en": "Allow"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "use-peer-dns",
+          "label": {
+            "zh": "使用运营商 DNS",
+            "en": "Use peer DNS"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "exclusively"
+          ]
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "dial-on-demand",
+          "label": {
+            "zh": "按需拨号",
+            "en": "Dial on demand"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "PPTP 客户端",
+        "en": "PPTP clients"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        "name",
+        "connect-to",
+        "user",
+        "max-mtu",
+        "disabled"
+      ]
+    },
+    "sstpClients": {
+      "id": "sstpClients",
+      "group": "vpn",
+      "path": "/interface/sstp-client",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "name",
+          "label": {
+            "zh": "名称",
+            "en": "Name"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "sstp-out1"
+        },
+        {
+          "key": "connect-to",
+          "label": {
+            "zh": "服务器地址",
+            "en": "Connect to"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "user",
+          "label": {
+            "zh": "用户名",
+            "en": "User"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "password",
+          "label": {
+            "zh": "密码",
+            "en": "Password"
+          },
+          "type": "password"
+        },
+        {
+          "key": "profile",
+          "label": {
+            "zh": "配置文件",
+            "en": "Profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "port",
+          "label": {
+            "zh": "端口",
+            "en": "Port"
+          },
+          "type": "number",
+          "placeholder": "443"
+        },
+        {
+          "key": "certificate",
+          "label": {
+            "zh": "客户端证书",
+            "en": "Certificate"
+          },
+          "type": "select",
+          "options": [
+            "none"
+          ]
+        },
+        {
+          "key": "verify-server-certificate",
+          "label": {
+            "zh": "验证服务端证书",
+            "en": "Verify server cert"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "tls-version",
+          "label": {
+            "zh": "TLS 版本",
+            "en": "TLS version"
+          },
+          "type": "select",
+          "options": [
+            "any",
+            "only-1.2"
+          ]
+        },
+        {
+          "key": "add-default-route",
+          "label": {
+            "zh": "添加默认路由",
+            "en": "Add default route"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "authentication",
+          "label": {
+            "zh": "认证方式",
+            "en": "Authentication"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "ciphers",
+          "label": {
+            "zh": "加密套件",
+            "en": "Ciphers"
+          },
+          "type": "text"
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "dial-on-demand",
+          "label": {
+            "zh": "按需拨号",
+            "en": "Dial on demand"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "pfs",
+          "label": {
+            "zh": "PFS",
+            "en": "PFS"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "required"
+          ]
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "proxy-port",
+          "label": {
+            "zh": "代理端口",
+            "en": "Proxy port"
+          },
+          "type": "number"
+        },
+        {
+          "key": "verify-server-address-from-certificate",
+          "label": {
+            "zh": "校验证书地址",
+            "en": "Verify server address from cert"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "add-sni",
+          "label": {
+            "zh": "SNI",
+            "en": "Add SNI"
+          },
+          "type": "text"
+        },
+        {
+          "key": "http-proxy",
+          "label": {
+            "zh": "HTTP 代理",
+            "en": "HTTP proxy"
+          },
+          "type": "text"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "SSTP 客户端",
+        "en": "SSTP clients"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        "name",
+        "connect-to",
+        "user",
+        "port",
+        "disabled"
+      ]
+    },
+    "ovpnClients": {
+      "id": "ovpnClients",
+      "group": "vpn",
+      "path": "/interface/ovpn-client",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "name",
+          "label": {
+            "zh": "名称",
+            "en": "Name"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "ovpn-out1"
+        },
+        {
+          "key": "connect-to",
+          "label": {
+            "zh": "服务器地址",
+            "en": "Connect to"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "port",
+          "label": {
+            "zh": "端口",
+            "en": "Port"
+          },
+          "type": "number",
+          "placeholder": "1194"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "select",
+          "options": [
+            "tcp",
+            "udp"
+          ]
+        },
+        {
+          "key": "mode",
+          "label": {
+            "zh": "模式",
+            "en": "Mode"
+          },
+          "type": "select",
+          "options": [
+            "ip",
+            "ethernet"
+          ]
+        },
+        {
+          "key": "user",
+          "label": {
+            "zh": "用户名",
+            "en": "User"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "password",
+          "label": {
+            "zh": "密码",
+            "en": "Password"
+          },
+          "type": "password"
+        },
+        {
+          "key": "profile",
+          "label": {
+            "zh": "配置文件",
+            "en": "Profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "certificate",
+          "label": {
+            "zh": "客户端证书",
+            "en": "Certificate"
+          },
+          "type": "select",
+          "options": [
+            "none"
+          ]
+        },
+        {
+          "key": "auth",
+          "label": {
+            "zh": "认证算法",
+            "en": "Auth"
+          },
+          "type": "select",
+          "options": [
+            "sha1",
+            "md5",
+            "sha256",
+            "sha384",
+            "sha512",
+            "null"
+          ]
+        },
+        {
+          "key": "cipher",
+          "label": {
+            "zh": "加密算法",
+            "en": "Cipher"
+          },
+          "type": "select",
+          "options": [
+            "blowfish128",
+            "aes128-cbc",
+            "aes192-cbc",
+            "aes256-cbc",
+            "aes128-gcm",
+            "aes192-gcm",
+            "aes256-gcm",
+            "null"
+          ]
+        },
+        {
+          "key": "verify-server-certificate",
+          "label": {
+            "zh": "验证服务端证书",
+            "en": "Verify server cert"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "add-default-route",
+          "label": {
+            "zh": "添加默认路由",
+            "en": "Add default route"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "tls-version",
+          "label": {
+            "zh": "TLS 版本",
+            "en": "TLS version"
+          },
+          "type": "select",
+          "options": [
+            "any",
+            "only-1.2"
+          ]
+        },
+        {
+          "key": "use-peer-dns",
+          "label": {
+            "zh": "使用运营商 DNS",
+            "en": "Use peer DNS"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "exclusively"
+          ]
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "route-nopull",
+          "label": {
+            "zh": "不拉取路由",
+            "en": "Route nopull"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "OVPN 客户端",
+        "en": "OVPN clients"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        "name",
+        "connect-to",
+        "port",
+        "protocol",
+        "user",
+        "disabled"
+      ]
+    },
+    "pptpServers": {
+      "id": "pptpServers",
+      "group": "vpn",
+      "path": "/interface/pptp-server/server",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "enabled",
+          "label": {
+            "zh": "启用",
+            "en": "Enabled"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "authentication",
+          "label": {
+            "zh": "认证方式",
+            "en": "Authentication"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "default-profile",
+          "label": {
+            "zh": "默认配置",
+            "en": "Default profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        }
+      ],
+      "title": {
+        "zh": "PPTP 服务端",
+        "en": "PPTP server"
+      },
+      "toggle": false,
+      "writable": true,
+      "singleton": true
+    },
+    "sstpServers": {
+      "id": "sstpServers",
+      "group": "vpn",
+      "path": "/interface/sstp-server/server",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "enabled",
+          "label": {
+            "zh": "启用",
+            "en": "Enabled"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "port",
+          "label": {
+            "zh": "端口",
+            "en": "Port"
+          },
+          "type": "number",
+          "placeholder": "443"
+        },
+        {
+          "key": "certificate",
+          "label": {
+            "zh": "服务端证书",
+            "en": "Certificate"
+          },
+          "type": "select",
+          "options": [
+            "none"
+          ]
+        },
+        {
+          "key": "authentication",
+          "label": {
+            "zh": "认证方式",
+            "en": "Authentication"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "default-profile",
+          "label": {
+            "zh": "默认配置",
+            "en": "Default profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "verify-client-certificate",
+          "label": {
+            "zh": "验证客户端证书",
+            "en": "Verify client cert"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "pfs",
+          "label": {
+            "zh": "PFS",
+            "en": "PFS"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "required"
+          ]
+        },
+        {
+          "key": "tls-version",
+          "label": {
+            "zh": "TLS 版本",
+            "en": "TLS version"
+          },
+          "type": "select",
+          "options": [
+            "any",
+            "only-1.2"
+          ]
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "ciphers",
+          "label": {
+            "zh": "加密套件",
+            "en": "Ciphers"
+          },
+          "type": "text"
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        }
+      ],
+      "title": {
+        "zh": "SSTP 服务端",
+        "en": "SSTP server"
+      },
+      "toggle": false,
+      "writable": true,
+      "singleton": true
+    },
+    "ovpnServers": {
+      "id": "ovpnServers",
+      "group": "vpn",
+      "path": "/interface/ovpn-server/server",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "name",
+          "label": {
+            "zh": "名称",
+            "en": "Name"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "ovpn-server1"
+        },
+        {
+          "key": "port",
+          "label": {
+            "zh": "端口",
+            "en": "Port"
+          },
+          "type": "number",
+          "placeholder": "1194"
+        },
+        {
+          "key": "protocol",
+          "label": {
+            "zh": "协议",
+            "en": "Protocol"
+          },
+          "type": "select",
+          "options": [
+            "tcp",
+            "udp"
+          ]
+        },
+        {
+          "key": "mode",
+          "label": {
+            "zh": "模式",
+            "en": "Mode"
+          },
+          "type": "select",
+          "options": [
+            "ip",
+            "ethernet"
+          ]
+        },
+        {
+          "key": "netmask",
+          "label": {
+            "zh": "子网掩码",
+            "en": "Netmask"
+          },
+          "type": "number"
+        },
+        {
+          "key": "certificate",
+          "label": {
+            "zh": "服务端证书",
+            "en": "Certificate"
+          },
+          "type": "select",
+          "options": [
+            "none"
+          ]
+        },
+        {
+          "key": "default-profile",
+          "label": {
+            "zh": "默认配置",
+            "en": "Default profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "require-client-certificate",
+          "label": {
+            "zh": "要求客户端证书",
+            "en": "Require client cert"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "auth",
+          "label": {
+            "zh": "认证算法",
+            "en": "Auth"
+          },
+          "type": "select",
+          "options": [
+            "sha1",
+            "md5",
+            "sha256",
+            "sha384",
+            "sha512",
+            "null"
+          ]
+        },
+        {
+          "key": "cipher",
+          "label": {
+            "zh": "加密算法",
+            "en": "Cipher"
+          },
+          "type": "select",
+          "options": [
+            "blowfish128",
+            "aes128-cbc",
+            "aes192-cbc",
+            "aes256-cbc",
+            "aes128-gcm",
+            "aes192-gcm",
+            "aes256-gcm",
+            "null"
+          ]
+        },
+        {
+          "key": "redirect-gateway",
+          "label": {
+            "zh": "下发网关",
+            "en": "Redirect gateway"
+          },
+          "type": "select",
+          "options": [
+            "disabled",
+            "def1",
+            "ipv6"
+          ]
+        },
+        {
+          "key": "push-routes",
+          "label": {
+            "zh": "下发路由",
+            "en": "Push routes"
+          },
+          "type": "text"
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "tls-version",
+          "label": {
+            "zh": "TLS 版本",
+            "en": "TLS version"
+          },
+          "type": "select",
+          "options": [
+            "any",
+            "only-1.2"
+          ]
+        },
+        {
+          "key": "enable-tun-ipv6",
+          "label": {
+            "zh": "启用 IPv6 tun",
+            "en": "Enable tun IPv6"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "vrf",
+          "label": {
+            "zh": "VRF",
+            "en": "VRF"
+          },
+          "type": "text"
+        },
+        {
+          "key": "user-auth-method",
+          "label": {
+            "zh": "用户认证方式",
+            "en": "User auth method"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "push-routes-ipv6",
+          "label": {
+            "zh": "下发 IPv6 路由",
+            "en": "Push routes IPv6"
+          },
+          "type": "text"
+        },
+        {
+          "key": "reneg-sec",
+          "label": {
+            "zh": "重协商间隔",
+            "en": "Renegotiate sec"
+          },
+          "type": "number"
+        },
+        {
+          "key": "ipv6-prefix-len",
+          "label": {
+            "zh": "IPv6 前缀长度",
+            "en": "IPv6 prefix len"
+          },
+          "type": "number"
+        },
+        {
+          "key": "tun-server-ipv6",
+          "label": {
+            "zh": "IPv6 tun 地址",
+            "en": "IPv6 tun server"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        }
+      ],
+      "title": {
+        "zh": "OVPN 服务端",
+        "en": "OVPN servers"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        "name",
+        "port",
+        "protocol",
+        "mode",
+        "certificate",
+        "disabled"
+      ]
+    },
+    "pppoeClients": {
+      "id": "pppoeClients",
+      "group": "vpn",
+      "path": "/interface/pppoe-client",
+      "fields": [
+        {
+          "key": ".id",
+          "label": {
+            "zh": "ID",
+            "en": "ID"
+          },
+          "type": "id"
+        },
+        {
+          "key": "name",
+          "label": {
+            "zh": "名称",
+            "en": "Name"
+          },
+          "type": "text",
+          "required": true,
+          "placeholder": "pppoe-out1"
+        },
+        {
+          "key": "interface",
+          "label": {
+            "zh": "物理接口",
+            "en": "Interface"
+          },
+          "type": "interface",
+          "required": true
+        },
+        {
+          "key": "user",
+          "label": {
+            "zh": "用户名",
+            "en": "User"
+          },
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "password",
+          "label": {
+            "zh": "密码",
+            "en": "Password"
+          },
+          "type": "password"
+        },
+        {
+          "key": "profile",
+          "label": {
+            "zh": "配置文件",
+            "en": "Profile"
+          },
+          "type": "profile-ref"
+        },
+        {
+          "key": "service-name",
+          "label": {
+            "zh": "服务名",
+            "en": "Service name"
+          },
+          "type": "text"
+        },
+        {
+          "key": "max-mtu",
+          "label": {
+            "zh": "最大 MTU",
+            "en": "Max MTU"
+          },
+          "type": "number",
+          "placeholder": "1480"
+        },
+        {
+          "key": "max-mru",
+          "label": {
+            "zh": "最大 MRU",
+            "en": "Max MRU"
+          },
+          "type": "number",
+          "placeholder": "1480"
+        },
+        {
+          "key": "keepalive-timeout",
+          "label": {
+            "zh": "保活超时",
+            "en": "Keepalive timeout"
+          },
+          "type": "text"
+        },
+        {
+          "key": "add-default-route",
+          "label": {
+            "zh": "添加默认路由",
+            "en": "Add default route"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "use-peer-dns",
+          "label": {
+            "zh": "使用运营商 DNS",
+            "en": "Use peer DNS"
+          },
+          "type": "select",
+          "options": [
+            "no",
+            "yes",
+            "exclusively"
+          ]
+        },
+        {
+          "key": "dial-on-demand",
+          "label": {
+            "zh": "按需拨号",
+            "en": "Dial on demand"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "mrru",
+          "label": {
+            "zh": "MRRU",
+            "en": "MRRU"
+          },
+          "type": "number"
+        },
+        {
+          "key": "allow",
+          "label": {
+            "zh": "允许协议",
+            "en": "Allow"
+          },
+          "type": "select",
+          "options": [
+            "pap",
+            "chap",
+            "mschap1",
+            "mschap2"
+          ]
+        },
+        {
+          "key": "ac-name",
+          "label": {
+            "zh": "AC 名称",
+            "en": "AC name"
+          },
+          "type": "text"
+        },
+        {
+          "key": "comment",
+          "label": {
+            "zh": "备注",
+            "en": "Comment"
+          },
+          "type": "text"
+        },
+        {
+          "key": "disabled",
+          "label": {
+            "zh": "禁用",
+            "en": "Disabled"
+          },
+          "type": "bool"
+        },
+        {
+          "key": "running",
+          "label": {
+            "zh": "运行中",
+            "en": "Running"
+          },
+          "type": "readonly"
+        }
+      ],
+      "title": {
+        "zh": "PPPoE 拨号",
+        "en": "PPPoE dial-up"
+      },
+      "toggle": true,
+      "writable": true,
+      "columns": [
+        "name",
+        "interface",
+        "user",
+        "max-mtu",
+        "running",
+        "disabled"
+      ]
     }
   }
 }

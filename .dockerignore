@@ -3,6 +3,7 @@
 .workbuddy
 .trash-dead
 design
+data/public/_sim
 node_modules
 dist
 *.syso
@@ -16,3 +17,5 @@ internal/dpi/assets/apps.json
 internal/dpi/assets/apps_v2fly.yaml
 # 规则生成脚本与已生成文件不需要进运行镜像
 rules/
+# 探针原始快照仅用于离线真值校对，不进运行镜像
+data/ros-schema/snapshots/

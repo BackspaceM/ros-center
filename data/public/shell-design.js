@@ -10,11 +10,12 @@
     const sb = $id('sidebar');
     const shell = $id('shell');
     if (!sb || !shell) return;
-    const c = sb.classList.contains('collapsed');
+    const c = !!window.PageRuntime.state.sideCollapsed;
+    sb.classList.toggle('collapsed', c);
     shell.classList.toggle('side-collapsed', c);
     const btn = $id('collapseBtn');
     if (btn) {
-      if (!btn.querySelector('svg')) btn.innerHTML = iconTag('i-panel');
+      if (!btn.querySelector('svg')) PageRuntime.patch(btn, iconTag('i-panel'));
       btn.title = c ? L('展开侧栏', 'Expand sidebar') : L('收起侧栏', 'Collapse sidebar');
       btn.setAttribute('aria-expanded', String(!c));
     }
@@ -22,16 +23,18 @@
 
   function watchCollapse() {
     const sb = $id('sidebar');
-    if (sb && !sb.__designRailObserved) {
-      sb.__designRailObserved = true;
-      new MutationObserver(syncRail).observe(sb, { attributes: true, attributeFilter: ['class'] });
-    }
+    if (sb) window.PageRuntime.sync({ sideCollapsed: sb.classList.contains('collapsed') });
+    /* 不覆盖既有 onclick，只补一个状态同步监听：无论哪个外壳脚本处理收起，共享状态都一致 */
     const btn = $id('collapseBtn');
-    if (btn && !btn.__designIconObserved) {
-      btn.__designIconObserved = true;
-      new MutationObserver(() => { if (!btn.querySelector('svg')) btn.innerHTML = iconTag('i-panel'); })
-        .observe(btn, { childList: true });
+    if (btn && !btn.__sideStateBound) {
+      btn.__sideStateBound = true;
+      btn.addEventListener('click', () => {
+        const s = $id('sidebar');
+        window.PageRuntime.sync({ sideCollapsed: s ? s.classList.contains('collapsed') : false });
+      });
     }
+    /* 精确联动：侧栏状态变化只由 Vue watch 驱动轨道刷新，不再额外挂观察器 */
+    window.PageRuntime.watchGlobal(() => window.PageRuntime.state.sideCollapsed, syncRail);
     syncRail();
   }
 
@@ -93,7 +96,7 @@
 
   function hideSearch() {
     const p = pop();
-    if (p) { p.hidden = true; p.innerHTML = ''; }
+    if (p) { p.hidden = true; PageRuntime.patch(p, ''); }
     hitIds = [];
   }
 
@@ -114,14 +117,14 @@
     const hits = typeof window.__designSearch === 'function' ? window.__designSearch(q) : [];
     hitIds = hits.map((h) => h.id);
     if (!hits.length) {
-      p.innerHTML = `<div class="sp-empty">${esc(L('没有匹配的页面', 'No matching page'))}</div>`;
+      PageRuntime.patch(p, `<div class="sp-empty">${esc(L('没有匹配的页面', 'No matching page'))}</div>`);
       p.hidden = false;
       return;
     }
-    p.innerHTML = hits.slice(0, 12).map((h, i) =>
+    PageRuntime.patch(p, hits.slice(0, 12).map((h, i) =>
       `<button class="sp-item${i === 0 ? ' on' : ''}" type="button" data-i="${i}">
         ${iconSvg(h.icon)}<b>${esc(h.title)}</b><em>${esc(h.meta || '')}</em>
-      </button>`).join('');
+      </button>`).join(''));
     p.hidden = false;
     p.querySelectorAll('.sp-item').forEach((b) => {
       b.onclick = () => choose(Number(b.dataset.i));
@@ -188,7 +191,10 @@
     bindSideActions();
     paintSideMeta();
     bindSearch();
-    setInterval(paintSideMeta, 2000);
+    window.PageRuntime.register({
+      id: 'shellSideMeta',
+      live: { interval: 2000, run: () => paintSideMeta() }
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

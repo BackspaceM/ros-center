@@ -369,8 +369,6 @@ body.ui-v2 .mnm-hub-count {
 /* 中宽屏保留仪表盘 8/4 分栏：侧栏已收起，横向空间足够 */
 @media (min-width: 981px) and (max-width: 1180px) {
   body.ui-v2 .content.dash .span8 { grid-column: span 8 !important; }
-  body.ui-v2 .content.dash .span7 { grid-column: span 7 !important; }
-  body.ui-v2 .content.dash .span5 { grid-column: span 5 !important; }
   body.ui-v2 .content.dash .span4 { grid-column: span 4 !important; }
   body.ui-v2 .content.dash .stack { grid-template-columns: 1fr !important; }
 }

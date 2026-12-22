@@ -2,6 +2,8 @@
 package api
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -13,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,10 +56,14 @@ type catalogDoc struct {
 
 type Server struct {
 	cfg         Config
+	assetStamp  string
 	secret      []byte
 	setupNeeded bool
-	catalog     []byte
-	sectionMap  map[string]catalogSection
+	catalog        []byte
+	caps           *capabilitiesDoc
+	catalogByMajor map[int][]byte
+	compatByMajor  map[int]schemaCompat
+	sectionMap     map[string]catalogSection
 	mon         *monitor
 	hub         *wsHub
 	poll        *poller
@@ -84,7 +91,7 @@ func NewServer(cfg Config) *Server {
 		cfg.PublicDir = "/app/public"
 	}
 	s := &Server{
-		cfg: cfg, secret: loadSecret(cfg.DataDir), mon: newMonitor(), hub: newWSHub(),
+		cfg: cfg, assetStamp: publicAssetStamp(cfg.PublicDir), secret: loadSecret(cfg.DataDir), mon: newMonitor(), hub: newWSHub(),
 		sectionMap: map[string]catalogSection{}, runtimes: map[string]*devRuntime{},
 		metrics: cfg.Metrics, topoNodes: map[string][]map[string]any{},
 		demoSeed: loadDemoSeed(cfg.PublicDir), demoRows: map[string]map[string][]map[string]any{},
@@ -115,6 +122,11 @@ func NewServer(cfg Config) *Server {
 			s.sectionMap = doc.SectionMap
 		}
 	}
+	/* RouterOS v6/v7 能力规则：按设备主版本下发裁剪后的 schema。
+	   缺失 capabilities.json 时 catalogByMajor 为空，/api/schema 原样返回，
+	   由前端 ros-caps.js 离线兜底。 */
+	s.caps = loadCapabilities(cfg.PublicDir, cfg.DataDir)
+	s.initSchemaCompat()
 	/* 会话与已撤销 API Token 定期清理，避免 SQLite 无限增长 */
 	cfg.DB.PurgeExpired()
 	go func() {
@@ -601,8 +613,104 @@ func validUsername(s string) bool {
 	return true
 }
 
+/* publicAssetStamp 根据 public 目录内静态资源的最大修改时间生成缓存指纹。
+   前端文件一有更新（含未升版本的开发迭代），入口 HTML 中的资源 URL 随之变化，
+   避免浏览器复用旧 CSS/JS 造成「新 JS + 旧 CSS」错配。 */
+func publicAssetStamp(dir string) string {
+	var latest time.Time
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err == nil && info.ModTime().After(latest) {
+			latest = info.ModTime()
+		}
+		return nil
+	})
+	if latest.IsZero() {
+		return ""
+	}
+	return fmt.Sprintf("%x", latest.UnixNano())
+}
+
+func (s *Server) assetVersion() string {
+	if s.assetStamp == "" {
+		return s.cfg.Version
+	}
+	return s.cfg.Version + "-" + s.assetStamp
+}
+
+// acceptsGzip 按 RFC 9110 解析 Accept-Encoding，显式 q=0 时不压缩。
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		fields := strings.Split(strings.TrimSpace(part), ";")
+		if !strings.EqualFold(strings.TrimSpace(fields[0]), "gzip") {
+			continue
+		}
+		for _, f := range fields[1:] {
+			k, v, ok := strings.Cut(strings.TrimSpace(f), "=")
+			if ok && strings.EqualFold(k, "q") {
+				if q, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && q <= 0 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func gzipStaticExt(p string) bool {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".js", ".css", ".html", ".json", ".svg", ".xml", ".txt":
+		return true
+	}
+	return false
+}
+
+func staticContentType(p string) string {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".js":
+		return "text/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".html":
+		return "text/html; charset=utf-8"
+	case ".json":
+		return "application/json; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
+	case ".xml":
+		return "application/xml; charset=utf-8"
+	case ".txt":
+		return "text/plain; charset=utf-8"
+	}
+	return "application/octet-stream"
+}
+
+// maybeGzipStatic 仅对可压缩文本且压缩确实变小时启用 gzip，并写入 Vary 头。
+func maybeGzipStatic(w http.ResponseWriter, r *http.Request, data []byte, p string) []byte {
+	w.Header().Set("Vary", "Accept-Encoding")
+	if !acceptsGzip(r) || len(data) < 1024 || !gzipStaticExt(p) {
+		return data
+	}
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	if _, err := gz.Write(data); err != nil {
+		_ = gz.Close()
+		return data
+	}
+	if err := gz.Close(); err != nil || buf.Len() >= len(data) {
+		return data
+	}
+	w.Header().Set("Content-Encoding", "gzip")
+	return buf.Bytes()
+}
+
 func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request, p string) {
-	/* 前端资源名没有 hash，重建镜像后必须让浏览器重新校验，否则会一直用旧 JS/CSS。 */
+	/* 前端资源名没有 hash，重建镜像后必须让浏览器重新校验，否则会一直用旧 JS/CSS。
+	   带 ?v=<assetVersion> 指纹的资源可安全长缓存，入口 HTML 一律 no-store。 */
 	w.Header().Set("Cache-Control", "no-cache")
 	if p == "/" {
 		p = "/index.html"
@@ -613,17 +721,23 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request, p string) {
 		return
 	}
 	fp := filepath.Join(s.cfg.PublicDir, clean)
-	if info, err := os.Stat(fp); err != nil || info.IsDir() {
+	info, err := os.Stat(fp)
+	if err != nil || info.IsDir() {
 		// SPA 路由（无扩展名）回落到 index.html；缺失的静态资源返回 404。
 		if filepath.Ext(clean) != "" {
 			http.NotFound(w, r)
 			return
 		}
 		fp = filepath.Join(s.cfg.PublicDir, "index.html")
+		info, err = os.Stat(fp)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
 	}
 	/* 入口 HTML（index/login）是鉴权开关页：同一路径可能先后返回不同文件，
 	   若走 Last-Modified 协商会把登录页缓存在 "/" 上，登录成功后被 304 复用。 */
-	if strings.HasSuffix(clean, ".html") {
+	if strings.HasSuffix(fp, ".html") {
 		data, err := os.ReadFile(fp)
 		if err != nil {
 			http.NotFound(w, r)
@@ -633,11 +747,34 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request, p string) {
 		   按实际读取的文件判断，SPA 回落（如 /dashboard）同样返回 index.html，也要注入。 */
 		if fp == filepath.Join(s.cfg.PublicDir, "index.html") {
 			data = []byte(strings.ReplaceAll(string(data), "__ROS_VERSION__", s.cfg.Version))
+			data = []byte(strings.ReplaceAll(string(data), "__ROS_ASSETS__", s.assetVersion()))
 		}
+		data = maybeGzipStatic(w, r, data, fp)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 		w.Write(data)
 		return
+	}
+	/* 仅当前版本指纹允许 immutable 长缓存；旧指纹或任意 ?v= 参数维持 no-cache，
+	   避免重建镜像后浏览器/代理拿着旧指纹永久缓存旧资源。 */
+	if r.URL.Query().Get("v") == s.assetVersion() {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
+	if gzipStaticExt(fp) && acceptsGzip(r) {
+		if data, err := os.ReadFile(fp); err == nil {
+			data = maybeGzipStatic(w, r, data, fp)
+			if w.Header().Get("Content-Encoding") == "gzip" {
+				/* 已压缩字节不能再交给 ServeContent 做 Range / 304 协商：
+				   Range 偏移基于压缩流，返回 206 会让客户端解压失败。 */
+				w.Header().Set("Content-Type", staticContentType(fp))
+				w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+				w.Write(data)
+				return
+			}
+			http.ServeContent(w, r, filepath.Base(fp), info.ModTime(), bytes.NewReader(data))
+			return
+		}
 	}
 	http.ServeFile(w, r, fp)
 }

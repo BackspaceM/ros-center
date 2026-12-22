@@ -239,7 +239,7 @@ function renderConfigPage(sec) {
   const cols = visibleColumns(sec).filter((c) => c !== '.id');
   const writable = sec.writable !== false;
   $('content').className = 'content cfg-page cfg-' + sec.id;
-  $('content').innerHTML = `
+  PageRuntime.patch($('content'), `
     <div class="page-head">
       <div><h1>${esc(tx(sec.title))}</h1><p>${esc(sec.path || '')}${!writable ? ' · ' + t('readonly_tip') : ''}</p></div>
       <div class="page-actions">
@@ -264,7 +264,7 @@ function renderConfigPage(sec) {
         ${writable ? `<th style="width:${sec.id === 'wireguard' || sec.id === 'wgPeers' ? 142 : 110}px"></th>` : ''}
       </tr></thead><tbody id="tbody"></tbody></table></div>
       <div class="pager"><span id="pageInfo"></span><button id="prevPage">${t('prev')}</button><button id="nextPage">${t('next')}</button></div>
-    </div>`;
+    </div>`);
 
   $('btnCols').onclick = () => openColumnSettings(sec);
   if (writable) {
@@ -297,24 +297,24 @@ function renderConfigPage(sec) {
   };
   $('prevPage').onclick = () => { if (state.page > 1) { state.page--; renderRows(sec); } };
   $('nextPage').onclick = () => { if (state.page < Math.max(1, Math.ceil(sortedRows(sec).length / state.pageSize))) { state.page++; renderRows(sec); } };
-  loadRows(sec).then(() => { if (state.section !== sec.id) return; syncConfigTag(); renderRows(sec); }).catch((e) => { if (state.section !== sec.id) return; const tb = $('tbody'); if (tb) tb.innerHTML = `<tr><td colspan="20" class="empty">${t('load_fail')}: ${esc(e.message)}</td></tr>`; });
+  loadRows(sec).then(() => { if (state.section !== sec.id) return; syncConfigTag(); renderRows(sec); }).catch((e) => { if (state.section !== sec.id) return; const tb = $('tbody'); if (tb) PageRuntime.patch(tb, `<tr><td colspan="20" class="empty">${t('load_fail')}: ${esc(e.message)}</td></tr>`); });
 }
 
 /* 单例配置（DNS / 设备标识 / 时钟 / NTP）：只展示一组参数，避免误用新增/删除 */
 function renderSingletonPage(sec) {
   if (state.section && state.section !== sec.id) return;
   const writable = sec.writable !== false;
-  $('content').innerHTML = `
+  PageRuntime.patch($('content'), `
     <div class="page-head"><div><h1>${esc(tx(sec.title))}</h1><p>${esc(sec.path || '')}</p></div>
       <div class="page-actions">
         ${writable ? `<button class="btn primary" id="sioEdit">${t('edit')}</button>` : ''}
       </div></div>
     <div class="panel"><div class="panel-head"><div><h2>${esc(tx(sec.title))}</h2><p class="sub">${t('singleton_hint')}</p></div>
       </div>
-      <div class="panel-body"><div class="kv-grid" id="sioBody"><div class="empty">${t('loading')}</div></div></div></div>`;
+      <div class="panel-body"><div class="kv-grid" id="sioBody"><div class="empty">${t('loading')}</div></div></div></div>`);
   const edit = $('sioEdit'); if (edit) edit.onclick = () => openForm(sec, state.rows[0] || null);
   loadRows(sec).then(() => { if (state.section !== sec.id) return; syncConfigTag(); paintSingletonBody(sec); })
-    .catch((e) => { if (state.section !== sec.id) return; const box = $('sioBody'); if (box) box.innerHTML = `<div class="empty">${t('load_fail')}: ${esc(e.message)}</div>`; });
+    .catch((e) => { if (state.section !== sec.id) return; const box = $('sioBody'); if (box) PageRuntime.patch(box, `<div class="empty">${t('load_fail')}: ${esc(e.message)}</div>`); });
 }
 /* 自动刷新单例页时只重画键值区，不重建整页（不丢编辑焦点） */
 function paintSingletonBody(sec) {
@@ -322,13 +322,13 @@ function paintSingletonBody(sec) {
   const box = $('sioBody'); if (!box) return;
   const row = state.rows[0] || {};
   const fields = sec.fields.filter((f) => f.key !== '.id' && f.type !== 'id');
-  box.innerHTML = fields.map((f) => {
+  PageRuntime.patch(box, fields.map((f) => {
     const v = row[f.key];
     let shown = v == null || v === '' ? '—' : String(v);
     if (f.type === 'password' || /key/i.test(f.key)) shown = '••••••••';
     else if (f.type === 'bool') shown = boolOn(v) ? t('enabled') : t('disabled');
     return `<div class="kv-item"><div class="kv-label">${esc(tx(f.label))}</div><div class="kv-value" title="${esc(shown)}">${esc(shown)}</div></div>`;
-  }).join('');
+  }).join(''));
 }
 
 function numCol(key, sec) { return /mac[-_]?address|bytes|port|mtu|distance|priority|time$|count|^rate(Up|Down)$/i.test(key) && sec.fields.find((f) => f.key === key)?.type !== 'bool'; }
@@ -386,7 +386,7 @@ function renderRows(sec) {
   $('pageInfo').textContent = `${t('page')} ${state.page} ${t('of')} ${totalPages}`;
   $('prevPage').disabled = state.page <= 1; $('nextPage').disabled = state.page >= totalPages;
   const tb = $('tbody'); if (!tb) return;
-  tb.innerHTML = pageRows.map((r, ri) => {
+  PageRuntime.patch(tb, pageRows.map((r, ri) => {
     const rowno = (state.page - 1) * state.pageSize + ri + 1;
     return `<tr data-id="${esc(r['.id'])}" title="RouterOS .id: ${esc(r['.id'])}" class="${state.selectedIds.has(r['.id']) ? 'selected' : ''}">
     ${writable ? `<td><input type="checkbox" class="check rowcheck" data-id="${esc(r['.id'])}" ${state.selectedIds.has(r['.id']) ? 'checked' : ''}></td>` : ''}
@@ -405,7 +405,7 @@ function renderRows(sec) {
       <button class="icon-btn del" data-act="del" title="${t('delete')}">✕</button>
     </div></td>` : ''}
   </tr>`;
-  }).join('') || `<tr><td colspan="20" class="empty">${t('no_data')}</td></tr>`;
+  }).join('') || `<tr><td colspan="20" class="empty">${t('no_data')}</td></tr>`);
   tb.querySelectorAll('.rowcheck').forEach((c) => c.onchange = () => { c.checked ? state.selectedIds.add(c.dataset.id) : state.selectedIds.delete(c.dataset.id); c.closest('tr').classList.toggle('selected', c.checked); });
   tb.querySelectorAll('[data-act]').forEach((b) => b.onclick = (e) => {
     e.stopPropagation();
@@ -559,7 +559,7 @@ function openLeaseForm(sec, row) {
       for (const nm of names) opts.push(`<option value="${esc(nm)}" ${nm === current ? 'selected' : ''}>${esc(nm)}</option>`);
       /* 若当前值不在列表里（历史租约指向已删除的服务端），保留它以免丢失 */
       if (current && !names.includes(current)) opts.push(`<option value="${esc(current)}" selected>${esc(current)} (${esc(L('当前', 'current'))})</option>`);
-      sel.innerHTML = opts.join('');
+      PageRuntime.patch(sel, opts.join(''));
     });
     /* 选项集 / 选项下拉：从真实数据读取 name，空值=不设置（保存时跳过） */
     loadDhcpOptionNames().then((d) => {
@@ -571,7 +571,7 @@ function openLeaseForm(sec, row) {
         const opts = [`<option value="">${esc(L('（不设置 · 保持原样）', '(unset · keep as-is)'))}</option>`];
         for (const nm of names) opts.push(`<option value="${esc(nm)}" ${nm === current ? 'selected' : ''}>${esc(nm)}</option>`);
         if (current && !names.includes(current)) opts.push(`<option value="${esc(current)}" selected>${esc(current)} (${esc(L('当前', 'current'))})</option>`);
-        sel.innerHTML = opts.join('');
+        PageRuntime.patch(sel, opts.join(''));
       });
     });
     const s = m.querySelector('#leaseSearch');
@@ -820,6 +820,7 @@ async function openWireguardQr(row, sec) {
 /* ================= 多设备管理 ================= */
 /* ================= 全局自动刷新：按当前页面只更新数据区，不重建整页 ================= */
 window.autoRefreshPage = async function () {
+  window.PageRuntime.setSource('auto:refresh');
   const sec = state.schema && state.schema.sections.find((s) => s.id === state.section);
   if (!sec) return;
   if (!sec.path || state.section === 'trafficStats' || state.section === 'dashboard') return;

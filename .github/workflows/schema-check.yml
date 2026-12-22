@@ -1,0 +1,84 @@
+name: Schema & frontend consistency check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "data/catalog.json"
+      - "data/ros-schema/**"
+      - "data/public/**"
+      - "tools/**"
+      - "internal/**"
+      - "eslint.config.mjs"
+      - ".github/workflows/schema-check.yml"
+  pull_request:
+    paths:
+      - "data/catalog.json"
+      - "data/ros-schema/**"
+      - "data/public/**"
+      - "tools/**"
+      - "internal/**"
+      - "eslint.config.mjs"
+      - ".github/workflows/schema-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+
+      - name: Validate catalog + schema + capability-rule consistency
+        run: python3 tools/ros_schema.py check
+
+      - name: Probe tools compile
+        run: python3 -m py_compile tools/*.py
+
+      - name: Frontend JavaScript syntax
+        run: |
+          set -euo pipefail
+          for f in data/public/*.js tools/page-template.js; do
+            node --check "$f"
+          done
+          echo "All frontend JS parsed OK"
+
+      - name: Frontend static analysis (zero-build)
+        run: npx --yes eslint@9 data/public/*.js
+
+      - name: UI runtime single-entry guard
+        run: python3 tools/check-ui-runtime.py
+
+      - name: Go build
+        env:
+          GOPROXY: https://goproxy.cn,direct
+        run: go build ./...
+
+      - name: Go vet
+        env:
+          GOPROXY: https://goproxy.cn,direct
+        run: go vet ./...
+
+      - name: Diff against latest committed snapshot (informational)
+        continue-on-error: true
+        run: |
+          if [ -f data/ros-schema/snapshots/v7-latest.json ]; then
+            python3 tools/ros_schema.py diff --version 7
+          else
+            echo "No v7 snapshot committed; skipping diff"
+          fi

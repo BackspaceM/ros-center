@@ -23,7 +23,7 @@ function renderDashboard() {
   for (const p of state.points) { peak = Math.max(peak, p.rx || 0); peakTx = Math.max(peakTx, p.tx || 0); }
   const pk = fmtRate(peak), pkt = fmtRate(peakTx);
 
-  $('content').innerHTML = `
+  PageRuntime.patch($('content'), `
     <div class="page-head">
       <div><h1>${t('overview_title') || '系统概览'}</h1><p>${esc(r['board-name'] || 'RouterOS')} · RouterOS ${esc(r.version || '')} · ${t('uptime')} ${fmtUptime(d.uptime)}</p></div>
       <div class="page-actions">
@@ -79,7 +79,7 @@ function renderDashboard() {
     <div class="grid-2 dash-extra">
       ${dashLinksBlock(d)}
       ${dashQualityBlock()}
-    </div>`;
+    </div>`);
   if (topoKeep) topoKeep.remove();
 
   drawLineChart('dashChart', 'dashTip', state.points, [
@@ -325,18 +325,18 @@ function ifTypeDonutHtml(ifaces, active) {
 function miniStat(l, v) { return `<div class="mini-stat"><small>${esc(l)}</small><b>${esc(v)}</b></div>`; }
 function renderTopTables(d) {
   const ifaces = [...(d.ifaces || [])].sort((a, b) => (b.rxBytes + b.txBytes) - (a.rxBytes + a.txBytes)).slice(0, 10);
-  $('topIfPanelBody').innerHTML = ifaces.map((i, n) => `<tr><td class="num">${n + 1}</td><td><b>${esc(i.name)}</b> <span class="tag">${esc(i.type)}</span></td>
+  PageRuntime.patch($('topIfPanelBody'), ifaces.map((i, n) => `<tr><td class="num">${n + 1}</td><td><b>${esc(i.name)}</b> <span class="tag">${esc(i.type)}</span></td>
     <td class="num"><span class="rate rx">${fmtRate(i.rxBps).v}</span> <span class="tag">${fmtRate(i.rxBps).u}</span></td>
     <td class="num"><span class="rate tx">${fmtRate(i.txBps).v}</span> <span class="tag">${fmtRate(i.txBps).u}</span></td>
-    <td class="num">${fmtBytes(i.rxBytes + i.txBytes)}</td></tr>`).join('') || emptyRow(5);
+    <td class="num">${fmtBytes(i.rxBytes + i.txBytes)}</td></tr>`).join('') || emptyRow(5));
   let conns = [];
   if (state.connRows) conns = [...state.connRows].sort((a, b) => num(b.bytes) - num(a.bytes)).slice(0, 10);
-  $('topConnPanelBody').innerHTML = conns.map((c, n) => `<tr><td class="num">${n + 1}</td><td>${esc(c['src-address'])}</td><td>${esc(c['dst-address'])}</td>
-    <td><span class="tag blue">${esc(c.protocol)}</span></td><td class="num" title="${fmtBytes(c.bytes)}">${fmtBytesExact(c.bytes)}</td></tr>`).join('') || emptyRow(5);
+  PageRuntime.patch($('topConnPanelBody'), conns.map((c, n) => `<tr><td class="num">${n + 1}</td><td>${esc(c['src-address'])}</td><td>${esc(c['dst-address'])}</td>
+    <td><span class="tag blue">${esc(c.protocol)}</span></td><td class="num" title="${fmtBytes(c.bytes)}">${fmtBytesExact(c.bytes)}</td></tr>`).join('') || emptyRow(5));
 }
 function drawConnSpark() {
   const host = $('connSpark'); if (!host) return;
-  if (!host.querySelector('#connCv')) host.innerHTML = '<canvas id="connCv"></canvas>';
+  if (!host.querySelector('#connCv')) PageRuntime.patch(host, '<canvas id="connCv"></canvas>');
   const hist = (state.connHistory || []).slice(-60);
   drawLineChart('connCv', null, hist.map((p) => ({ ts: p.ts, total: p.total, v4: p.v4, v6: p.v6 })),
     [
@@ -357,7 +357,7 @@ const STATS_RANGES = {
 function renderTrafficStats(range) {
   if (range) state.usageRange = range;
   if (!STATS_RANGES[state.usageRange]) state.usageRange = 'today';
-  $('content').innerHTML = `
+  PageRuntime.patch($('content'), `
     <div class="page-head">
       <div><h1>${t('stats_title')}</h1><p>${t('stats_sub')}</p></div>
     </div>
@@ -386,7 +386,7 @@ function renderTrafficStats(range) {
       <div class="panel-head"><div><h2>${t('stats_chart')}</h2><p class="sub" id="statsRangeLabel"></p></div>
         <div class="legend"><span><i style="background:var(--blue)"></i>${t('legend_rx')}</span><span><i style="background:var(--violet)"></i>${t('legend_tx')}</span></div></div>
       <div class="chart-wrap stats-chart"><canvas id="statsChart"></canvas><div class="tooltip" id="statsTip" hidden></div></div>
-    </div>`;
+    </div>`);
   $('statsTabs').querySelectorAll('.tab').forEach((b) => b.onclick = () => {
     if (state.usageRange === b.dataset.range) return;
     state.usageRange = b.dataset.range;
@@ -405,7 +405,7 @@ function renderTrafficStats(range) {
   };
   $('statsRangeLabel').textContent = STATS_RANGES[state.usageRange].series();
   if (state.usageData && state.usageData.detailRange === state.usageRange) paintTrafficStats(state.usageData);
-  else $('statCards').innerHTML = `<div class="empty" style="grid-column:1/-1">${t('loading')}</div>`;
+  else PageRuntime.patch($('statCards'), `<div class="empty" style="grid-column:1/-1">${t('loading')}</div>`);
   refreshUsageData();
   ensureUsageTimer(true);
 }
@@ -421,23 +421,22 @@ function paintTrafficStats(d) {
     return `<div class="card ${cls}"><div class="card-label">${esc(label)}</div><div class="card-value">${f.v}<small>${f.u}</small></div><div class="card-foot">${esc(foot)}</div></div>`;
   };
   const rr = fmtRate(rate.rx), rt = fmtRate(rate.tx), rsum = fmtRate(rate.rx + rate.tx);
-  cards.innerHTML =
-    card(STATS_RANGES[range].label() + ' · ' + t('stats_card_rx'), val.rx, 'rx', t('stats_from_router'))
+  PageRuntime.patch(cards, card(STATS_RANGES[range].label() + ' · ' + t('stats_card_rx'), val.rx, 'rx', t('stats_from_router'))
     + card(STATS_RANGES[range].label() + ' · ' + t('stats_card_tx'), val.tx, 'tx', t('stats_from_router'))
     + card(t('stats_card_sum'), val.rx + val.tx, 'ok', t('stats_from_router'))
     + `<div class="card warn"><div class="card-label">${t('stats_card_rate')}</div>
         <div class="card-value">${rate.real ? rsum.v : '—'}<small>${rate.real ? rsum.u : ''}</small></div>
-        <div class="card-foot">${rate.real ? '↓ ' + rr.v + ' ' + rr.u + ' · ↑ ' + rt.v + ' ' + rt.u : esc(t('stats_source_fake'))}</div></div>`;
+        <div class="card-foot">${rate.real ? '↓ ' + rr.v + ' ' + rr.u + ' · ↑ ' + rt.v + ' ' + rt.u : esc(t('stats_source_fake'))}</div></div>`);
   const src = $('statsSource');
   if (src) {
     const real = !!d.dataReal, info = (k, n) => esc(t(k).replace('{n}', String(n)));
     src.className = 'data-source ' + (real ? 'real' : 'fake');
-    src.innerHTML = `<span class="d"></span><b>${esc(real ? t('stats_source_real') : t('stats_source_fake'))}</b>
+    PageRuntime.patch(src, `<span class="d"></span><b>${esc(real ? t('stats_source_real') : t('stats_source_fake'))}</b>
       <span>${esc(t('stats_updated'))} ${esc(fmtTime(d.ts))} · ${esc(t('stats_sample'))} ${d.sampleTs ? esc(fmtTime(d.sampleTs)) : esc(t('stats_no_sample'))}</span>
       ${d.resetNotice ? '<em>' + esc(t('stats_reset_notice')) + '</em>' : ''}
       ${d.migrated ? '<em>' + esc(t('stats_migrated')) + '</em>' : ''}
       ${d.resets ? '<em>' + info('stats_reset_info', d.resets) + '</em>' : ''}
-      ${d.gaps ? '<em>' + info('stats_gap_info', d.gaps) + '</em>' : ''}`;
+      ${d.gaps ? '<em>' + info('stats_gap_info', d.gaps) + '</em>' : ''}`);
   }
   /* 趋势图严格取「当前范围」的序列；后端序列已按所选网口过滤 */
   const buckets = (d.series && d.series[range]) || [];
@@ -465,7 +464,7 @@ function paintUsageChips(d) {
         <input type="checkbox" data-name="${esc(i.name)}" ${on ? 'checked' : ''}><span>${esc(i.name)}</span></label>`);
     }
     for (const x of manual) chips.push(`<button class="iface-chip active custom" data-remove="${esc(x)}" title="${esc(t('stats_iface_manual'))}">${esc(x)} ✕</button>`);
-    box.innerHTML = chips.join('');
+    PageRuntime.patch(box, chips.join(''));
     box.querySelectorAll('[data-all]').forEach((el) => el.onclick = () => saveUsageInterfaces([]));
     box.querySelectorAll('[data-remove]').forEach((el) => el.onclick = () => saveUsageInterfaces(sel.filter((x) => x !== el.dataset.remove)));
     box.querySelectorAll('input[data-name]').forEach((el) => el.onchange = () => {
@@ -474,9 +473,9 @@ function paintUsageChips(d) {
       saveUsageInterfaces(next);
     });
   }
-  if (hint) hint.innerHTML = `<span>${esc(t('stats_iface_tip'))}</span>
+  if (hint) PageRuntime.patch(hint, `<span>${esc(t('stats_iface_tip'))}</span>
     <span class="tag">${esc(t('stats_iface_matched'))} ${Number(d.matched) || 0} ${esc(t('stats_iface_unit'))}</span>
-    ${all ? '' : `<span class="tag">${esc(t('stats_iface_custom'))}</span>`}`;
+    ${all ? '' : `<span class="tag">${esc(t('stats_iface_custom'))}</span>`}`);
 }
 async function saveUsageInterfaces(names) {
   const seq = ++state.usageSeq;
@@ -528,7 +527,7 @@ function drawBarChart(canvasId, tipId, buckets, fmt) {
     if (!tipId || x < pad.l || x > pad.l + pw) { if (tipId && $(tipId)) $(tipId).hidden = true; return; }
     const idx = Math.max(0, Math.min(buckets.length - 1, Math.floor((x - pad.l) / slot)));
     const b = buckets[idx], tip = $(tipId);
-    tip.innerHTML = `<div class="tt">${esc(b.label)}</div>` + legend.map((s) => `${esc(s.label)}: <b>${fmt(b[s.key])}</b>`).join('<br>');
+    PageRuntime.patch(tip, `<div class="tt">${esc(b.label)}</div>` + legend.map((s) => `${esc(s.label)}: <b>${fmt(b[s.key])}</b>`).join('<br>'));
     tip.hidden = false; tip.style.left = Math.max(70, Math.min(w - 70, pad.l + slot * (idx + 0.5))) + 'px';
     tip.style.top = Math.max(40, pad.t + ph - ph * Math.min(1, Math.max(b.rx, b.tx) / top) - 5) + 'px';
   };
@@ -582,7 +581,7 @@ function drawLineChart(canvasId, tipId, data, series, fmt) {
     ctx.strokeStyle = cssVar('--axis', '#9aa5bd'); ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke(); ctx.setLineDash([]);
     for (const s of series) { ctx.beginPath(); ctx.arc(x, yAt(p[s.key]), 3.4, 0, 7); ctx.fillStyle = s.color; ctx.fill(); ctx.strokeStyle = cssVar('--card', '#fff'); ctx.lineWidth = 1.4; ctx.stroke(); }
-    tip.innerHTML = `<div class="tt">${fmtTime(p.ts)}</div>` + series.map((s) => `${esc(s.label)}: <b>${fmt(num(p[s.key]))}</b>`).join('<br>');
+    PageRuntime.patch(tip, `<div class="tt">${fmtTime(p.ts)}</div>` + series.map((s) => `${esc(s.label)}: <b>${fmt(num(p[s.key]))}</b>`).join('<br>'));
     tip.hidden = false; tip.style.left = Math.max(70, Math.min(w - 70, x)) + 'px';
     tip.style.top = Math.min(pad.t + ph, Math.min(...series.map((s) => yAt(p[s.key]))) - 5) + 'px';
   } else if (tipId && $(tipId)) $(tipId).hidden = true;

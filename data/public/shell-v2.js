@@ -18,7 +18,7 @@
   window.__paintModeBtn = function () {
     const mb = $('modeBtn');
     if (!mb) return;
-    mb.innerHTML = icon('i-palette');
+    PageRuntime.patch(mb, icon('i-palette'));
     mb.dataset.mode = mode;
     mb.title = L('外观设置', 'Appearance');
   };
@@ -46,7 +46,7 @@
     syncThemePanel();
     toast(L('配色', 'Palette') + ': ' + (t('theme_' + id) || id), 'ok');
     if (state.section === 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
-    if (state.section === 'topology' && typeof renderTopology === 'function') { try { renderTopology(); } catch (e) { /* ignore */ } }
+    if (state.section === 'topology' && typeof window.renderTopologyPage === 'function') { try { window.renderTopologyPage(); } catch (e) { /* ignore */ } }
   }
   function resetTheme() {
     theme = 'default'; mode = 'system';
@@ -88,7 +88,7 @@
     themePanel.className = 'theme-panel';
     themePanel.setAttribute('role', 'dialog');
     themePanel.setAttribute('aria-label', L('外观设置', 'Appearance'));
-    themePanel.innerHTML = `
+    PageRuntime.patch(themePanel, `
       <div class="tp-head">
         <div><b>${L('外观设置', 'Appearance')}</b><span>${L('配色主题 · 明暗模式 · 布局密度', 'Palette, color mode, density')}</span></div>
         <button type="button" class="icon-btn tp-close" data-theme-close aria-label="${L('关闭面板', 'Close panel')}">${icon('i-x')}</button>
@@ -113,7 +113,7 @@
       <div class="tp-foot">
         <button type="button" class="btn ghost tp-reset" data-theme-reset>${L('恢复默认', 'Reset')}</button>
         <span>${L('设置已自动保存', 'Saved automatically')}</span>
-      </div>`;
+      </div>`);
     document.body.append(themeScrim, themePanel);
     themeScrim.addEventListener('click', () => closeThemePanel());
     themePanel.addEventListener('click', (e) => {
@@ -505,7 +505,7 @@
   function paintAvatar(url) {
     const av = $('avatarBtn'); if (!av) return;
     if (url) {
-      av.innerHTML = '<img src="' + url + '" alt="">';
+      PageRuntime.patch(av, '<img src="' + url + '" alt="">');
       av.title = L('账户 / 更换头像', 'Account / change avatar');
     } else {
       av.textContent = ((state.authUser || 'admin')[0] || 'A').toUpperCase();
@@ -577,7 +577,7 @@
     const c = !!(sb && sb.classList.contains('collapsed'));
     if (shell) shell.classList.toggle('side-collapsed', c);
     if (btn) {
-      if (!btn.querySelector('svg')) btn.innerHTML = icon('i-panel');
+      if (!btn.querySelector('svg')) PageRuntime.patch(btn, icon('i-panel'));
       btn.title = c ? L('展开侧栏', 'Expand sidebar') : L('收起侧栏', 'Collapse sidebar');
       btn.setAttribute('aria-expanded', String(!c));
     }
@@ -688,10 +688,13 @@
       paintAvatar('');
       loadAvatar();
     }).catch(() => {});
-    setInterval(() => {
-      paintDevBtn();
-      Promise.all([loadNotifFacts(), loadAuditFacts()]).then(() => paintBell());
-    }, 5000);
+    window.PageRuntime.register({
+      id: 'shellBell',
+      live: { interval: 5000, run: () => {
+        paintDevBtn();
+        Promise.all([loadNotifFacts(), loadAuditFacts()]).then(() => paintBell());
+      } }
+    });
     window.addEventListener('resize', () => { syncCollapseChrome(); if (themePanel && themePanel.classList.contains('show')) positionThemePanel(); });
   }
 

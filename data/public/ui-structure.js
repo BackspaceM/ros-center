@@ -32,7 +32,7 @@
       if (!EMPTY_RE.test(txt)) return;
       if (!/text-align:\s*center/.test(td.getAttribute('style') || '')) return;
       td.dataset.uiEmptyDone = '1';
-      td.innerHTML = emptyHtml(txt);
+      window.PageRuntime.patch(td, emptyHtml(txt), { source: 'ui-structure:empty', keepFocus: false });
       td.classList.add('ui-empty-cell');
     });
   }
@@ -194,7 +194,15 @@
     decorateKpi(c);
     decorateScroll(c);
   }
+  /* 同步增强：MutationObserver 回调必须在同一帧内完成装饰，
+     否则 80ms 防抖会让"裸状态"（纯文本暂无数据/无ⓘ角标）先绘制一帧，
+     再由 tune 补上富状态，肉眼看到闪烁。装饰函数幂等（dataset 标记），
+     自身产生的 DOM 变更会被同一 observer 再次捕获，但第二次全部跳过，不会死循环。
+     仅 resize 保留轻量防抖（高频且非重建场景）。 */
   function schedule() {
+    tune();
+  }
+  function scheduleResize() {
     clearTimeout(timer);
     timer = setTimeout(tune, 80);
   }
@@ -202,8 +210,8 @@
   function observe() {
     const c = document.getElementById('content');
     if (!c) { setTimeout(observe, 200); return; }
-    new MutationObserver(schedule).observe(c, { childList: true, subtree: true });
-    window.addEventListener('resize', schedule, { passive: true });
+    window.PageRuntime.onPatch(schedule);
+    window.addEventListener('resize', scheduleResize, { passive: true });
     schedule();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observe);

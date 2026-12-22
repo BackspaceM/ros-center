@@ -453,9 +453,9 @@
         const i = Math.max(0, Math.min(data.length - 1, Math.round(px / W * (data.length - 1))));
         const p = data[i];
         const rb = bytes(p.rx), tb = bytes(p.tx);
-        tip.innerHTML = '<div class="tt">' + esc2(p.label || ('点 ' + (i + 1))) + '</div>' +
+        PageRuntime.patch(tip, '<div class="tt">' + esc2(p.label || ('点 ' + (i + 1))) + '</div>' +
           '<div class="tr"><i class="rx"></i>下行 <b>' + rb.v + ' ' + rb.u + '</b></div>' +
-          '<div class="tr"><i class="tx"></i>上行 <b>' + tb.v + ' ' + tb.u + '</b></div>';
+          '<div class="tr"><i class="tx"></i>上行 <b>' + tb.v + ' ' + tb.u + '</b></div>');
         tip.style.display = 'block';
         const rel = (i / (data.length - 1 || 1)) * box.width;
         tip.style.left = Math.max(60, Math.min(box.width - 60, rel)) + 'px';
@@ -480,9 +480,9 @@
       const px = ev.clientX - box.left;
       const i = Math.max(0, Math.min(bars.length - 1, Math.floor(px / box.width * bars.length)));
       const bar = bars[i];
-      tip.innerHTML = '<div class="tt">' + esc2(bar.getAttribute('data-label') || '') + '</div>' +
+      PageRuntime.patch(tip, '<div class="tt">' + esc2(bar.getAttribute('data-label') || '') + '</div>' +
         '<div class="tr"><i class="rx"></i>下行 <b>' + esc2(bar.getAttribute('data-rx') || '—') + '</b></div>' +
-        '<div class="tr"><i class="tx"></i>上行 <b>' + esc2(bar.getAttribute('data-tx') || '—') + '</b></div>';
+        '<div class="tr"><i class="tx"></i>上行 <b>' + esc2(bar.getAttribute('data-tx') || '—') + '</b></div>');
       tip.style.display = 'block';
       const bb = bar.getBoundingClientRect();
       const rel = bb.left - box.left + bb.width / 2;
@@ -494,7 +494,7 @@
   function paintTrafficStatsV2(d, kpiNow) {
     const c = document.getElementById('content');
     if (!c || !c.classList.contains('dash') || state.section !== 'trafficStats') return;
-    const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+    const set = (id, html) => { const el = document.getElementById(id); if (el) PageRuntime.patch(el, html); };
     /* 已选接口在当前设备部分/全部不存在时自动剔除，避免空数据卡片 */
     const picked = statsIfaceNames();
     if (picked.length) {
@@ -556,8 +556,7 @@
     const dd = state.usageData || {};
     const c = document.getElementById('content');
     c.className = 'content dash';
-    c.innerHTML =
-      '<div class="page-head"><div><h1>' + L('流量统计', 'Traffic stats') + '</h1><div class="meta">' + esc2(statsIfaceLabel()) +
+    PageRuntime.patch(c, '<div class="page-head"><div><h1>' + L('流量统计', 'Traffic stats') + '</h1><div class="meta">' + esc2(statsIfaceLabel()) +
       '<span class="sep"></span>' + esc2(L('真实计数差值', 'Real counter deltas')) + '</div></div>' +
       '<div class="actions"><button class="btn" id="v2StatsIfaceBtn" type="button" title="' + esc2(L('选择统计网口（可多选）', 'Select interfaces for stats')) + '">' +
       ic('ethernet') + esc2(statsIfaceLabel()) +
@@ -571,7 +570,7 @@
       '<section class="card"><div class="card-head"><div><h2 class="card-title">' + L('流量分布', 'Traffic distribution') + '</h2><div class="card-sub">' + L('今日每小时累计', 'Hourly total today') + '</div></div><span class="status">' + L('按小时', 'Hourly') + '</span></div><div id="v2StatsHours"></div></section>' +
       '<section class="card"><div class="card-head"><div><h2 class="card-title">' + L('活跃热力图', 'Activity heatmap') + '</h2><div class="card-sub">' + L('近 7 天 × 24 小时流量密度', 'Last 7 days × 24 hours traffic density') + '</div></div><span class="status">' + L('本地时区', 'Local time') + '</span></div><div id="v2StatsHeat"></div></section>' +
       '<div id="v2StatsIfaces"></div></div>' +
-      '<div class="span4 rail" id="v2StatsSide"></div></div>';
+      '<div class="span4 rail" id="v2StatsSide"></div></div>');
     const menu = document.getElementById('v2StatsMenu');
     if (menu) menu.onclick = () => openTrafficMenu(menu);
     const ifaceBtn = document.getElementById('v2StatsIfaceBtn');
@@ -594,7 +593,7 @@
   function loadHeatmap() {
     const box = document.getElementById('v2StatsHeat');
     if (!box) return;
-    box.innerHTML = '<div class="empty">' + esc2(L('加载热力图…', 'Loading heatmap…')) + '</div>';
+    PageRuntime.patch(box, '<div class="empty">' + esc2(L('加载热力图…', 'Loading heatmap…')) + '</div>');
     const dev = state.deviceId ? ('?device=' + encodeURIComponent(state.deviceId)) : '';
     const req = (typeof api === 'function')
       ? api('/api/usage-heatmap' + dev)
@@ -602,17 +601,17 @@
     Promise.resolve(req).then((d) => {
       if (!document.getElementById('v2StatsHeat')) return;
       const days = (d && d.days) || [];
-      if (!days.length) { box.innerHTML = '<div class="empty">' + esc2(L('暂无小时数据', 'No hourly data')) + '</div>'; return; }
+      if (!days.length) { PageRuntime.patch(box, '<div class="empty">' + esc2(L('暂无小时数据', 'No hourly data')) + '</div>'); return; }
       const max = n2(d.max);
       const rows = days.map((day) => '<div class="heat-row"><span class="heat-day">' + esc2(day.label) + '</span>' +
         '<div class="heat-cells">' + (day.vals || []).map((v) => heatCell(v, max)).join('') + '</div></div>').join('');
-      box.innerHTML = '<div class="heatmap">' + rows +
+      PageRuntime.patch(box, '<div class="heatmap">' + rows +
         '<div class="heat-axis"><span></span><div class="heat-hours"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>' +
         '<div class="heat-legend"><span>' + esc2(L('低', 'Low')) + '</span>' +
         [1, 2, 3, 4, 5].map((lv) => '<i class="hc lv' + lv + '"></i>').join('') +
-        '<span>' + esc2(L('高', 'High')) + '</span></div></div>';
+        '<span>' + esc2(L('高', 'High')) + '</span></div></div>');
     }).catch(() => {
-      if (document.getElementById('v2StatsHeat')) box.innerHTML = '<div class="empty">' + esc2(L('热力图加载失败', 'Heatmap failed to load')) + '</div>';
+      if (document.getElementById('v2StatsHeat')) PageRuntime.patch(box, '<div class="empty">' + esc2(L('热力图加载失败', 'Heatmap failed to load')) + '</div>');
     });
   }
 
@@ -631,7 +630,7 @@
     userGroups: { title: '用户组', icon: 'users', group: 'system' },
     logs: { title: '日志中心', icon: 'log', group: 'logs' },
     wifi: { title: '无线', icon: 'wifi', group: 'wireless' },
-    wireguard: { title: 'VPN', icon: 'lock', group: 'vpn' },
+    wireguard: { title: 'PPP / VPN', icon: 'lock', group: 'vpn' },
     wgPeers: { title: 'WG 对端', icon: 'lock', group: 'vpn' },
     simpleQueues: { title: '带宽控制', icon: 'speed', group: 'queue' },
     queueTree: { title: '队列树', icon: 'speed', group: 'queue' },
@@ -702,13 +701,13 @@
     grid.className = 'grid align-start';
     const kpis = document.createElement('div');
     kpis.className = 'kpis'; kpis.id = 'v2CfgKpis';
-    kpis.innerHTML = cfgKpis(sec, state.rows || []);
+    PageRuntime.patch(kpis, cfgKpis(sec, state.rows || []));
     const span8 = document.createElement('div');
     span8.className = 'span8';
     span8.appendChild(panel);
     const rail = document.createElement('div');
     rail.className = 'span4 rail'; rail.id = 'v2CfgSide';
-    rail.innerHTML = cfgSide(sec, state.rows || []);
+    PageRuntime.patch(rail, cfgSide(sec, state.rows || []));
     grid.appendChild(kpis); grid.appendChild(span8); grid.appendChild(rail);
     c.appendChild(grid);
     c.classList.add('dash');   // 复用 design.css 设计稿组件样式
@@ -723,8 +722,8 @@
         if (kk && ss) {
           const curSec = (state.schema && state.schema.sections || []).find((x) => x.id === target);
           if (curSec) {
-            kk.innerHTML = cfgKpis(curSec, state.rows || []);
-            ss.innerHTML = cfgSide(curSec, state.rows || []);
+            PageRuntime.patch(kk, cfgKpis(curSec, state.rows || []));
+            PageRuntime.patch(ss, cfgSide(curSec, state.rows || []));
           }
         }
         return r;
@@ -788,7 +787,7 @@
       if (head && head.nextSibling) c.insertBefore(box, head.nextSibling);
       else c.appendChild(box);
     }
-    box.innerHTML = html;
+    PageRuntime.patch(box, html);
     c.classList.remove('dash');   // 虚拟页原功能 DOM 依赖旧样式，不加 dash
     // 主机速率走全局共享源（WS 实时帧 + HTTP 兜底），不再单独请求 /api/ip-rates
     if (secId === 'ipMonitor' && typeof window.loadRateData === 'function') window.loadRateData();
@@ -818,7 +817,10 @@
   }
   /* 共享速率数据到达时刷新虚拟页 KPI：流量统计侧栏 / IP 监控 KPI */
   window.addEventListener('rate-data', () => {
-    if (state.section === 'trafficStats' && state.usageData) set('v2StatsSide', statsSide(state.usageData));
+    if (state.section === 'trafficStats' && state.usageData) {
+      const side = document.getElementById('v2StatsSide');
+      if (side) PageRuntime.patch(side, statsSide(state.usageData));
+    }
     else if (state.section === 'ipMonitor') injectVirtualKpis('ipMonitor');
   });
 })();

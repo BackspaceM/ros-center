@@ -156,9 +156,9 @@
   }
   function paintAuditCardOnly() {
     if (state.section !== 'webuiSettings') return;
-    const c = $('pgAuditChips'); if (c) c.innerHTML = auditChipsHtml();
-    const t = $('pgAuditTable'); if (t) t.innerHTML = auditRowsHtml();
-    const f = $('pgAuditFoot'); if (f) f.innerHTML = auditFootHtml();
+    const c = $('pgAuditChips'); if (c) PageRuntime.patch(c, auditChipsHtml());
+    const t = $('pgAuditTable'); if (t) PageRuntime.patch(t, auditRowsHtml());
+    const f = $('pgAuditFoot'); if (f) PageRuntime.patch(f, auditFootHtml());
   }
   function openAuditEvent(e) {
     if (!e || !window.UI || !UI.openModal) return;
@@ -700,8 +700,8 @@
   function paintDataPolicyInto() {
     const box = $('pgDpBody');
     if (!box || state.section !== 'webuiSettings') return;
-    box.innerHTML = dataPolicyCardsHtml('');
-    const usage = $('pgDataUsageCard'); if (usage) usage.outerHTML = dataUsageCardHtml();
+    PageRuntime.patch(box, dataPolicyCardsHtml(''));
+    const usage = $('pgDataUsageCard'); if (usage) PageRuntime.patchOuter(usage, dataUsageCardHtml());
   }
   function openDataPolicyForm() {
     const d = DP.data || {};
@@ -1075,7 +1075,7 @@
           drop.hidden = false; drop.classList.remove('is-over');
           cropWrap.hidden = true; cropImg.removeAttribute('src');
           avMode.hidden = true; avAnim.hidden = true; avAnimImg.removeAttribute('src');
-          m.querySelector('#avPreview').innerHTML = webuiAvatarHtml(who, false);
+          PageRuntime.patch(m.querySelector('#avPreview'), webuiAvatarHtml(who, false));
         };
         const accept = (f) => {
           if (!f) return;
@@ -1148,7 +1148,7 @@
           const data = keepAnim ? rawData : cropToData();
           if (!data) { toast(L('图片数据无效，请重新选择', 'Invalid image data — choose it again'), 'err'); return; }
           const preview = m.querySelector('#avPreview');
-          if (preview) preview.innerHTML = `<span class="u-avatar has-photo"><img src="${data}" alt=""><i></i></span>`;
+          if (preview) PageRuntime.patch(preview, `<span class="u-avatar has-photo"><img src="${data}" alt=""><i></i></span>`);
           save.disabled = true;
           try {
             await api('/api/user/avatar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: data, user: who }) });
@@ -1665,26 +1665,26 @@
   }
   function paintDevices() {
     if (state.section !== 'devices') return;
-    const k = $('pgDevKpis'); if (k) k.innerHTML = devKpis();
+    const k = $('pgDevKpis'); if (k) PageRuntime.patch(k, devKpis());
     const p = $('pgDevPanel');
     if (p) {
-      p.innerHTML = DV.tab === 'devices' ? `<div class="tab-panel on" data-panel="devices">${devTable()}</div>`
+      PageRuntime.patch(p, DV.tab === 'devices' ? `<div class="tab-panel on" data-panel="devices">${devTable()}</div>`
         : DV.tab === 'firmware' ? `<div class="tab-panel on" data-panel="firmware">${firmwarePanel()}</div>`
-          : `<div class="tab-panel on" data-panel="backup">${backupPanel()}</div>`;
+          : `<div class="tab-panel on" data-panel="backup">${backupPanel()}</div>`);
     }
-    const rail = $('pgDevRail'); if (rail) rail.innerHTML = devRail();
-    if (DV.tab === 'backup') { const tb = $('pgDevToolbar'); if (tb) tb.innerHTML = devToolbarHtml('backup'); }
+    const rail = $('pgDevRail'); if (rail) PageRuntime.patch(rail, devRail());
+    if (DV.tab === 'backup') { const tb = $('pgDevToolbar'); if (tb) PageRuntime.patch(tb, devToolbarHtml('backup')); }
     if (DV.tab === 'devices') {
       const note = document.querySelector('.content.pg-devices .toolbar-note');
       if (note) note.textContent = DV.err || DV.note || L('数据来自 ros-center', 'From ros-center');
     }
     const sel = document.querySelector('.content.pg-devices .kpis');
-    if (sel) sel.innerHTML = devKpis();
+    if (sel) PageRuntime.patch(sel, devKpis());
     paintDevCounts();
     const headState = document.querySelector('.content.pg-devices .card.span8 .card-head .status');
     const rows = DV.rows || [];
     const offline = rows.filter((d) => !isLive(d.status) && (d.status || {}).enabled !== false).length;
-    if (headState) headState.outerHTML = rows.length ? (offline ? st('amber', `${offline} ${L('台离线', 'offline')}`) : st('green', L('全部在线', 'All online'))) : st('muted', L('加载中', 'Loading'));
+    if (headState) PageRuntime.patchOuter(headState, rows.length ? (offline ? st('amber', `${offline} ${L('台离线', 'offline')}`) : st('green', L('全部在线', 'All online'))) : st('muted', L('加载中', 'Loading')));
   }
   function paintDevCounts() {
     const rows = DV.rows || [];
@@ -1711,7 +1711,7 @@
   function paintDevTableOnly() {
     if (state.section !== 'devices' || DV.tab !== 'devices') return;
     const p = $('pgDevPanel');
-    if (p) p.innerHTML = `<div class="tab-panel on" data-panel="devices">${devTable()}</div>`;
+    if (p) PageRuntime.patch(p, `<div class="tab-panel on" data-panel="devices">${devTable()}</div>`);
     const note = document.querySelector('.content.pg-devices .toolbar-note');
     if (note) note.textContent = DV.err || DV.note || L('数据来自 router', 'From router');
   }
@@ -2038,14 +2038,14 @@
       if (fl && fl.error) throw new Error(fl.error);
     } catch (e) {
       const box = modal.querySelector('#impBkList');
-      if (box) box.innerHTML = `<div class="bk-dl-empty">${ex((e && e.message) || L('读取失败', 'Load failed'))}</div>`;
+      if (box) PageRuntime.patch(box, `<div class="bk-dl-empty">${ex((e && e.message) || L('读取失败', 'Load failed'))}</div>`);
       return;
     }
     const rsc = files.filter((f) => f.type === 'config' && /\.rsc$/i.test(f.name));
     const box = modal.querySelector('#impBkList');
     if (!box) return;
-    if (!rsc.length) { box.innerHTML = `<div class="bk-dl-empty">${esc(L('路由器上没有 .rsc 备份文件', 'No .rsc backup on the router'))}</div>`; return; }
-    box.innerHTML = `<div class="bk-download-list">${rsc.map((f) => `<div class="bk-dl-item" data-imp="${ex(f.name)}">${ic('file')}<span class="mono">${ex(f.name)}</span><small>${ex(fmtSize(f.size))}</small><button type="button" class="btn-xs primary" data-imp-go="${ex(f.name)}">${esc(L('导入', 'Import'))}</button></div>`).join('')}</div>`;
+    if (!rsc.length) { PageRuntime.patch(box, `<div class="bk-dl-empty">${esc(L('路由器上没有 .rsc 备份文件', 'No .rsc backup on the router'))}</div>`); return; }
+    PageRuntime.patch(box, `<div class="bk-download-list">${rsc.map((f) => `<div class="bk-dl-item" data-imp="${ex(f.name)}">${ic('file')}<span class="mono">${ex(f.name)}</span><small>${ex(fmtSize(f.size))}</small><button type="button" class="btn-xs primary" data-imp-go="${ex(f.name)}">${esc(L('导入', 'Import'))}</button></div>`).join('')}</div>`);
     box.querySelectorAll('[data-imp-go]').forEach((btn) => {
       btn.onclick = () => importRouterFile(btn.dataset.impGo, d);
     });
@@ -2112,7 +2112,7 @@
       const row = rowsBox && rowsBox.querySelector('[data-fw-row="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
       if (!row) return;
       row.classList.toggle('is-busy', !!busy);
-      row.innerHTML = html;
+      PageRuntime.patch(row, html);
     };
     let done = 0;
     let okCount = 0;
@@ -2468,18 +2468,18 @@
     if (state.section !== 'usersCenter') return;
     const c = $('content'); if (!c) return;
     const scrollTop = window.scrollY;
-    c.innerHTML = usersHtml();
+    PageRuntime.patch(c, usersHtml());
     window.scrollTo(0, scrollTop);
   }
   function paintUsersPanel() {
     if (state.section !== 'usersCenter') return;
     const p = $('pgUsrPanel'); if (!p) return;
-    p.innerHTML = US.tab === 'users' ? `<div class="tab-panel on" data-panel="users">${usersTable()}</div>`
+    PageRuntime.patch(p, US.tab === 'users' ? `<div class="tab-panel on" data-panel="users">${usersTable()}</div>`
       : US.tab === 'roles' ? `<div class="tab-panel on" data-panel="roles">${rolesTable()}</div>`
-        : `<div class="tab-panel on" data-panel="sessions">${sessionsTable()}</div>`;
+        : `<div class="tab-panel on" data-panel="sessions">${sessionsTable()}</div>`);
     document.querySelectorAll('.content.pg-users .panel-tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === US.tab));
-    const rail = $('pgUsrRail'); if (rail) rail.innerHTML = usersRail();
-    const k = $('pgUsrKpis'); if (k) k.innerHTML = usKpis();
+    const rail = $('pgUsrRail'); if (rail) PageRuntime.patch(rail, usersRail());
+    const k = $('pgUsrKpis'); if (k) PageRuntime.patch(k, usKpis());
   }
 
   function openUserForm(id) {
@@ -2749,7 +2749,7 @@
     const groups = WEBUI.groups || [];
     const auth = US.auth || {};
     return `<section class="card pg-webui-userbig">
-          <div class="card-head"><div><h2 class="card-title">${esc(L('本 WebUI 用户与权限', 'Local WebUI users & access'))}</h2><div class="card-sub">${esc(L('账户 · 用户组 · 权限能力', 'Accounts · groups · capabilities'))}</div></div>
+          <div class="card-head"><div><h2 class="card-title">${esc(L('UI 用户与权限', 'UI users & access'))}</h2><div class="card-sub">${esc(L('账户 · 用户组 · 权限能力', 'Accounts · groups · capabilities'))}</div></div>
             <div style="display:flex;align-items:center;gap:10px">${auth.enabled ? st('green', L('登录保护已启用', 'Protected')) : st('amber', L('未启用登录保护', 'Open'))}</div></div>
           <div class="panel-tabs">
             <button class="panel-tab${tab === 'users' ? ' on' : ''}" type="button" data-act="webui-tab" data-tab="users">${esc(L('用户', 'Users'))}<span class="pt-count">${users.length}</span></button>
@@ -2762,13 +2762,13 @@
   function paintWebuiTableOnly() {
     if (state.section !== 'webuiSettings') return;
     const p = $('pgWebuiPanel');
-    if (p) p.innerHTML = WEBUI.tab === 'groups' ? `<div class="tab-panel on" data-panel="groups">${webuiGroupsTable()}</div>` : `<div class="tab-panel on" data-panel="users">${webuiUsersTable()}</div>`;
+    if (p) PageRuntime.patch(p, WEBUI.tab === 'groups' ? `<div class="tab-panel on" data-panel="groups">${webuiGroupsTable()}</div>` : `<div class="tab-panel on" data-panel="users">${webuiUsersTable()}</div>`);
   }
   function paintWebuiPanel() {
     if (state.section !== 'webuiSettings') return;
-    const tb = $('pgWebuiToolbar'); if (tb) tb.innerHTML = webuiToolbarHtml(WEBUI.tab);
+    const tb = $('pgWebuiToolbar'); if (tb) PageRuntime.patch(tb, webuiToolbarHtml(WEBUI.tab));
     const p = $('pgWebuiPanel');
-    if (p) p.innerHTML = WEBUI.tab === 'groups' ? `<div class="tab-panel on" data-panel="groups">${webuiGroupsTable()}</div>` : `<div class="tab-panel on" data-panel="users">${webuiUsersTable()}</div>`;
+    if (p) PageRuntime.patch(p, WEBUI.tab === 'groups' ? `<div class="tab-panel on" data-panel="groups">${webuiGroupsTable()}</div>` : `<div class="tab-panel on" data-panel="users">${webuiUsersTable()}</div>`);
     document.querySelectorAll('.content.pg-webui .panel-tab[data-act="webui-tab"]').forEach((b) => b.classList.toggle('on', b.dataset.tab === WEBUI.tab));
   }
   function webuiUserMenu(name, anchor) {
@@ -2910,7 +2910,7 @@
       <div class="ui-cap-grid">${capSwitchRows(selected, locked)}</div>
       ${locked
         ? `<div class="notice amber" style="margin-top:12px">${ic('shield')}<div>${esc(L('内置管理员组拥有全部能力且不可修改，避免误操作导致无人可管理。', 'The built-in admin group always has every capability and cannot be changed, so nobody gets locked out.'))}</div></div>`
-        : `<div class="notice blue" style="margin-top:12px">${ic('shield')}<div>${esc(L('users:manage 为超级能力：同时可管理用户、查看 WebUI 设置并绕过其余能力校验。保存后对已登录会话立即生效。', 'users:manage is a super capability: it also manages users, opens WebUI settings and bypasses other checks. Changes apply to live sessions immediately.'))}</div></div>`}`,
+        : `<div class="notice blue" style="margin-top:12px">${ic('shield')}<div>${esc(L('users:manage 为超级能力：同时可管理用户、查看 UI 设置并绕过其余能力校验。保存后对已登录会话立即生效。', 'users:manage is a super capability: it also manages users, opens UI settings and bypasses other checks. Changes apply to live sessions immediately.'))}</div></div>`}`,
       foot: locked
         ? `<button class="ui-btn" type="button" data-cancel>${esc(L('关闭', 'Close'))}</button>`
         : `<button class="ui-btn" type="button" data-cancel>${esc(L('取消', 'Cancel'))}</button><button class="ui-btn primary" type="button" data-save>${esc(L('保存', 'Save'))}</button>`,
@@ -3022,7 +3022,7 @@
     const c = $('content'); if (!c) return;
     /* pg-updates 复用检查更新卡的既有样式 */
     c.className = 'content dash pg-webui pg-updates';
-    c.innerHTML = webuiSettingsHtml();
+    PageRuntime.patch(c, webuiSettingsHtml());
     const detail = c.querySelector('.pg-webui-detail');
     if (detail) detail.addEventListener('toggle', () => { WEBUI.detailOpen = detail.open; });
     bindNotifyInline();
@@ -3037,7 +3037,7 @@
   function paintNotifyCardOnly() {
     const box = $('pgNotifyBody');
     if (!box) return;
-    box.innerHTML = notifyCardHtml();
+    PageRuntime.patch(box, notifyCardHtml());
     bindNotifyInline();
   }
   /* ---- webUI 审计日志 / API Token 详情面板 ---- */
@@ -3077,8 +3077,8 @@
     const d = await api('/api/api-tokens').catch(() => null);
     if (d && Array.isArray(d.tokens)) WEBUI.tokens = d.tokens;
     const box = modal && modal.querySelector('#pgTokenList');
-    if (box) box.innerHTML = tokenRowsHtml();
-    const kpi = $('pgTokenCard'); if (kpi) kpi.outerHTML = webuiTokenKpiHtml();
+    if (box) PageRuntime.patch(box, tokenRowsHtml());
+    const kpi = $('pgTokenCard'); if (kpi) PageRuntime.patchOuter(kpi, webuiTokenKpiHtml());
   }
   function openTokenPanel() {
     if (!window.UI || !UI.openModal) return;
@@ -3550,16 +3550,16 @@
     if (state.section !== 'logsCenter') return;
     const c = $('content'); if (!c) return;
     const scrollTop = window.scrollY;
-    c.innerHTML = logsHtml();
+    PageRuntime.patch(c, logsHtml());
     window.scrollTo(0, scrollTop);
   }
   function paintLogTableOnly() {
     if (state.section !== 'logsCenter') return;
-    const t = $('pgLogTable'); if (t) t.innerHTML = logRowsHtml();
-    const k = $('pgLogKpis'); if (k) k.innerHTML = logKpis();
-    const rail = $('pgLogRail'); if (rail) rail.innerHTML = logRail();
+    const t = $('pgLogTable'); if (t) PageRuntime.patch(t, logRowsHtml());
+    const k = $('pgLogKpis'); if (k) PageRuntime.patch(k, logKpis());
+    const rail = $('pgLogRail'); if (rail) PageRuntime.patch(rail, logRail());
     const foot = $('pgLogFoot');
-    if (foot) foot.innerHTML = logFootHtml();
+    if (foot) PageRuntime.patch(foot, logFootHtml());
   }
   function exportLogs() {
     const rows = logFiltered().map((r) => [r.time || '', logLevel(r), r.topics || '', r.message || '']);
@@ -3686,14 +3686,14 @@
     if (act.startsWith('dev-')) {
       if (act === 'dev-tab') {
         DV.tab = el.dataset.tab || 'devices';
-        const tb = $('pgDevToolbar'); if (tb) tb.innerHTML = devToolbarHtml(DV.tab);
+        const tb = $('pgDevToolbar'); if (tb) PageRuntime.patch(tb, devToolbarHtml(DV.tab));
         paintDevices();
         /* 切到备份页实时拉取全部设备文件列表，确保与 winbox 删除操作同步 */
         if (DV.tab === 'backup') refreshBackupFiles(true);
       }
       else if (act === 'dev-bk-chip') {
         DV.bkFilter = el.dataset.device || 'all';
-        const tb = $('pgDevToolbar'); if (tb) tb.innerHTML = devToolbarHtml('backup');
+        const tb = $('pgDevToolbar'); if (tb) PageRuntime.patch(tb, devToolbarHtml('backup'));
         paintDevices();
       }
       else if (act === 'dev-chip') {
@@ -3722,7 +3722,7 @@
     if (act.startsWith('usr-')) {
       if (act === 'usr-tab') {
         US.tab = el.dataset.tab || 'users';
-        const tb = $('pgUsrToolbar'); if (tb) tb.innerHTML = usToolbarHtml(US.tab);
+        const tb = $('pgUsrToolbar'); if (tb) PageRuntime.patch(tb, usToolbarHtml(US.tab));
         paintUsersPanel();
       }
       else if (act === 'usr-chip') {
@@ -3785,13 +3785,13 @@
     const c = $('content'); if (!c) return;
     c.className = 'content dash pg-' + customClass(state.section);
     if (state.section === 'devices') {
-      c.innerHTML = devicesHtml();
+      PageRuntime.patch(c, devicesHtml());
       if (!DV.rows || Date.now() - DV.loadedAt > 15000) loadDevicesData();
       else paintDevices();
       return;
     }
     if (state.section === 'usersCenter') {
-      c.innerHTML = usersHtml();
+      PageRuntime.patch(c, usersHtml());
       if (!US.users || Date.now() - US.loadedAt > 15000) loadUsersData();
       else paintUsers();
       return;
@@ -3802,7 +3802,7 @@
       loadDataPolicy();
       return;
     }
-    c.innerHTML = logsHtml();
+    PageRuntime.patch(c, logsHtml());
     if (!LG.rows.length || Date.now() - LG.at > 15000) loadLogs();
     return;
   }
@@ -3831,8 +3831,11 @@
     if (CUSTOM.has(state.section) && $('content') && !$('content').classList.contains('pg-' + customClass(state.section))) {
       renderCustomPage();
     }
-    setInterval(tick, 2000);
-    setInterval(paintLogAge, 1000);
+    window.PageRuntime.register({
+      id: 'pagesV3Global',
+      live: { interval: 1000, run: () => paintLogAge() },
+      poll: { interval: 2000, run: () => tick() }
+    });
   }
   function tick() {
     /* 设备状态独立轻量刷新：新增设备后「连接中」会在后台轮询器连上后几秒内自动变为在线 */

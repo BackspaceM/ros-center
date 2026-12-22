@@ -4,7 +4,7 @@
   const MARK_KEY = 'ros-self-updating';
   const ic = (id) => `<svg class="i" aria-hidden="true"><use href="#i-${id}"/></svg>`;
   let applyingTimer = null;
-  let runCheck = null;   // 由 renderUpdatesPage 注入，paint 重写 DOM 后重新绑定「立即检查」
+  let runCheck = null;   // 由 mount 注入，合并页重绘后重新绑定「立即检查」
   let railProxyOpen = false;  // webUI 设置页右栏紧凑卡：代理填写框默认收起
 
   function fmtTime(s) {
@@ -67,7 +67,7 @@
       const row = rowsBox && rowsBox.querySelector('[data-upd-step="' + id + '"]');
       if (row) {
         row.classList.remove('is-busy');
-        row.innerHTML = `<span class="scan-name">${esc(labelOf(id))}</span>` + html;
+        PageRuntime.patch(row, `<span class="scan-name">${esc(labelOf(id))}</span>` + html);
       }
       done++; if (pctEl) pctEl.textContent = done + ' / ' + steps.length;
     };
@@ -75,7 +75,7 @@
       const row = rowsBox && rowsBox.querySelector('[data-upd-step="' + id + '"]');
       if (!row) return;
       row.classList.add('is-busy');
-      row.innerHTML = `<span class="scan-name">${esc(labelOf(id))}</span>` + (html || `<b>${spin}${esc(L('检测中…', 'Checking…'))}</b>`);
+      PageRuntime.patch(row, `<span class="scan-name">${esc(labelOf(id))}</span>` + (html || `<b>${spin}${esc(L('检测中…', 'Checking…'))}</b>`));
     };
 
     stepDone('mode', `<b>${esc(kindLabel(kind) + (rt.platform ? ' · ' + rt.platform : ''))}</b>`);
@@ -129,7 +129,7 @@
       if (!failMsg && latest.publishedAt) extra.push(scanRow(L('发布时间', 'Published'), fmtTime(latest.publishedAt)));
       if (!failMsg && st.checkedAt) extra.push(scanRow(L('检查时间', 'Checked'), fmtTime(st.checkedAt)));
       extra.push(`<div class="ui-warning" style="margin-top:6px"><b>${esc(failMsg ? L('检查失败', 'Check failed') : L('说明', 'Note'))}</b>${esc(failMsg || note)}</div>`);
-      rowsBox.insertAdjacentHTML('beforeend', extra.join(''));
+      PageRuntime.append(rowsBox, extra.join(''));
     }
     toast(failMsg ? L('更新检查失败', 'Update check failed') : L('版本检查完成', 'Version check complete'), failMsg ? 'err' : 'ok');
     if (r) {
@@ -170,7 +170,7 @@
   function setSelfProgress(text, kind, p) {
     const el = $('updSelfProgress');
     if (!el) return;
-    el.innerHTML = progressHtml(p || { stage: kind === 'bad' ? 'error' : 'restart', message: text, percent: -1 });
+    PageRuntime.patch(el, progressHtml(p || { stage: kind === 'bad' ? 'error' : 'restart', message: text, percent: -1 }));
   }
 
   /* ---------- 状态焦点卡 ---------- */
@@ -248,7 +248,7 @@
       <div class="kv"><span>${esc(L('检测源', 'Source'))}</span><b>${esc(srcLabel)}</b></div>
       <div class="kv"><span>${esc(L('上次检查', 'Last check'))}</span><b>${esc(fmtTime(s.checkedAt))}</b></div>
       ${s.proxyUsed ? `<div class="kv"><span>${esc(L('网络', 'Network'))}</span><b>${esc(L('经代理', 'via proxy'))}</b></div>` : ''}`;
-    box.innerHTML = `
+    PageRuntime.patch(box, `
       <div class="upd-hero ${st}">
         <span class="upd-hero-ico ${st}">${stateIcon(st)}</span>
         <div class="upd-hero-copy">
@@ -259,7 +259,7 @@
       </div>
       ${kvHtml}
       ${s.downloaded ? `<div class="notice blue">${ic('download')}<div>${esc(L('已下载', 'Downloaded'))}: <b>${esc(s.downloaded.name)}</b> · ${esc(fmtSize(s.downloaded.size))}</div></div>` : ''}
-      ${st === 'bad' ? `<div class="notice">${ic('alert')}<div>${esc(L('网络受限时，可在「网络与高级选项」填写代理或镜像源后重试。', 'If network is blocked, set a proxy or mirror under "Network & advanced" and retry.'))}</div></div>` : ''}`;
+      ${st === 'bad' ? `<div class="notice">${ic('alert')}<div>${esc(L('网络受限时，可在「网络与高级选项」填写代理或镜像源后重试。', 'If network is blocked, set a proxy or mirror under "Network & advanced" and retry.'))}</div></div>` : ''}`);
 
     const cta = $('updCta');
     if (cta) {
@@ -325,19 +325,19 @@
           ? `<div class="notice green">${ic('check')}<div><b>${esc(L('上次更新成功', 'Last update succeeded'))}</b> · ${esc(r.mode || '')} ${esc(r.version || '')} · ${esc(fmtTime(r.finishedAt || r.verifiedAt || r.at))}${r.message ? ' · ' + esc(r.message) : ''}</div></div>`
           : `<div class="notice">${ic('alert')}<div><b>${esc(L('上次更新失败', 'Last update failed'))}</b> · ${esc(r.error || (r.rolledBack ? 'rolled back' : ''))}</div></div>`;
       }
-      note.innerHTML = html;
+      PageRuntime.patch(note, html);
     }
 
     /* 运行环境 rail：与 DHCP/DNS 卡片一致的 kv 行 */
     const env = $('updEnvBody');
     if (env) {
-      env.innerHTML = `
+      PageRuntime.patch(env, `
         <div class="kv"><span>${esc(L('运行方式', 'Runtime'))}</span><b>${esc(kindLabel(kind))}</b></div>
         <div class="kv"><span>${esc(L('一键更新', 'Auto-update'))}</span><b>${d.available ? esc(L('可用', 'Available')) : esc(L('不可用', 'Unavailable'))}</b></div>
         ${kind === 'docker' ? `<div class="kv"><span>Docker socket</span><b class="mono">${dk.socketExists ? esc(L('已映射', 'Mounted')) : esc(L('未映射', 'Missing'))}</b></div>
         <div class="kv"><span>${esc(L('数据卷', 'Data volume'))}</span><b>${dk.dataMounted ? esc(L('已挂载', 'Mounted')) : esc(L('未挂载', 'Missing'))}</b></div>` : ''}
         <div class="kv"><span>${esc(L('数据目录', 'Data directory'))}</span><b class="mono">${kind === 'docker' ? '/app/data' : './data'}</b></div>
-        <div class="kv"><span>${esc(L('配置与数据', 'Config & data'))}</span><b>${esc(L('更新时保留', 'Kept on update'))}</b></div>`;
+        <div class="kv"><span>${esc(L('配置与数据', 'Config & data'))}</span><b>${esc(L('更新时保留', 'Kept on update'))}</b></div>`);
     }
 
     /* 旧的进度不要一直挂着：15 分钟以上，或已有更新的完成时间晚于进度时间，就忽略 */
@@ -348,7 +348,7 @@
       if ((Number.isFinite(age) && age > 15 * 60 * 1000) || (Number.isFinite(doneAt) && doneAt > Date.parse(progress.at))) progress = null;
     }
     const prog = $('updSelfProgress');
-    if (prog && !applyingTimer) prog.innerHTML = progressHtml(progress);
+    if (prog && !applyingTimer) PageRuntime.patch(prog, progressHtml(progress));
   }
   async function loadSelf(force = false) {
     try { paintSelf(await api('/api/update/self/status' + (force ? '?refresh=1' : ''))); }
@@ -366,17 +366,17 @@
   /* ---------- 应用更新：前置进度轮询 + 完成后自动重连 ---------- */
   function startProgressPolling() {
     stopProgressPolling();
-    applyingTimer = setInterval(async () => {
+    applyingTimer = window.PageRuntime.interval(async () => {
       try {
         const d = await api('/api/update/self/status');
         paintSelf(d);
         const el = $('updSelfProgress');
-        if (el) el.innerHTML = progressHtml(d.progress);
+        if (el) window.PageRuntime.patch(el, progressHtml(d.progress), { source: 'updates:progress' });
       } catch (e) { /* 服务已停，等待重连 */ }
-    }, 800);
+    }, 800, { source: 'updates:applying' });
   }
   function stopProgressPolling() {
-    if (applyingTimer) { clearInterval(applyingTimer); applyingTimer = null; }
+    if (applyingTimer) { applyingTimer.stop(); applyingTimer = null; }
   }
   async function waitReconnect() {
     const t0 = Date.now();
@@ -460,7 +460,7 @@
         : cfg.configSource === 'env' ? L('部署环境变量（WebUI 保存后将被覆盖）', 'Deployment env (overridden once saved in WebUI)')
         : L('默认值', 'Default');
       const ep = cfg.effectiveEndpoint || (cfg.endpoint || '');
-      note.innerHTML = `<b>${esc(L('配置来源', 'Config source'))}：</b>${esc(src)}<br><b>${esc(L('生效端点', 'Active endpoint'))}：</b>${esc(ep || '—')}`;
+      PageRuntime.patch(note, `<b>${esc(L('配置来源', 'Config source'))}：</b>${esc(src)}<br><b>${esc(L('生效端点', 'Active endpoint'))}：</b>${esc(ep || '—')}`);
     }
     toggleSource();
   }
@@ -559,9 +559,6 @@
       </div>
     </section>`;
   }
-  function sectionHtml() {
-    return `<div id="updPage" class="grid align-start">${updatesCardHtml()}</div>`;
-  }
 
   /* 绑定卡片事件并加载数据；合并页每次重绘后都要重新调用 */
   function mount() {
@@ -616,14 +613,4 @@
 
   window.updatesCardHtml = updatesCardHtml;
   window.updatesMount = mount;
-
-  window.renderUpdatesPage = function renderUpdatesPage() {
-    $('content').className = 'content dash pg-updates';
-    const head = window.webuiHubHead ? window.webuiHubHead('updates', {
-      meta: `<span>ROS Center <b class="mono" id="updMetaVer">—</b></span><span class="sep"></span><span id="updMetaKind">—</span><span class="sep"></span><span id="updMetaSrc">—</span>`,
-      actions: '',
-    }) : '';
-    $('content').innerHTML = `${head}${sectionHtml()}`;
-    mount();
-  };
 })();

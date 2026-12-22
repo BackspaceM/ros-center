@@ -270,18 +270,27 @@ body.ui-v2.topology-page .topo-link.fx-flow {
   stroke: var(--v2-accent); stroke-width: 2.4;
   opacity: 1; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--v2-accent) 60%, transparent));
 }
+@keyframes topo-flow-dash {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -34px; }
+}
 body.ui-v2.topology-page .topo-flow {
   fill: none; display: none;
   stroke: var(--v2-accent); stroke-width: 2.2;
   stroke-linecap: round; stroke-dasharray: 1 16;
-  /* 偏移由 JS 全局时钟统一推进（约 12fps），每根线再按 --flow-speed 换算速度 */
-  stroke-dashoffset: calc(var(--flow-phase, 0px) * var(--flow-speed, 1));
+  /* 纯 CSS 流动动画：每根线按 --flow-dur 独立匀速循环，不占用 JS 定时器 */
   opacity: .9; pointer-events: none;
 }
 body.ui-v2.topology-page .topo-flow.lnk-physical { stroke: var(--topo-physical); }
 body.ui-v2.topology-page .topo-flow.lnk-wireless { stroke: var(--v2-violet); }
 body.ui-v2.topology-page .topo-flow.lnk-bypass { stroke: var(--topo-bypass); }
-body.ui-v2.topology-page .topo-flow.flowing { display: block; }
+body.ui-v2.topology-page .topo-flow.flowing {
+  display: block;
+  animation: topo-flow-dash var(--flow-dur, 3.6s) linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.ui-v2.topology-page .topo-flow.flowing { animation: none; }
+}
 body.ui-v2.topology-page .topo-flow.filter-dim { opacity: .1; }
 body.ui-v2.topology-page .topo-svg.panning { cursor: grabbing; }
 

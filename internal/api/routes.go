@@ -16,6 +16,7 @@ import (
 var routeCaps = map[string]string{
 	"GET /api/status":                   "view",
 	"GET /api/schema":                   "view",
+	"GET /api/catalog":                  "view",
 	"GET /api/devices":                  "view",
 	"GET /api/usage":                    "view",
 	"GET /api/usage-heatmap":            "view",
@@ -423,12 +424,11 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		s.json(w, 200, map[string]any{"ok": true})
 
 	case p == "/api/schema" && r.Method == "GET":
-		if s.catalog == nil {
-			s.json(w, 200, map[string]any{"groups": []any{}, "sections": []any{}})
-			return
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Write(s.catalog)
+		s.handleSchema(w, r)
+
+	/* Node 版遗留的 catalog 路径：与 /api/schema 同源，返回按版本裁剪后的目录 */
+	case p == "/api/catalog" && r.Method == "GET":
+		s.handleSchema(w, r)
 
 	case p == "/api/health" && r.Method == "GET":
 		s.json(w, 200, map[string]any{"ok": true})

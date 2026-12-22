@@ -1,0 +1,34 @@
+/* ============================================================
+   全站通用滑块导航增强
+   仅包装横向溢出的 .panel-tabs；能全部显示时箭头与下拉全部隐藏，
+   滑块本体保持原样式不变。
+   ============================================================ */
+
+.ui-v2 .content .tabs-nav {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  padding: 6px 18px 0; border-bottom: 1px solid var(--v2-line-soft);
+}
+.ui-v2 .content .tabs-nav .panel-tabs {
+  flex: 1; min-width: 0; padding: 0; border-bottom: 0;
+  /* 直接赋值 scrollLeft 立即定位，避免整页重绘后从首个滑过去；箭头仍用 smooth 翻页 */
+  scroll-behavior: auto;
+}
+.ui-v2 .content .tabs-nav .tabs-nav-btn,
+.ui-v2 .content .tabs-nav .tabs-nav-all {
+  flex: none; height: 30px; border: 1px solid var(--v2-line); border-radius: 6px;
+  background: var(--v2-surface-3); color: var(--v2-muted);
+  font-size: 12px; font-weight: 550; white-space: nowrap; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.ui-v2 .content .tabs-nav .tabs-nav-btn { width: 26px; font-size: 16px; }
+.ui-v2 .content .tabs-nav .tabs-nav-all { padding: 0 10px; color: var(--v2-ink); }
+.ui-v2 .content .tabs-nav .tabs-nav-btn:hover,
+.ui-v2 .content .tabs-nav .tabs-nav-all:hover { color: var(--v2-accent-ink); border-color: var(--v2-accent); }
+/* 溢出时箭头到头仅视觉隐藏但保留占位，滑块宽度恒定，避免选中/滚动时二次位移 */
+.ui-v2 .content .tabs-nav .tabs-nav-btn[hidden] { visibility: hidden; }
+.ui-v2 .content .tabs-nav:not(.is-overflow) .tabs-nav-btn,
+.ui-v2 .content .tabs-nav .tabs-nav-all[hidden] { display: none; }
+
+@media (max-width: 720px) {
+  .ui-v2 .content .tabs-nav { padding: 4px 14px 0; }
+}

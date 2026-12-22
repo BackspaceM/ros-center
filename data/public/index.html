@@ -7,21 +7,22 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/styles.css">
-<link rel="stylesheet" href="/design.css">
-<link rel="stylesheet" href="/pages-v2.css">
-<link rel="stylesheet" href="/topology-v3.css">
-<link rel="stylesheet" href="/ui-v2.css">
-<link rel="stylesheet" href="/shell-v2.css">
-<link rel="stylesheet" href="/pages-v3.css">
-<link rel="stylesheet" href="/routing-firewall-v3.css">
-<link rel="stylesheet" href="/wireless-vpn-v3.css">
-<link rel="stylesheet" href="/dhcp-dns-v3.css">
-<link rel="stylesheet" href="/dpi-insight.css">
-<link rel="stylesheet" href="/shell-design.css">
-<link rel="stylesheet" href="/command-palette.css">
-<link rel="stylesheet" href="/ui-extras.css">
-<link rel="stylesheet" href="/overflow-fix.css">
+<link rel="stylesheet" href="/styles.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/design.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/pages-v2.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/topology-v3.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/ui-v2.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/shell-v2.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/pages-v3.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/routing-firewall-v3.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/wireless-vpn-v3.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/dhcp-dns-v3.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/dpi-insight.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/shell-design.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/command-palette.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/ui-extras.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/overflow-fix.css?v=__ROS_ASSETS__">
+<link rel="stylesheet" href="/tabs-nav.css?v=__ROS_ASSETS__">
 </head>
 <body class="ui-v2 design-shell">
 
@@ -155,39 +156,48 @@
       </div>
     </header>
 
+    <div class="compat-bar" id="compatBar" hidden>
+      <span class="compat-ico" aria-hidden="true">i</span>
+      <span class="compat-text" id="compatText"></span>
+      <button class="compat-close" id="compatClose" type="button" title="关闭提示 / Dismiss" aria-label="关闭提示">×</button>
+    </div>
     <main class="content" id="content"></main>
     <div class="mobile-nav-menu" id="mobileNavMenu" hidden><div class="mnm-search"><input type="search" id="mnmSearch" placeholder="搜索菜单…" autocomplete="off"></div><div class="mnm-list" id="mnmList"></div></div>
   </div>
 </div>
 
 <div class="toast-wrap" id="toastWrap"></div>
-<script src="/command-palette.js"></script>
-<script src="/text-expand.js"></script>
-<script src="/ui-v2.js"></script>
-<script src="/app.js"></script>
-<script src="/views.js"></script>
-<script src="/dash-v2.js"></script>
-<script src="/topology.js"></script>
-<script src="/ipmonitor.js"></script>
-<script src="/qrcode.bundle.js"></script>
-<script src="/wgkey.js"></script>
-<script src="/updates.js"></script>
-<script src="/quicksetup.js"></script>
-<script src="/resizable.js"></script>
-<script src="/config.js"></script>
-<script src="/pages-v2.js"></script>
-<script src="/nav-hub.js"></script>
-<script src="/pages-v3.js"></script>
-<script src="/interfaces-v3.js"></script>
-<script src="/routing-firewall-v3.js"></script>
-<script src="/wireless-vpn-v3.js"></script>
-<script src="/dhcp-dns-v3.js"></script>
-<script src="/dpi-insight.js"></script>
-<script src="/system-v3.js"></script>
-<script src="/shell-v2.js"></script>
-<script src="/shell-design.js"></script>
-<script src="/onboarding.js"></script>
-<script src="/ui-structure.js"></script>
-<script src="/ui-interact.js"></script>
+<script src="/vendor/vue.global.prod.js?v=__ROS_ASSETS__"></script>
+<script src="/page-runtime.js?v=__ROS_ASSETS__"></script>
+<script src="/command-palette.js?v=__ROS_ASSETS__"></script>
+<script src="/text-expand.js?v=__ROS_ASSETS__"></script>
+<script src="/ui-v2.js?v=__ROS_ASSETS__"></script>
+<script src="/app.js?v=__ROS_ASSETS__"></script>
+<script src="/ros-caps.js?v=__ROS_ASSETS__"></script>
+<script src="/views.js?v=__ROS_ASSETS__"></script>
+<script src="/dash-v2.js?v=__ROS_ASSETS__"></script>
+<script src="/topology.js?v=__ROS_ASSETS__"></script>
+<script src="/ipmonitor.js?v=__ROS_ASSETS__"></script>
+<script src="/qrcode.bundle.js?v=__ROS_ASSETS__"></script>
+<script src="/wgkey.js?v=__ROS_ASSETS__"></script>
+<script src="/updates.js?v=__ROS_ASSETS__"></script>
+<script src="/quicksetup.js?v=__ROS_ASSETS__"></script>
+<script src="/resizable.js?v=__ROS_ASSETS__"></script>
+<script src="/config.js?v=__ROS_ASSETS__"></script>
+<script src="/pages-v2.js?v=__ROS_ASSETS__"></script>
+<script src="/nav-hub.js?v=__ROS_ASSETS__"></script>
+<script src="/pages-v3.js?v=__ROS_ASSETS__"></script>
+<script src="/interfaces-v3.js?v=__ROS_ASSETS__"></script>
+<script src="/routing-firewall-v3.js?v=__ROS_ASSETS__"></script>
+<script src="/wireless-vpn-v3.js?v=__ROS_ASSETS__"></script>
+<script src="/dhcp-dns-v3.js?v=__ROS_ASSETS__"></script>
+<script src="/dpi-insight.js?v=__ROS_ASSETS__"></script>
+<script src="/system-v3.js?v=__ROS_ASSETS__"></script>
+<script src="/shell-v2.js?v=__ROS_ASSETS__"></script>
+<script src="/shell-design.js?v=__ROS_ASSETS__"></script>
+<script src="/onboarding.js?v=__ROS_ASSETS__"></script>
+<script src="/ui-structure.js?v=__ROS_ASSETS__"></script>
+<script src="/ui-interact.js?v=__ROS_ASSETS__"></script>
+<script src="/tabs-nav.js?v=__ROS_ASSETS__"></script>
 </body>
 </html>

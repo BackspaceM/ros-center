@@ -158,7 +158,7 @@ function v2Chart() {
   if (points.length < 2) {
     svg.setAttribute('viewBox', '0 0 600 200');
     const msg = v2Range === '6m' ? '等待采样数据…' : '正在汇总历史采样…';
-    svg.innerHTML = `<text x="300" y="100" text-anchor="middle" class="axis-t" style="fill:var(--v2-faint)">${msg}</text>`;
+    PageRuntime.patch(svg, `<text x="300" y="100" text-anchor="middle" class="axis-t" style="fill:var(--v2-faint)">${msg}</text>`);
     return;
   }
   const rx = points.map(p => v2Num(p.rx) / 1e6);
@@ -174,10 +174,10 @@ function v2Chart() {
 
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.setAttribute('width', W); svg.setAttribute('height', H);
-  svg.innerHTML = '';
+  PageRuntime.patch(svg, '');
 
   const defs = document.createElementNS(V2NS, 'defs');
-  defs.innerHTML = `
+  PageRuntime.patch(defs, `
     <linearGradient id="gRxV2" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" style="stop-color:var(--v2-accent);stop-opacity:.20"/>
       <stop offset="100%" style="stop-color:var(--v2-accent);stop-opacity:0"/>
@@ -185,7 +185,7 @@ function v2Chart() {
     <linearGradient id="gTxV2" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" style="stop-color:var(--v2-teal);stop-opacity:.16"/>
       <stop offset="100%" style="stop-color:var(--v2-teal);stop-opacity:0"/>
-    </linearGradient>`;
+    </linearGradient>`);
   svg.appendChild(defs);
 
   const step = max <= 20 ? 5 : max <= 50 ? 10 : Math.ceil(max / 5 / 10) * 10;
@@ -311,9 +311,9 @@ function v2Chart() {
     dotRx.setAttribute('cx', cx); dotRx.setAttribute('cy', y(rx[i])); dotRx.style.display = '';
     dotTx.setAttribute('cx', cx); dotTx.setAttribute('cy', y(tx[i])); dotTx.style.display = '';
     const r = v2Mbps(v2Num(points[i].rx)), t = v2Mbps(v2Num(points[i].tx));
-    tip.innerHTML = `<div class="tt">${timeLabel(i)}</div>
+    PageRuntime.patch(tip, `<div class="tt">${timeLabel(i)}</div>
       <div class="tr"><i class="rx"></i>下载 <b>${r.v} ${r.u}</b></div>
-      <div class="tr"><i class="tx"></i>上传 <b>${t.v} ${t.u}</b></div>`;
+      <div class="tr"><i class="tx"></i>上传 <b>${t.v} ${t.u}</b></div>`);
     tip.style.display = 'block';
     const tipW = tip.offsetWidth || 120;
     const left = Math.max(tipW / 2 + 4, Math.min(W - tipW / 2 - 4, cx));
@@ -623,7 +623,7 @@ function renderDashboard() {
   const content = $('content');
   content.className = 'content dash';
 
-  content.innerHTML = `
+  PageRuntime.patch(content, `
   <div class="page-head">
     <div>
       <h1>仪表盘</h1>
@@ -823,7 +823,7 @@ function renderDashboard() {
       </section>
     </div>
 
-    <section class="card flow-card span7">
+    <section class="card flow-card span8">
       <div class="card-head">
         <div><h2 class="card-title">连接流量 TOP 5</h2><div class="card-sub">按连接累计字节数排序</div></div>
         <a class="link" href="#" data-nav="ipMonitor">全部连接<svg class="i"><use href="#i-chevron"/></svg></a>
@@ -851,7 +851,7 @@ function renderDashboard() {
       </table>
     </section>
 
-    <section class="card link-card span5">
+    <section class="card link-card span4">
       <div class="card-head">
         <div><h2 class="card-title">关键链路利用率</h2><div class="card-sub">基于接口真实速率与链路带宽</div></div>
         <span class="status" title="依据所选关键链路的最高利用率判定"><span class="dot ${utilStatus.dot}"></span>${utilStatus.text}</span>
@@ -871,7 +871,7 @@ function renderDashboard() {
       </div>
       <div class="link-note"><span>阈值 60 / 85 / 95% · 链路带宽在「接口与地址」中配置</span></div>
     </section>
-  </div>`;
+  </div>`);
 
   /* 迷你趋势：用真实采样点 */
   document.querySelectorAll('[data-spark]').forEach(el => {
@@ -984,7 +984,7 @@ function v2LivePatch() {
   const peak = (key) => { let m = 0; for (const p of (state.points || [])) m = Math.max(m, v2Num(p[key])); return v2Mbps(m); };
   const pkRx = peak('rx'), pkTx = peak('tx');
   const setText = (sel, val) => { const e = content.querySelector(sel); if (e && e.textContent !== val) e.textContent = val; };
-  const setHtml = (sel, val) => { const e = content.querySelector(sel); if (e && e.innerHTML !== val) e.innerHTML = val; };
+  const setHtml = (sel, val) => { const e = content.querySelector(sel); if (e && e.innerHTML !== val) PageRuntime.patch(e, val); };
   const kpis = content.querySelectorAll('.kpis .kpi');
   if (kpis.length >= 4) {
     setHtml('.kpis .kpi:nth-child(1) .kpi-num', rx.v + '<span class="u">' + rx.u + '</span>');

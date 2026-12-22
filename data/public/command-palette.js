@@ -1,19 +1,15 @@
 'use strict';
-/* 全局命令面板：Ctrl/⌘ + K 唤起，搜索页面 / 设备 / 快捷操作。
-   独立脚本，capture 阶段拦截快捷键，避免与旧的“聚焦侧栏搜索”冲突。 */
+/* 全局命令面板：Vue 3 孤岛组件，Ctrl/⌘ + K 唤起，搜索页面 / 设备 / 快捷操作。
+   输入、光标、过滤与分组全由 Vue reactive + computed 驱动，挂载由 PageRuntime.mountIsland
+   统一登记；不自行开定时器、不拉高频接口，数据仍来自共享 state。 */
 (function () {
   if (window.__cmdPaletteLoaded) return;
   window.__cmdPaletteLoaded = true;
 
+  const Vue = window.Vue;
   const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const curLang = () => { try { return typeof lang !== 'undefined' ? lang : 'zh'; } catch (e) { return 'zh'; } };
   const L = (zh, en) => (curLang() === 'en' ? en : zh);
-
-  let overlay = null, inputEl = null, listEl = null, emptyEl = null;
-  let items = [], filtered = [], cursor = 0, opened = false;
-
-  const iconSvg = (name) => `<svg class="i" aria-hidden="true"><use href="#${esc(name || 'i-panel')}"/></svg>`;
 
   function sectionIcon(sec) {
     if (typeof window.sectionIconName === 'function') return window.sectionIconName(sec);
@@ -43,7 +39,6 @@
   };
 
   function buildItems() {
-    const out = [];
     const st = window.state || (typeof state !== 'undefined' ? state : null);
 
     const pages = [];
@@ -113,106 +108,110 @@
     return L('操作', 'Actions');
   }
 
-  function buildDom() {
-    if (overlay) return;
-    overlay = document.createElement('div');
-    overlay.className = 'cmd-palette-overlay';
-    overlay.innerHTML = `
-      <div class="cmd-palette" role="dialog" aria-modal="true" aria-label="${esc(L('命令面板', 'Command palette'))}">
+  const template = `
+    <div class="cmd-palette-overlay" :class="{show: opened}" @mousedown.self="close">
+      <div class="cmd-palette" role="dialog" aria-modal="true" :aria-label="L('命令面板', 'Command palette')">
         <div class="cmd-input-row">
           <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
           <input class="cmd-input" type="text" autocomplete="off" spellcheck="false"
-            placeholder="${esc(L('搜索页面、设备或操作…', 'Search pages, devices or actions…'))}" aria-label="${esc(L('命令搜索', 'Command search'))}">
+            :placeholder="L('搜索页面、设备或操作…', 'Search pages, devices or actions…')"
+            :aria-label="L('命令搜索', 'Command search')" :value="q" @input="onInput">
           <kbd class="cmd-esc">ESC</kbd>
         </div>
-        <div class="cmd-list" role="listbox"></div>
-        <div class="cmd-empty" hidden>${esc(L('没有匹配的结果', 'No matching results'))}</div>
-        <div class="cmd-foot">
-          <span><kbd>↑</kbd><kbd>↓</kbd> ${esc(L('选择', 'navigate'))}</span>
-          <span><kbd>↵</kbd> ${esc(L('执行', 'run'))}</span>
-          <span><kbd>esc</kbd> ${esc(L('关闭', 'close'))}</span>
+        <div class="cmd-list" role="listbox" :hidden="empty">
+          <template v-for="row in rows" :key="row.key">
+            <div v-if="row.group" class="cmd-group">{{ row.label }}</div>
+            <button v-else type="button" class="cmd-row" :class="{on: row.on}" :data-idx="row.idx"
+              role="option" :aria-selected="row.on" @click="run(row)">
+              <svg class="i" aria-hidden="true"><use :href="'#' + row.item.icon"/></svg>
+              <span class="cmd-label">{{ row.item.label }}</span>
+              <span class="cmd-sub">{{ row.item.sub }}</span>
+              <kbd v-if="row.item.key" class="cmd-key">{{ row.item.key }}</kbd>
+            </button>
+          </template>
         </div>
-      </div>`;
-    document.body.appendChild(overlay);
+        <div class="cmd-empty" :hidden="!empty">{{ L('没有匹配的结果', 'No matching results') }}</div>
+        <div class="cmd-foot">
+          <span><kbd>↑</kbd><kbd>↓</kbd> {{ L('选择', 'navigate') }}</span>
+          <span><kbd>↵</kbd> {{ L('执行', 'run') }}</span>
+          <span><kbd>esc</kbd> {{ L('关闭', 'close') }}</span>
+        </div>
+      </div>
+    </div>`;
 
-    inputEl = overlay.querySelector('.cmd-input');
-    listEl = overlay.querySelector('.cmd-list');
-    emptyEl = overlay.querySelector('.cmd-empty');
+  let api = null, hostEl = null;
 
-    overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
-    overlay.addEventListener('click', (e) => {
-      const row = e.target.closest('.cmd-row');
-      if (!row) return;
-      const idx = Number(row.dataset.idx);
-      if (Number.isFinite(idx) && filtered[idx]) runItem(filtered[idx]);
-    });
-    inputEl.addEventListener('input', () => { cursor = 0; render(); });
-  }
+  function buildDom() {
+    if (hostEl) return;
+    hostEl = document.createElement('div');
+    hostEl.id = 'cmdPaletteHost';
+    document.body.appendChild(hostEl);
+    window.PageRuntime.mountIsland('command-palette', hostEl, {
+      template,
+      setup() {
+        const q = Vue.ref('');
+        const cursor = Vue.ref(0);
+        const opened = Vue.ref(false);
+        const items = Vue.ref([]);
+        const filtered = Vue.computed(() => {
+          const s = q.value.trim().toLowerCase();
+          return s ? items.value.filter((it) => it.keys.includes(s) || it.label.toLowerCase().includes(s)) : items.value;
+        });
+        const rows = Vue.computed(() => {
+          const out = [];
+          let last = '', idx = 0;
+          filtered.value.forEach((it) => {
+            if (it.group !== last) {
+              last = it.group;
+              out.push({ group: true, label: groupLabel(it.group), key: 'g' + last });
+            }
+            const myIdx = idx++;
+            out.push({ group: false, item: it, idx: myIdx, on: myIdx === cursor.value, key: 'r' + myIdx });
+          });
+          return out;
+        });
+        const empty = Vue.computed(() => !filtered.value.length);
+        const onInput = (e) => { q.value = e.target.value || ''; cursor.value = 0; };
 
-  function render() {
-    if (!listEl) return;
-    const q = (inputEl.value || '').trim().toLowerCase();
-    items = allItems();
-    filtered = q ? items.filter((it) => it.keys.includes(q) || it.label.toLowerCase().includes(q)) : items;
-    if (cursor >= filtered.length) cursor = 0;
-    if (cursor < 0) cursor = filtered.length - 1;
-
-    if (!filtered.length) {
-      listEl.innerHTML = '';
-      listEl.hidden = true;
-      emptyEl.hidden = false;
-      return;
-    }
-    listEl.hidden = false;
-    emptyEl.hidden = true;
-
-    let html = '', lastGroup = '', idx = 0;
-    filtered.forEach((it) => {
-      if (it.group !== lastGroup) {
-        lastGroup = it.group;
-        html += `<div class="cmd-group">${esc(groupLabel(it.group))}</div>`;
+        function runItem(it) {
+          if (!it) return;
+          close();
+          setTimeout(() => { try { it.run(); } catch (e) { /* ignore */ } }, 0);
+        }
+        function run(row) { runItem(filtered.value[row.idx]); }
+        function move(step) {
+          const n = filtered.value.length;
+          if (n) cursor.value = (cursor.value + step + n) % n;
+        }
+        function open() {
+          items.value = allItems();
+          q.value = '';
+          cursor.value = 0;
+          opened.value = true;
+          document.body.classList.add('cmd-open');
+          window.PageRuntime.sync({ paletteOpen: true });
+          Vue.nextTick(() => { const el = hostEl.querySelector('.cmd-input'); if (el) { el.focus(); el.select(); } });
+        }
+        function close() {
+          if (!opened.value) return;
+          opened.value = false;
+          document.body.classList.remove('cmd-open');
+          window.PageRuntime.sync({ paletteOpen: false });
+        }
+        function onKey(e) {
+          if (!opened.value) return;
+          if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+          else if (e.key === 'Enter') { e.preventDefault(); runItem(filtered.value[cursor.value]); }
+          else if (e.key === 'Escape') { e.preventDefault(); close(); }
+        }
+        Vue.watch(cursor, () => {
+          Vue.nextTick(() => { const on = hostEl.querySelector('.cmd-row.on'); if (on) on.scrollIntoView({ block: 'nearest' }); });
+        });
+        api = { open, close, onKey };
+        return { L, q, rows, empty, onInput, run, close, opened };
       }
-      html += `<button type="button" class="cmd-row${idx === cursor ? ' on' : ''}" data-idx="${idx}" role="option" aria-selected="${idx === cursor}">
-        ${iconSvg(it.icon)}<span class="cmd-label">${esc(it.label)}</span><span class="cmd-sub">${esc(it.sub)}</span>${it.key ? `<kbd class="cmd-key">${esc(it.key)}</kbd>` : ''}
-      </button>`;
-      idx++;
     });
-    listEl.innerHTML = html;
-    const on = listEl.querySelector('.cmd-row.on');
-    if (on) on.scrollIntoView({ block: 'nearest' });
-  }
-
-  function runItem(it) {
-    if (!it) return;
-    close();
-    setTimeout(() => { try { it.run(); } catch (e) { /* ignore */ } }, 0);
-  }
-
-  function open() {
-    buildDom();
-    if (opened) { inputEl.focus(); inputEl.select(); return; }
-    opened = true;
-    cursor = 0;
-    inputEl.value = '';
-    overlay.classList.add('show');
-    document.body.classList.add('cmd-open');
-    render();
-    setTimeout(() => inputEl.focus(), 0);
-  }
-
-  function close() {
-    if (!opened) return;
-    opened = false;
-    if (overlay) overlay.classList.remove('show');
-    document.body.classList.remove('cmd-open');
-  }
-
-  function onKey(e) {
-    if (!opened) return;
-    if (e.key === 'ArrowDown') { e.preventDefault(); cursor++; render(); return; }
-    if (e.key === 'ArrowUp') { e.preventDefault(); cursor--; render(); return; }
-    if (e.key === 'Enter') { e.preventDefault(); runItem(filtered[cursor]); return; }
-    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
   }
 
   /* capture 阶段最前面接管快捷键，避免旧的“聚焦侧栏搜索”抢焦点 */
@@ -231,12 +230,13 @@
     if (mod && (e.key === 'k' || e.key === 'K')) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      open();
+      buildDom();
+      if (api) api.open();
       return;
     }
-    onKey(e);
+    if (api) api.onKey(e);
   }, true);
 
-  window.openCommandPalette = open;
-  window.closeCommandPalette = close;
+  window.openCommandPalette = () => { buildDom(); if (api) api.open(); };
+  window.closeCommandPalette = () => { if (api) api.close(); };
 })();

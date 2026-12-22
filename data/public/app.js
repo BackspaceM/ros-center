@@ -39,7 +39,7 @@ const I18N = {
     run_script: '运行', run_script_row: '运行此脚本', run_script_none: '请先选择要运行的脚本',
     run_script_ok: '脚本已提交运行', run_script_confirm: '确定立即运行选中的 {n} 个脚本？',
     filter: '筛选', search: '搜索', clear: '清空', close: '关闭', confirm: '确认',
-    no_data: '暂无数据', waiting: '等待数据…', loading: '加载中…', selected: '已选',
+    waiting: '等待数据…', loading: '加载中…', selected: '已选',
     row_one: '条记录', rows: '条记录', page: '页', of: '/', prev: '上一页', next: '下一页',
     edit_title: '编辑', add_title: '新增', readonly_tip: '该页面为只读视图',
     confirm_delete: '确认删除', confirm_delete_msg: '确定要删除选中的记录吗？此操作不可撤销。',
@@ -161,7 +161,7 @@ const I18N = {
     run_script: 'Run', run_script_row: 'Run this script', run_script_none: 'Select the scripts to run first',
     run_script_ok: 'Script run submitted', run_script_confirm: 'Run the {n} selected script(s) now?',
     filter: 'Filter', search: 'Search', clear: 'Clear', close: 'Close', confirm: 'Confirm',
-    no_data: 'No data', waiting: 'Waiting for data…', loading: 'Loading…', selected: 'selected',
+    waiting: 'Waiting for data…', loading: 'Loading…', selected: 'selected',
     row_one: 'record', rows: 'records', page: 'Page', of: '/', prev: 'Prev', next: 'Next',
     edit_title: 'Edit', add_title: 'Add', readonly_tip: 'This page is read-only',
     confirm_delete: 'Confirm delete', confirm_delete_msg: 'Delete the selected records? This cannot be undone.',
@@ -579,6 +579,7 @@ function themeFill(name, fallback, alpha) {
   return c;
 }
 function applyTheme(persist) {
+  window.PageRuntime.sync({ theme, mode });
   const root = document.documentElement;
   /* 切换瞬间开启过渡，420ms 后撤掉，避免影响日常 hover / 拖拽性能 */
   root.classList.add('theme-switching');
@@ -590,7 +591,7 @@ function applyTheme(persist) {
   const sel = $('themeSelect');
   if (sel) {
     const labels = THEMES.map((x) => esc(t('theme_' + x) || x)).join('|');
-    if (sel.dataset.labels !== labels) { sel.innerHTML = THEMES.map((x) => `<option value="${x}">${esc(t('theme_' + x) || x)}</option>`).join(''); sel.dataset.labels = labels; }
+    if (sel.dataset.labels !== labels) { PageRuntime.patch(sel, THEMES.map((x) => `<option value="${x}">${esc(t('theme_' + x) || x)}</option>`).join('')); sel.dataset.labels = labels; }
     sel.value = theme;
   }
   const mb = $('modeBtn');
@@ -757,39 +758,47 @@ function confirmModal(title, msg, danger, onConfirm) {
 }
 
 /* ================= 导航 ================= */
+const PLUS_MINUS_SVG = '<svg class="ico-plus" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg><svg class="ico-minus" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 8h9"/></svg>';
 function buildNav(filter = '') {
   const nav = $('sideNav'); const f = filter.trim().toLowerCase();
   const groups = state.schema.groups;
-  nav.innerHTML = groups.map((g) => {
+  PageRuntime.patch(nav, groups.map((g) => {
     const items = state.schema.sections.filter((s) => s.group === g.id && (!f || tx(s.title).toLowerCase().includes(f) || s.id.includes(f) || tx(g).toLowerCase().includes(f)));
     if (!items.length) return '';
     const activeHere = items.some((s) => s.id === state.section);
-    const collapsed = !f && state.collapsedGroups.has(g.id);
+    const inlineOpen = !state.collapsedGroups.has(g.id);
     const fly = state.flyoutGroup === g.id ? ' flyout-open' : '';
-    return `<div class="nav-group ${collapsed ? 'collapsed' : ''} ${activeHere ? 'has-active' : ''}${fly}" data-group="${g.id}">
+    return `<div class="nav-group ${activeHere ? 'has-active' : ''}${inlineOpen ? ' inline-open' : ''}${fly}" data-group="${g.id}">
       <button class="nav-group-title" data-group="${g.id}" title="${esc(tx(g))}">
-        ${iconSvg(g.icon || 'grid')}<span>${esc(tx(g))}</span><span class="group-chev">⌄</span><span class="group-count">${items.length}</span>
+        ${iconSvg(g.icon || 'grid')}<span>${esc(tx(g))}</span><span class="group-chev" aria-hidden="true">${PLUS_MINUS_SVG}</span><span class="group-count">${items.length}</span>
       </button>
-      <button class="nav-group-mini" data-group="${g.id}" title="${esc(tx(g))}">${iconSvg(g.icon || 'grid')}</button>
-      <div class="nav-items">${items.map((s) =>
+      <button class="nav-group-mini" data-group="${g.id}" title="${esc(tx(g))}">
+        ${iconSvg(g.icon || 'grid')}<span class="nav-mini-label">${esc(tx(g))}</span>
+      </button>
+      <div class="nav-items">
+        <div class="flyout-head">${iconSvg(g.icon || 'grid')}<span>${esc(tx(g))}</span></div>
+        ${items.map((s) =>
         `<button class="nav-item ${s.id === state.section ? 'active' : ''}" data-section="${s.id}" title="${esc(tx(s.title))}">
-          ${iconSvg(sectionIconName(s))}<span class="nav-label">${esc(tx(s.title))}</span></button>`).join('')}</div></div>`;
-  }).join('');
-  nav.querySelectorAll('.nav-item').forEach((b) => b.onclick = () => {
-    state.flyoutGroup = ''; navigate(b.dataset.section);
-  });
-  nav.querySelectorAll('.nav-group-title').forEach((b) => b.onclick = () => {
-    const id = b.dataset.group;
-    if (state.collapsedGroups.has(id)) state.collapsedGroups.delete(id); else state.collapsedGroups.add(id);
-    saveCollapsedGroups(); buildNav($('navSearch').value);
-  });
-  nav.querySelectorAll('.nav-group-mini').forEach((b) => b.onclick = (e) => {
-    /* 收缩态：点击父组图标，向右弹出该组子菜单（不展开整个侧栏） */
+          ${iconSvg(sectionIconName(s))}<span class="nav-label">${esc(tx(s.title))}</span></button>`).join('')}
+      </div></div>`;
+  }).join(''));
+  nav.querySelectorAll('.nav-item').forEach((b) => b.onclick = () => navigate(b.dataset.section));
+  const toggleGroup = (e) => {
     e.stopPropagation();
-    const id = b.dataset.group;
-    state.flyoutGroup = state.flyoutGroup === id ? '' : id;
+    if (window.innerWidth <= 1180) return;
+    const id = e.currentTarget.dataset.group;
+    if (window.PageRuntime && window.PageRuntime.state.sideCollapsed) {
+      state.flyoutGroup = state.flyoutGroup === id ? '' : id;
+    } else {
+      if (state.collapsedGroups.has(id)) state.collapsedGroups.delete(id);
+      else state.collapsedGroups.add(id);
+      saveCollapsedGroups();
+      state.flyoutGroup = '';
+    }
+    if (window.PageRuntime) window.PageRuntime.sync({ flyoutGroup: state.flyoutGroup });
     buildNav($('navSearch').value);
-  });
+  };
+  nav.querySelectorAll('.nav-group-title, .nav-group-mini').forEach((b) => b.onclick = toggleGroup);
   const fold = $('foldAllBtn');
   if (fold) fold.textContent = groups.every((g) => state.collapsedGroups.has(g.id)) ? '+' : '−';
   renderMobileNav();
@@ -801,14 +810,14 @@ function saveCollapsedGroups() {
 function renderMobileNav(filter = '') {
   const list = $('mnmList'); if (!list || !state.schema) return;
   const f = filter.trim().toLowerCase();
-  list.innerHTML = state.schema.groups.map((g) => {
+  PageRuntime.patch(list, state.schema.groups.map((g) => {
     const items = state.schema.sections.filter((s) => s.group === g.id &&
       (!f || tx(s.title).toLowerCase().includes(f) || s.id.includes(f) || tx(g).toLowerCase().includes(f)));
     if (!items.length) return '';
     return `<div class="mnm-group">${esc(tx(g))}</div>` + items.map((s) =>
       `<button class="mnm-item ${s.id === state.section ? 'active' : ''}" data-section="${esc(s.id)}" title="${esc(tx(s.title))}">
         ${iconSvg(sectionIconName(s))}<span>${esc(tx(s.title))}</span></button>`).join('');
-  }).join('') || `<div class="mnm-group">${esc(L('没有匹配的菜单', 'No matching menu'))}</div>`;
+  }).join('') || `<div class="mnm-group">${esc(L('没有匹配的菜单', 'No matching menu'))}</div>`);
   list.querySelectorAll('.mnm-item').forEach((b) => b.onclick = () => {
     closeMobileNav(); navigate(b.dataset.section);
   });
@@ -945,7 +954,7 @@ function iconSvg(name) {
 /* ================= 多设备切换 ================= */
 function renderDevicePicker() {
   const sel = $('deviceSelect'); if (!sel) return;
-  sel.innerHTML = state.devices.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');
+  PageRuntime.patch(sel, state.devices.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join(''));
   sel.value = state.deviceId;
   const cur = state.devices.find((d) => d.id === state.deviceId);
   $('deviceDot').classList.toggle('live', !!(cur && (cur.status.mode === 'live' || cur.status.connected)));
@@ -996,6 +1005,7 @@ async function loadDevices(keepLocal, force) {
 async function switchDevice(id, silent) {
   if (!id || id === state.deviceId || !state.devices.some((d) => d.id === id)) return;
   state.deviceId = id;
+  window.PageRuntime.sync({ deviceId: id });
   try { localStorage.setItem('ros-traffic-device', id); } catch (e) { /* ignore */ }
   state.points = []; state.resourceHistory = []; state.connHistory = []; state.ifHistory.clear(); restoreDashIface();
   state.latest = null; state.connRows = []; state.usageData = null; state.usageDetailPage = 1; state.usageIfaceSig = '';
@@ -1006,16 +1016,58 @@ async function switchDevice(id, silent) {
   if (socket) { const old = socket; socket = null; old.onclose = null; old.close(); }
   connect();
   await loadSnapshot();
+  /* 按新设备 RouterOS 版本重新拉取 schema（后端能力过滤），再重建当前页 */
+  try { await loadSchema(); } catch (e) { /* ignore */ }
+  filterSchemaByAccess();
+  if (!state.schema.sections.some((s) => s.id === state.section)) state.section = 'dashboard';
   await loadRateData(true);
   const sec = state.schema && state.schema.sections.find((s) => s.id === state.section);
   if (sec && sec.path && $('tbody')) { try { await loadRows(sec); } catch (e) { /* ignore */ } }
   try { await loadConnData(true); } catch (e) { /* ignore */ }
+  updateCompatBar();
   renderPage();
   if (!silent) { const d = state.devices.find((x) => x.id === id); toast(t('device_switch') + ' ' + (d ? d.name : ''), 'ok'); }
   /* 切换设备后按当前 LAN 地址自动配好该 RouterOS 的流量嗅探（全局函数内按地址去重，地址未变则跳过） */
   if (typeof window.autoRouterSetup === 'function') window.autoRouterSetup();
 }
 
+/* RouterOS 版本化 schema：后端按设备主版本下发裁剪后的目录；
+   后端未打包 capabilities.json 时回退原始目录，由 ros-caps.js 离线兜底。 */
+function currentRosVersion() {
+  try {
+    const list = (window.state && state.devices) || [];
+    const dev = list.find((d) => d.id === state.deviceId) || list.find((d) => d.enabled !== false);
+    if (!dev) return '';
+    return (dev.status && dev.status.version) || dev.version || '';
+  } catch (e) { return ''; }
+}
+function schemaUrl() {
+  const v = currentRosVersion();
+  return v ? '/api/schema?version=' + encodeURIComponent(v) : '/api/schema';
+}
+async function loadSchema() {
+  const data = await api(schemaUrl());
+  state.schema = data;
+  state.schemaCompat = data && data._compat ? data._compat : null;
+  return data;
+}
+function updateCompatBar() {
+  const bar = $('compatBar');
+  if (!bar) return;
+  const c = state.schemaCompat;
+  const hidden = c ? ((c.hiddenFields || 0) + (c.hiddenSections || 0)) : 0;
+  if (!c || !hidden || sessionStorage.getItem('ros-compat-dismiss') === '1') { bar.hidden = true; return; }
+  const ver = currentRosVersion() || ('v' + c.major);
+  const txt = L(
+    '已按 RouterOS ' + ver + ' 适配：隐藏 ' + (c.hiddenSections || 0) + ' 个仅 v7 菜单、' + (c.hiddenFields || 0) + ' 个不兼容字段',
+    'Adapted to RouterOS ' + ver + ': ' + (c.hiddenSections || 0) + ' v7-only menus and ' + (c.hiddenFields || 0) + ' unsupported fields hidden'
+  );
+  const el = $('compatText');
+  if (el) el.textContent = txt;
+  bar.title = L('依据 RouterOS 版本能力规则自动适配', 'Auto-adapted using RouterOS version capabilities') +
+    ' (schemaVersion ' + (c.schemaVersion || '1.1') + ')';
+  bar.hidden = false;
+}
 /* WebUI 能力模型：users:manage 为超级能力；未启用认证或会话数据缺失时视为全量。 */
 function can(cap) {
   if (!state.authEnabled) return true;
@@ -1044,6 +1096,9 @@ function filterSchemaByAccess() {
   const groupsHave = new Set(state.schema.sections.map((s) => s.group));
   state.schema.groups = state.schema.groups.filter((g) => groupsHave.has(g.id));
   if (!can('config:write')) state.schema.sections.forEach((s) => { s.writable = false; });
+  /* 后端已按设备版本下发裁剪后的 schema 时不再重复过滤；
+     capabilities.json 未随镜像打包时由 ros-caps.js 离线兜底。 */
+  if (!state.schemaCompat && window.RosCaps && typeof window.RosCaps.apply === 'function') window.RosCaps.apply();
 }
 /* 权限变更（尤其改了自己所属的组）后：重取认证信息与 schema，重建菜单并重绘当前页。 */
 async function refreshAccess() {
@@ -1055,9 +1110,10 @@ async function refreshAccess() {
     state.canWrite = can('config:write');
     document.body.classList.toggle('role-read', state.authRole === 'read');
     document.body.classList.toggle('role-write', state.authRole === 'write');
-    state.schema = await api('/api/schema');
+    await loadSchema();
     filterSchemaByAccess();
     if (!state.schema.sections.some((s) => s.id === state.section)) state.section = 'dashboard';
+    updateCompatBar();
     buildNav(); renderPage();
   } catch (e) { /* ignore */ }
 }
@@ -1070,8 +1126,8 @@ function navigate(id) {
   closeMobileNav();
   state.section = id; state.rows = []; state.selectedIds.clear(); state.rowFilter = ''; state.page = 1;
   state.sort = { key: '#', dir: 'asc' };
-  const sec = state.schema.sections.find((s) => s.id === id);
-  if (sec) { state.collapsedGroups.delete(sec.group); saveCollapsedGroups(); }
+  window.PageRuntime.sync({ section: id, flyoutGroup: '' });
+  /* 分组展开/收缩由 nav-hub.js 统一控制，导航不自动展开父组 */
   buildNav(); renderPage();
   try { localStorage.setItem('ros-traffic-section', id); } catch (e) { /* ignore */ }
 }
@@ -1150,13 +1206,13 @@ function ensureDashIfacePop() {
   el.className = 'iface-pop';
   el.id = 'dashIfacePop';
   el.hidden = true;
-  el.innerHTML = `<div class="iface-pop-head">
+  PageRuntime.patch(el, `<div class="iface-pop-head">
       <div><b>${esc(t('dash_iface_title'))}</b><small>${esc(t('dash_iface_sub'))}</small></div>
       <button class="iface-pop-close" type="button" aria-label="Close">×</button>
     </div>
     <div class="iface-pop-search"><input type="search" id="dashIfaceSearch" placeholder="${esc(t('dash_iface_search'))}" autocomplete="off"></div>
     <div class="iface-pop-list" id="dashIfaceList"></div>
-    <div class="iface-pop-foot">${esc(t('dash_iface_foot'))}</div>`;
+    <div class="iface-pop-foot">${esc(t('dash_iface_foot'))}</div>`);
   document.body.appendChild(el);
   dashIfacePop = el;
   el.querySelector('.iface-pop-close').onclick = () => closeDashIfacePop();
@@ -1199,7 +1255,7 @@ function renderDashIfaceList() {
       <span class="iface-opt-rate"></span><span class="iface-opt-check">✓</span></button>`;
   }
   if (!list.length && q) html += `<div class="iface-pop-empty">${esc(t('dash_iface_empty'))}</div>`;
-  el.querySelector('#dashIfaceList').innerHTML = html;
+  PageRuntime.patch(el.querySelector('#dashIfaceList'), html);
 }
 function paintDashIfacePop() {
   const d = state.latest || {}, ifaces = d.ifaces || [];
@@ -1255,13 +1311,15 @@ async function loadSnapshot() {
    这样仪表盘、侧栏运行信息和状态点不会一直停在 connecting。 */
 function startSnapshotPoll() {
   if (snapshotPoll) return;
-  snapshotPoll = setInterval(async () => {
-    if (document.hidden) return;
-    if (socket && socket.readyState === 1) return;
-    try { const d = await api('/api/snapshot'); applyData(d); } catch (e) { /* 保留上次数据 */ }
-    /* WS 断开时 snapshot 不含 ipRates，补一次共享 HTTP 拉取（TTL 去重，各页面不重复请求） */
-    if (typeof loadRateData === 'function') loadRateData();
-  }, 2500);
+  snapshotPoll = window.PageRuntime.register({
+    id: 'snapshotFallback',
+    live: { interval: 2500, run: async () => {
+      if (socket && socket.readyState === 1) return;
+      try { const d = await api('/api/snapshot'); applyData(d); } catch (e) { /* 保留上次数据 */ }
+      /* WS 断开时 snapshot 不含 ipRates，补一次共享 HTTP 拉取（TTL 去重，各页面不重复请求） */
+      if (typeof loadRateData === 'function') loadRateData();
+    } }
+  });
 }
 function pushIfHist(name, ts, v) {
   if (!state.ifHistory.has(name)) state.ifHistory.set(name, []);
@@ -1281,6 +1339,7 @@ function connect() {
   socket.onerror = () => socket.close();
 }
 function applyData(d) {
+  window.PageRuntime.setSource('ws:snapshot');
   if (d.deviceName) { const dev = state.devices.find((x) => x.id === (d.deviceId || state.deviceId)); if (dev) dev.status = dev.status || {}, dev.status.mode = d.mode; }
   state.latest = d;
   state.mode = ['live', 'demo', 'connecting', 'offline', 'reconnect'].includes(d.mode) ? d.mode : 'offline';
@@ -1348,7 +1407,7 @@ async function refreshUsageData() {
   } catch (e) {
     if (seq !== state.usageSeq) return;
     const cards = $('statCards');
-    if (cards && !cards.querySelector('.card')) cards.innerHTML = `<div class="empty" style="grid-column:1/-1">${t('load_fail')}: ${esc(e.message)}</div>`;
+    if (cards && !cards.querySelector('.card')) PageRuntime.patch(cards, `<div class="empty" style="grid-column:1/-1">${t('load_fail')}: ${esc(e.message)}</div>`);
   } finally { state.usageLoading = false; }
 }
 /* ================= 自动刷新：一个全局开关，驱动所有需要轮询的页面 =================
@@ -1366,6 +1425,7 @@ function refreshCurrentPageNow() {
 }
 function setAutoRefresh(on, quiet) {
   state.autoRefresh = !!on;
+  window.PageRuntime.sync({ autoRefresh: state.autoRefresh });
   try { localStorage.setItem('ros-auto-refresh', state.autoRefresh ? '1' : '0'); } catch (e) { /* ignore */ }
   paintAutoRefresh();
   ensureAutoTimer();
@@ -1375,20 +1435,24 @@ function setAutoRefresh(on, quiet) {
 }
 function ensureAutoTimer() {
   if (state.autoRefresh && !state.autoTimer) {
-    state.autoTimer = setInterval(() => {
-      if (!state.autoRefresh || document.hidden) return;
-      if (typeof window.autoRefreshPage === 'function') window.autoRefreshPage();
-    }, 5000);
+    state.autoTimer = window.PageRuntime.register({
+      id: 'autoRefreshPage',
+      poll: { interval: 5000, run: () => { if (typeof window.autoRefreshPage === 'function') window.autoRefreshPage(); } }
+    });
   } else if (!state.autoRefresh && state.autoTimer) {
-    clearInterval(state.autoTimer); state.autoTimer = null;
+    state.autoTimer.unregister(); state.autoTimer = null;
   }
 }
 function ensureUsageTimer(on) {
   if (on && state.autoRefresh && !state.usageTimer) {
-    state.usageTimer = setInterval(() => {
-      if (state.section === 'trafficStats' && !document.hidden) refreshUsageData();
-    }, 2000);
-  } else if ((!on || !state.autoRefresh) && state.usageTimer) { clearInterval(state.usageTimer); state.usageTimer = null; }
+    state.usageTimer = window.PageRuntime.register({
+      id: 'usageData',
+      sections: ['trafficStats'],
+      poll: { interval: 2000, run: () => refreshUsageData() }
+    });
+  } else if ((!on || !state.autoRefresh) && state.usageTimer) {
+    state.usageTimer.unregister(); state.usageTimer = null;
+  }
 }
 /* 演示模式徽标已移除：统计页不再显示 DEMO 提示（statsBadge 元素已不再渲染） */
 function updateStatsBadge() { /* no-op：保留函数以兼容调用点 */ }
@@ -1431,6 +1495,9 @@ function setBar(id, pct) {
 
 /* ================= 页面路由 ================= */
 function renderPage() {
+  window.PageRuntime.setSource('route:render');
+  window.PageRuntime.resetPageScope();
+  window.PageRuntime.sync({ section: state.section, autoRefresh: state.autoRefresh, deviceId: state.deviceId, theme, mode });
   const sec = state.schema.sections.find((s) => s.id === state.section);
   if (!sec) return;
   document.body.classList.toggle('topology-page', sec.id === 'topology');
@@ -1443,7 +1510,6 @@ function renderPage() {
   if (sec.id === 'topology') return window.renderTopologyPage ? window.renderTopologyPage() : undefined;
   if (sec.id === 'ipMonitor') return window.renderIpMonitorPage ? window.renderIpMonitorPage() : undefined;
   if (sec.id === 'quickSetup') return window.renderQuickSetupPage ? window.renderQuickSetupPage() : undefined;
-  if (sec.id === 'updates') return window.renderUpdatesPage ? window.renderUpdatesPage() : undefined;
   if (sec.path) return sec.singleton ? renderSingletonPage(sec) : renderConfigPage(sec);
 }
 async function refreshRowsIfLoaded() {
@@ -1478,6 +1544,7 @@ function applyLang() {
   $('langLabel').textContent = lang === 'zh' ? 'EN' : '中文';
   applyTheme(false); // 刷新主题下拉的语言标签
   paintAutoRefresh();
+  updateCompatBar();
   buildNav(); renderPage();
 }
 
@@ -1506,11 +1573,13 @@ async function boot() {
   const urlCollapse = new URLSearchParams(location.search).get('collapse');
   const collapsed = urlCollapse === '1' || (urlCollapse !== '0' && localStorage.getItem('ros-traffic-collapsed') === '1');
   $('sidebar').classList.toggle('collapsed', collapsed);
+  window.PageRuntime.sync({ sideCollapsed: collapsed });
   const urlWidth = Number(new URLSearchParams(location.search).get('sidebar'));
   const savedWidth = urlWidth >= 160 && urlWidth <= 360 ? urlWidth : Number(localStorage.getItem('ros-traffic-sidebar-w'));
   if (savedWidth >= 160 && savedWidth <= 360) document.documentElement.style.setProperty('--sidebar-w', savedWidth + 'px');
   $('collapseBtn').onclick = () => {
     const c = $('sidebar').classList.toggle('collapsed');
+    window.PageRuntime.sync({ sideCollapsed: c });
     try { localStorage.setItem('ros-traffic-collapsed', c ? '1' : '0'); } catch (e) { /* ignore */ }
     setTimeout(() => { if (state.section === 'dashboard') renderDashboard(); if (state.section === 'trafficStats') renderTrafficStats(); }, 200);
   };
@@ -1603,10 +1672,19 @@ async function boot() {
   await loadDevices();
   rcv2MigrateKeys();
   restoreDashIface();
-  try { state.schema = await api('/api/schema'); }
-  catch (e) { document.body.innerHTML = '<div style="padding:40px;font:14px sans-serif">无法加载配置目录：' + esc(e.message) + '</div>'; return; }
+  try { await loadSchema(); }
+  catch (e) { PageRuntime.patch(document.body, '<div style="padding:40px;font:14px sans-serif">无法加载配置目录：' + esc(e.message) + '</div>'); return; }
+  const compatClose = $('compatClose');
+  if (compatClose && !compatClose.dataset.bound) {
+    compatClose.dataset.bound = '1';
+    compatClose.onclick = () => {
+      try { sessionStorage.setItem('ros-compat-dismiss', '1'); } catch (e) { /* ignore */ }
+      const bar = $('compatBar'); if (bar) bar.hidden = true;
+    };
+  }
   /* WebUI 权限：按能力裁剪菜单，缺少 config:write 时关闭所有写操作 */
   filterSchemaByAccess();
+  updateCompatBar();
   const urlSection = new URLSearchParams(location.search).get('section');
   const DPI_OLD = { dpiInsight: 'dpiApps' };
   const saved0 = urlSection || localStorage.getItem('ros-traffic-section');
@@ -1618,12 +1696,7 @@ async function boot() {
     history.replaceState(null, '', u);
   }
   if (state.section === 'dataPolicy' || state.section === 'webuiBackup' || state.section === 'updates') state.section = 'webuiSettings';
-  if (!localStorage.getItem('ros-traffic-groups')) {
-    state.collapsedGroups = new Set(state.schema.groups.filter((g) => g.id !== 'overview').map((g) => g.id));
-    saveCollapsedGroups();
-  }
-  const current = state.schema.sections.find((s) => s.id === state.section);
-  if (current) state.collapsedGroups.delete(current.group);
+  /* 侧栏父类默认全收缩，状态由 nav-hub.js 初始化并持久化 */
   applyLang();
   const wantAdd = new URLSearchParams(location.search).get('action') === 'add';
   if (wantAdd) {

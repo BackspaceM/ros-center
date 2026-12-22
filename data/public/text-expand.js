@@ -45,8 +45,7 @@
   function observe() {
     const c = document.getElementById('content');
     if (!c) { setTimeout(observe, 200); return; }
-    const mo = new MutationObserver(schedule);
-    mo.observe(c, { childList: true, subtree: true });
+    window.PageRuntime.onPatch(schedule, { debounce: 60 });
     schedule();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observe);

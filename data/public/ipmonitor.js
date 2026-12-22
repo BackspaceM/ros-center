@@ -24,9 +24,8 @@
   const el = (id) => document.getElementById(id);
 
   function stopTimers() {
-    if (rateTimer) { clearInterval(rateTimer); rateTimer = null; }
-    if (connTimer) { clearInterval(connTimer); connTimer = null; }
-    if (qualityTimer) { clearInterval(qualityTimer); qualityTimer = null; }
+    if (connTimer) { connTimer.unregister(); connTimer = null; }
+    if (qualityTimer) { qualityTimer.unregister(); qualityTimer = null; }
   }
   function startTimers() {
     stopTimers();
@@ -34,8 +33,14 @@
        本页不再单独请求 /api/ip-rates（与拓扑卡片/统计侧栏/DHCP租约/接口页共用同一份）。 */
     renderRates(state.rateMeta);
     if (typeof window.loadRateData === 'function') window.loadRateData();
-    connTimer = setInterval(loadConns, 5000);
-    qualityTimer = setInterval(loadQuality, 30000);
+    connTimer = window.PageRuntime.register({
+      id: 'ipmConns', sections: ['ipMonitor'],
+      poll: { interval: 5000, run: () => loadConns() }
+    });
+    qualityTimer = window.PageRuntime.register({
+      id: 'ipmQuality', sections: ['ipMonitor'],
+      poll: { interval: 30000, run: () => loadQuality() }
+    });
   }
   if (!window.__ipmRateBound) {
     window.__ipmRateBound = true;
@@ -266,7 +271,7 @@
     const c = el('content');
     if (!c) return;
     c.classList.add('dash', 'pg-ipmonitor');   // 复用 design.css 的组件样式，并限定本页样式作用域
-    c.innerHTML = `
+    PageRuntime.patch(c, `
       <div class="page-head">
         <div>
           <h1>${esc(L('IP 流量监控', 'IP traffic monitor'))}</h1>
@@ -333,7 +338,7 @@
         </section>
 
         <div class="span4 rail" id="ipmRail"></div>
-      </div>`;
+      </div>`);
     bindShell();
     /* 图标异步加载完成后重绘主机表；首屏数据不依赖图标，WS 帧到达后也会经事件重绘 */
     loadIcons().then(() => renderRates(state.rateMeta));
@@ -425,7 +430,7 @@
         : avg <= 120 ? { dot: 'is-amber', txt: L('一般', 'Fair') }
           : { dot: 'is-red', txt: L('较高', 'High') };
 
-    box.innerHTML = `
+    PageRuntime.patch(box, `
       <article class="card kpi">
         <div class="kpi-top"><span class="kpi-ico blue"><svg class="i"><use href="#i-conn"/></svg></span>${esc(L('活跃连接', 'Active connections'))}</div>
         <div class="kpi-main"><div class="kpi-num">${int(totalConn)}</div><span class="status"><span class="dot ${totalConn ? 'is-green' : 'is-muted'}"></span>${esc(totalConn ? L('实时', 'Live') : L('无数据', 'No data'))}</span></div>
@@ -448,13 +453,13 @@
         <div class="kpi-top"><span class="kpi-ico green"><svg class="i"><use href="#i-clock"/></svg></span>${esc(L('外网时延', 'WAN latency'))}</div>
         <div class="kpi-main"><div class="kpi-num">${avg == null ? '—' : Math.round(avg)}<span class="u">ms</span></div><span class="status"><span class="dot ${qState.dot}"></span>${esc(qState.txt)}</span></div>
         <div class="kpi-foot"><span>${q.length ? esc(q.slice(0, 2).map((r) => r.label || r.host).join(' · ')) : esc(L('未配置探测目标', 'No probe target'))}</span><span>${jitter == null ? '—' : esc(L('抖动', 'Jitter')) + ' ' + (Math.round(jitter * 10) / 10) + ' ms'}</span></div>
-      </article>`;
+      </article>`);
   }
   function paintMeta(d) {
     const m = el('ipmMeta'); if (!m) return;
     const name = (d && d.deviceName) || (state.latest && state.latest.deviceName) || '';
     const conn = (state.latest && state.latest.connections) || {};
-    m.innerHTML = `${esc(name)}<span class="sep"></span>${int(conn.total)} ${esc(L('活跃连接', 'active connections'))}<span class="sep"></span>${rows.length} ${esc(L('台在线主机', 'online hosts'))}${d && d.error ? '<span class="sep"></span><span style="color:var(--v2-red)">' + esc(d.error) + '</span>' : ''}`;
+    PageRuntime.patch(m, `${esc(name)}<span class="sep"></span>${int(conn.total)} ${esc(L('活跃连接', 'active connections'))}<span class="sep"></span>${rows.length} ${esc(L('台在线主机', 'online hosts'))}${d && d.error ? '<span class="sep"></span><span style="color:var(--v2-red)">' + esc(d.error) + '</span>' : ''}`);
   }
 
   /* ---------- 绘制：主机表 ---------- */
@@ -480,11 +485,11 @@
     const shown = filtered.slice(start, start + HOST_PAGE_SIZE);
 
     if (!shown.length) {
-      body.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--v2-faint);height:56px">${esc(rows.length ? L('没有匹配的主机', 'No matching host') : L('暂无设备开启 IP 测速。请到网络拓扑中编辑设备，填写 IP 并勾选「按 IP 实时测速」。', 'No devices with IP monitoring yet. Enable "Live rate by IP" in topology.'))}</td></tr>`;
+      PageRuntime.patch(body, `<tr><td colspan="7" style="text-align:center;color:var(--v2-faint);height:56px">${esc(rows.length ? L('没有匹配的主机', 'No matching host') : L('暂无设备开启 IP 测速。请到网络拓扑中编辑设备，填写 IP 并勾选「按 IP 实时测速」。', 'No devices with IP monitoring yet. Enable "Live rate by IP" in topology.'))}</td></tr>`);
       const foot = el('ipmHostFoot'); if (foot) foot.textContent = '';
       return;
     }
-    body.innerHTML = shown.map((r) => {
+    PageRuntime.patch(body, shown.map((r) => {
       const totalBps = n2(r.rxBps) + n2(r.txBps);
       const pct = Math.min(100, (totalBps / sum) * 100);
       const icon = iconFor(r);
@@ -498,13 +503,13 @@
         <td><div class="share"><span class="bar"><i style="width:${pct.toFixed(1)}%"></i></span><span>${pct.toFixed(1)}%</span></div></td>
         <td class="r">${miniSpark(h, 'var(--v2-accent)')}</td>
       </tr>`;
-    }).join('');
+    }).join(''));
     /* 翻页按钮与 DHCP/DNS 租约·解析卡片同款：上一页 / 当前页 / 下一页 */
     const pager = pages > 1
       ? `<span class="dh-pager"><button class="btn icon-only dh-prev" type="button" data-act="ipm-page" data-page="${hostPage - 1}" ${hostPage <= 1 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}"><svg class="i"><use href="#i-chevron"/></svg></button><span class="mono">${hostPage} / ${pages}</span><button class="btn icon-only" type="button" data-act="ipm-page" data-page="${hostPage + 1}" ${hostPage >= pages ? 'disabled' : ''} title="${esc(L('下一页', 'Next'))}"><svg class="i"><use href="#i-chevron"/></svg></button></span>`
       : '';
     const foot = el('ipmHostFoot');
-    if (foot) foot.innerHTML = `<span>${esc(L('显示', 'Showing'))} ${filtered.length ? start + 1 : 0}–${Math.min(start + HOST_PAGE_SIZE, filtered.length)} / ${esc(L('共', 'Total'))} ${filtered.length} ${esc(L('台', 'hosts'))}</span>${pager}`;
+    if (foot) PageRuntime.patch(foot, `<span>${esc(L('显示', 'Showing'))} ${filtered.length ? start + 1 : 0}–${Math.min(start + HOST_PAGE_SIZE, filtered.length)} / ${esc(L('共', 'Total'))} ${filtered.length} ${esc(L('台', 'hosts'))}</span>${pager}`);
   }
 
   /* ---------- 绘制：连接表 ---------- */
@@ -533,9 +538,9 @@
       ? `<span class="dh-pager"><button class="btn icon-only dh-prev" type="button" data-act="ipm-conn-page" data-page="${connPage - 1}" ${connPage <= 1 ? 'disabled' : ''} title="${esc(L('上一页', 'Previous'))}"><svg class="i"><use href="#i-chevron"/></svg></button><span class="mono">${connPage} / ${pages}</span><button class="btn icon-only" type="button" data-act="ipm-conn-page" data-page="${connPage + 1}" ${connPage >= pages ? 'disabled' : ''} title="${esc(L('下一页', 'Next'))}"><svg class="i"><use href="#i-chevron"/></svg></button></span>`
       : '';
     if (!list.length) {
-      body.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--v2-faint);height:56px">${esc(connRows.length ? L('没有匹配的连接', 'No matching connection') : L('暂无连接数据（/api/config?section=connections）', 'No connection data (/api/config?section=connections)'))}</td></tr>`;
+      PageRuntime.patch(body, `<tr><td colspan="5" style="text-align:center;color:var(--v2-faint);height:56px">${esc(connRows.length ? L('没有匹配的连接', 'No matching connection') : L('暂无连接数据（/api/config?section=connections）', 'No connection data (/api/config?section=connections)'))}</td></tr>`);
     } else {
-      body.innerHTML = list.map((r) => {
+      PageRuntime.patch(body, list.map((r) => {
         const src = String(r['src-address'] || ''), dst = String(r['dst-address'] || '');
         const proto = String(r.protocol || '').toLowerCase();
         const st = stateBadge(r['connection-state']);
@@ -547,14 +552,14 @@
           <td class="r">${connFlowHtml(r)}</td>
           <td><span class="cell"><b>${esc(host ? (host.name || host.ip) : L('未知主机', 'Unknown'))}</b><small>${esc(host ? L('内网主机', 'LAN host') : hostOf(src))}</small></span></td>
         </tr>`;
-      }).join('');
+      }).join(''));
     }
     const foot = el('ipmConnFoot');
     const tcpCount = sorted.filter((r) => protoKey(r.protocol) === 'tcp').length;
     const udpCount = sorted.filter((r) => protoKey(r.protocol) === 'udp').length;
     const footV4 = sorted.filter((r) => !connIsV6(r)).length;
     const footV6 = sorted.length - footV4;
-    if (foot) foot.innerHTML = `<span>${esc(L('显示', 'Showing'))} ${list.length ? start + 1 : 0}–${Math.min(start + CONN_PAGE_SIZE, sorted.length)} / ${esc(L('共', 'Total'))} ${sorted.length} ${esc(L('条连接', 'connections'))} · ${esc(L('TCP', 'TCP'))} ${int(tcpCount)} · ${esc(L('UDP', 'UDP'))} ${int(udpCount)} · ${esc(L('IPv4', 'IPv4'))} ${int(footV4)} · ${esc(L('IPv6', 'IPv6'))} ${int(footV6)}</span>${connPager}`;
+    if (foot) PageRuntime.patch(foot, `<span>${esc(L('显示', 'Showing'))} ${list.length ? start + 1 : 0}–${Math.min(start + CONN_PAGE_SIZE, sorted.length)} / ${esc(L('共', 'Total'))} ${sorted.length} ${esc(L('条连接', 'connections'))} · ${esc(L('TCP', 'TCP'))} ${int(tcpCount)} · ${esc(L('UDP', 'UDP'))} ${int(udpCount)} · ${esc(L('IPv4', 'IPv4'))} ${int(footV4)} · ${esc(L('IPv6', 'IPv6'))} ${int(footV6)}</span>${connPager}`);
   }
 
   /* ---------- 绘制：应用表（按 conntrack 端口归类） ---------- */
@@ -581,10 +586,10 @@
     const body = el('ipmAppBody'); if (!body) return;
     const { list, total } = appAgg();
     if (!list.length) {
-      body.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--v2-faint);height:56px">${esc(L('暂无应用数据', 'No app data'))}</td></tr>`;
+      PageRuntime.patch(body, `<tr><td colspan="5" style="text-align:center;color:var(--v2-faint);height:56px">${esc(L('暂无应用数据', 'No app data'))}</td></tr>`);
       return;
     }
-    body.innerHTML = list.map((a) => {
+    PageRuntime.patch(body, list.map((a) => {
       const pct = total ? (a.count / total) * 100 : 0;
       const color = protoColor(a.proto);
       return `<tr>
@@ -594,7 +599,7 @@
         <td class="r"><span class="num">${esc(bytes(a.bytes))}</span></td>
         <td><div class="share"><span class="bar"><i style="width:${Math.round(pct)}%;background:${color}"></i></span><span>${Math.round(pct)}%</span></div></td>
       </tr>`;
-    }).join('');
+    }).join(''));
   }
 
   /* ---------- 绘制：右栏 ---------- */
@@ -632,7 +637,7 @@
     const peakRx = Math.max(0, ...rxHistory), peakTx = Math.max(0, ...txHistory);
     const snapshotRx = n2(latest.totalRx), snapshotTx = n2(latest.totalTx);
 
-    rail.innerHTML = `
+    PageRuntime.patch(rail, `
       <section class="card conn-card">
         <div class="card-head"><div><h2 class="card-title">${esc(L('协议分布', 'Protocol mix'))}</h2><div class="card-sub">${int(total)} ${esc(L('条活跃连接', 'active connections'))}</div></div><span class="status">${esc(L('实时', 'Live'))}</span></div>
         <div class="conn-body">
@@ -680,7 +685,7 @@
           </div>
           <div class="table-foot ipm-top5-foot"><span>${esc(L('仅统计外网目标', 'External destinations only'))}</span><span class="mono">${esc(L('实时', 'Live'))}</span></div>
         </div>
-      </section>`;
+      </section>`);
   }
 
   /* 离开页面时停止轮询 */

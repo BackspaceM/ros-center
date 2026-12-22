@@ -20,8 +20,6 @@
   let zoom = 1, panX = 0, panY = 0, baseW = 1000, baseH = 600;
   let topoFilter = 'all', topoTab = 'map';
   let selectedId = null, panDrag = null, rates = new Map(), ipRates = new Map(), rateTimer = null;
-  /* 连线流动动画的全局时钟：统一推进 --flow-phase，整张 SVG 每秒只重绘约 12 次（原来每条线各自 60fps） */
-  let flowTimer = null, flowPhase = 0, flowActive = false;
   let syncIpAllSwitch = () => {};  // 由 renderTopologyPage 注入，数据变更后同步「全部按 IP 测速」开关
   let leaseRows = [], leaseByMac = new Map(), leaseByIp = new Map(), leaseNodeIds = new Set();
   let leaseTimer = null, leaseBusy = false, leaseAt = 0, leaseError = '';
@@ -314,7 +312,7 @@
       : avg <= 80 ? { dot: 'amber', text: L('偏高', 'Elevated') } : { dot: 'red', text: L('较慢', 'Slow') };
     const box = $('topoKpis');
     if (!box) return;
-    box.innerHTML = [
+    PageRuntime.patch(box, [
       topoKpiCard({ id: 'topoKpiDevices', icon: 'nodes', color: 'blue', label: L('设备总数', 'Devices'),
         num: String(devNodes.length), dot: devNodes.length ? 'green' : 'muted',
         state: L(`${online} 在线`, `${online} online`),
@@ -332,13 +330,13 @@
         foot: [avg == null ? (probeRows.length ? L(`${probeRows.length} 个目标 · Netwatch`, `${probeRows.length} targets · Netwatch`) : L('未配置探测目标', 'No probe targets'))
           : L(`抖动 ${jitter == null ? '—' : jitter.toFixed(1)} ms`, `Jitter ${jitter == null ? '—' : jitter.toFixed(1)} ms`),
           avg == null ? L('右侧链路质量配置', 'Configure at right') : L(`丢包 ${loss == null ? '—' : loss.toFixed(1)}%`, `Loss ${loss == null ? '—' : loss.toFixed(1)}%`)] })
-    ].join('');
+    ].join(''));
   }
 
   window.renderTopologyPage = function renderTopologyPage() {
     const staleKpis = document.getElementById('v2VirtualKpis');
     if (staleKpis) staleKpis.remove();
-    $('content').innerHTML = `    <div class="page-head topo-page-head">
+    PageRuntime.patch($('content'), `    <div class="page-head topo-page-head">
       <div>
         <h1>${esc(L('网络拓扑', 'Network topology'))}</h1>
         <div class="topo-meta" id="topoMeta"><span>${esc(L('正在读取拓扑…', 'Loading topology…'))}</span></div>
@@ -422,13 +420,13 @@
           <div class="rail-body tight" id="topoRailChanges"><div class="topo-rail-empty">${esc(L('正在读取变更…', 'Loading changes…'))}</div></div>
         </section>
       </aside>
-    </div>`;
+    </div>`);
     $('topoZoomIn').onclick = () => zoomAt(1.08);
     $('topoZoomOut').onclick = () => zoomAt(1 / 1.08);
     $('topoFit').onclick = () => { fitView(); draw(); };
     $('topoDir').onclick = () => {
       direction = direction === 'tb' ? 'lr' : 'tb';
-      $('topoDir').innerHTML = direction === 'tb' ? '↕ ' + esc(L('上下', 'Vertical')) : '↔ ' + esc(L('左右', 'Horizontal'));
+      PageRuntime.patch($('topoDir'), direction === 'tb' ? '↕ ' + esc(L('上下', 'Vertical')) : '↔ ' + esc(L('左右', 'Horizontal')));
       const st = $('topoStage'); if (st) delete st.dataset.centered;
       buildLayout(); fitView(); draw();
     };
@@ -484,14 +482,14 @@
     const rows = linkData();
     const foot = $('topoLinkFoot');
     if (!rows.length) {
-      tbody.innerHTML = `<tr class="topo-link-empty-row"><td colspan="5" class="topo-link-empty">${esc(L('尚未发现链路，重新发现或添加设备后显示。', 'No links discovered yet. Rediscover or add a device.'))}</td></tr>`;
+      PageRuntime.patch(tbody, `<tr class="topo-link-empty-row"><td colspan="5" class="topo-link-empty">${esc(L('尚未发现链路，重新发现或添加设备后显示。', 'No links discovered yet. Rediscover or add a device.'))}</td></tr>`);
       if (foot) foot.textContent = L('0 条链路', '0 links');
       return;
     }
     const scrollBox = tbody.closest('.table-scroll');
     const keepTop = scrollBox ? scrollBox.scrollTop : 0;
     const keepLeft = scrollBox ? scrollBox.scrollLeft : 0;
-    tbody.innerHTML = rows.map(({ child, parent, lease }) => {
+    PageRuntime.patch(tbody, rows.map(({ child, parent, lease }) => {
       const r = effectiveRate(child.id);
       const has = !!(r && (r.rxBps || r.txBps));
       const state = leaseRailState(lease);
@@ -505,7 +503,7 @@
         <td data-label="DHCP"><span class="topo-link-status ${state}"><i></i>${esc(stateLabel)}</span></td>
         <td class="topo-link-act"><button class="topo-locate" type="button" aria-label="${esc(L('定位节点', 'Locate node'))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></td>
       </tr>`;
-    }).join('');
+    }).join(''));
     if (scrollBox) { scrollBox.scrollTop = keepTop; scrollBox.scrollLeft = keepLeft; }
     tbody.querySelectorAll('tr[data-node]').forEach((tr) => {
       tr.onclick = () => {
@@ -538,7 +536,7 @@
       if (notes.length) parts.push(L('部分自动发现不可用', 'Some discovery APIs unavailable'));
       const statusDot = leaseError ? 'red' : (waitingNodes || unmatchedNodes || notes.length) ? 'amber' : 'green';
       const sep = L('；', '; ');
-      devBox.innerHTML = (roleRows.length
+      PageRuntime.patch(devBox, (roleRows.length
         ? roleRows.map(({ type, count }, i) => `<div class="kv${i === roleRows.length - 1 ? ' kv-group-end' : ''}"><span><i class="topo-type-dot lg-${type}"></i>${esc(typeLabel(type))}</span><b>${count} ${esc(L('台', ''))}</b></div>`).join('')
         : `<div class="topo-rail-empty">${esc(L('尚未发现设备', 'No devices discovered'))}</div>`)
         + `<div class="topo-rail-split"></div>
@@ -546,7 +544,7 @@
         <div class="kv kv-group-end"><span>${esc(L('已绑定租约', 'Bound leases'))}</span><b>${boundNodes}</b></div>
         <div class="topo-dev-status">
           <div class="topo-dev-status-line"><span class="dot is-${statusDot}"></span>${esc(parts.join(sep) + L('。', '.'))}</div>
-        </div>`;
+        </div>`);
     }
     const devBadge = $('topoRailDevBadge');
     if (devBadge) {
@@ -571,8 +569,8 @@
     }
     if (!rows.length) {
       const err = quality && quality.error;
-      box.innerHTML = `<div class="topo-rail-empty">${esc(err ? L('探测暂不可用：', 'Probe unavailable: ') + err : L('尚未配置探测目标。配置后将显示延迟、抖动与丢包。', 'No probe targets yet. Configure them to see latency, jitter and loss.'))}</div>
-        <button class="btn btn-sm topo-rail-btn" type="button" id="topoRailProbeCfg"><span>${esc(L('配置探测目标', 'Configure targets'))}</span><span>→</span></button>`;
+      PageRuntime.patch(box, `<div class="topo-rail-empty">${esc(err ? L('探测暂不可用：', 'Probe unavailable: ') + err : L('尚未配置探测目标。配置后将显示延迟、抖动与丢包。', 'No probe targets yet. Configure them to see latency, jitter and loss.'))}</div>
+        <button class="btn btn-sm topo-rail-btn" type="button" id="topoRailProbeCfg"><span>${esc(L('配置探测目标', 'Configure targets'))}</span><span>→</span></button>`);
       const cfg = $('topoRailProbeCfg');
       if (cfg) cfg.onclick = openQualitySettings;
       return;
@@ -588,7 +586,7 @@
     const qTone = (r) => (r.state === 'bad' ? 'red' : r.state === 'warn' ? 'amber' : 'accent');
     const lossAvg = qualityAvg('loss');
     const jitterAvg = qualityAvg('jitter');
-    box.innerHTML = `<div class="health">
+    PageRuntime.patch(box, `<div class="health">
         ${rows.map((r) => `<div class="health-row" title="${esc((r.label ? r.label + ' · ' : '') + r.host)}">
           <span>${esc(r.label || r.host)}</span>
           <span class="bar" style="background:${qTone(r) === 'accent' ? 'var(--v2-surface-3)' : `var(--v2-${qTone(r)}-soft)`}"><i style="width:${qScore(r).toFixed(0)}%;background:var(--v2-${qTone(r)})"></i></span>
@@ -598,7 +596,7 @@
       <div class="hairline"></div>
       <div class="kv"><span>${esc(L('丢包率', 'Packet loss'))}</span><b>${lossAvg == null ? '—' : lossAvg.toFixed(1) + '%'}</b></div>
       <div class="kv"><span>${esc(L('抖动', 'Jitter'))}</span><b>${jitterAvg == null ? '—' : jitterAvg.toFixed(1) + ' ms'}</b></div>
-      <div class="topo-qfoot"><span>${esc(src)} · ${rows.length} ${esc(L('个探测目标', 'probe targets'))}</span>${state.authRole === 'read' ? '' : `<button class="topo-quality-cfg" type="button" id="topoQualityCfg">${esc(L('配置', 'Configure'))}</button>`}</div>`;
+      <div class="topo-qfoot"><span>${esc(src)} · ${rows.length} ${esc(L('个探测目标', 'probe targets'))}</span>${state.authRole === 'read' ? '' : `<button class="topo-quality-cfg" type="button" id="topoQualityCfg">${esc(L('配置', 'Configure'))}</button>`}</div>`);
     const cfg = $('topoQualityCfg');
     if (cfg) cfg.onclick = openQualitySettings;
   }
@@ -632,7 +630,7 @@
       items.push(`<div class="tl-item"><span class="tl-dot"></span><div><b>${esc(L('自动发现运行中', 'Auto discovery is running'))}</b><small>${esc(L(`已发现 ${discovered} 个邻居 · 等待 DHCP 租约`, `${discovered} neighbors discovered · waiting for leases`))}</small></div></div>`);
     }
     if (notes.length) items.push(`<div class="tl-item"><span class="tl-dot" style="background:var(--v2-amber);box-shadow:0 0 0 3px var(--v2-amber-soft)"></span><div><b>${esc(L('部分发现接口不可用', 'Some discovery APIs unavailable'))}</b><small>${esc(notes.join('; '))}</small></div></div>`);
-    box.innerHTML = `<div class="timeline">${items.join('')}</div>`;
+    PageRuntime.patch(box, `<div class="timeline">${items.join('')}</div>`);
   }
 
   async function refreshQuality(force) {
@@ -658,7 +656,7 @@
   async function load(force) {
     const stage = $('topoStage'); if (!stage || loading) return;
     loading = true;
-    if (force || !data) stage.innerHTML = '<div class="topo-empty">' + esc(L('正在加载拓扑…', 'Loading topology…')) + '</div>';
+    if (force || !data) PageRuntime.patch(stage, '<div class="topo-empty">' + esc(L('正在加载拓扑…', 'Loading topology…')) + '</div>');
     try {
       data = await api('/api/topology');
       if (qualityDevice !== currentDeviceId()) { quality = null; qualityAt = 0; qualityDevice = currentDeviceId(); }
@@ -668,11 +666,13 @@
       buildLayout(); fitView(); draw(); startRates(); syncIpAllSwitch();
       syncDhcpChrome(); startLeasePolling();
       refreshQuality(false);
-      if (!qualityTimer) qualityTimer = setInterval(() => {
-        if (document.body.classList.contains('topology-page') && data) refreshQuality(false);
-      }, 60000);
+      if (!qualityTimer) qualityTimer = window.PageRuntime.register({
+        id: 'topoQuality',
+        sections: ['topology'],
+        live: { interval: 60000, run: () => { if (document.body.classList.contains('topology-page') && data) refreshQuality(false); } }
+      });
     } catch (e) {
-      stage.innerHTML = '<div class="topo-empty">' + esc(L('拓扑加载失败：', 'Topology load failed: ') + e.message) + '</div>';
+      PageRuntime.patch(stage, '<div class="topo-empty">' + esc(L('拓扑加载失败：', 'Topology load failed: ') + e.message) + '</div>');
     } finally { loading = false; }
   }
 
@@ -1122,7 +1122,7 @@
       <g class="topo-layer-links">${links.join('')}</g>
       <g class="topo-layer-nodes">${nodeHtml.join('')}</g>
     </svg>`;
-    stage.innerHTML = svg;
+    PageRuntime.patch(stage, svg);
     applyView(stage.querySelector('svg'));
     bindSvg(stage.querySelector('svg'));
     paintLeaseDots();
@@ -1157,17 +1157,17 @@
     const devLegend = TYPES.map((tp) => `<span class="dev-cat lg-${tp}" title="${esc(typeLabel(tp))}"><i></i>${esc(typeLabel(tp))}</span>`).join('');
     legend += `<span class="topo-legend-sep"></span>${devLegend}`;
     if (leaseRows.length) legend += `<span class="lg-dhcp" title="${esc(L('DHCP 已绑定租约', 'Bound DHCP lease'))}"><i></i>${esc(L('已绑定', 'Bound'))}</span><span class="lg-dhcp wait" title="${esc(L('DHCP 等待租约', 'Waiting DHCP lease'))}"><i></i>${esc(L('等待', 'Waiting'))}</span>`;
-    if (legendBox) legendBox.innerHTML = legend;
-    meta.innerHTML = `<span><b>${devNodes.length}</b> ${esc(L('台设备', 'devices'))}</span>
+    if (legendBox) PageRuntime.patch(legendBox, legend);
+    PageRuntime.patch(meta, `<span><b>${devNodes.length}</b> ${esc(L('台设备', 'devices'))}</span>
       <span><b>${links.length}</b> ${esc(L('条链路', 'links'))}</span>
       <span>${esc(L('DHCP 在线', 'DHCP online'))} <b>${stats.bound}</b></span>
       <span class="topo-meta-soft">${esc(L('自动发现', 'Discovered'))} ${Number(counts.neighbors) || 0} ${esc(L('邻居', 'neighbors'))} · ${customCount} ${esc(L('自定义', 'custom'))}</span>
       ${leaseError ? `<span class="topo-warn" title="${esc(leaseError)}">${esc(L('租约刷新失败', 'Lease refresh failed'))}</span>` : ''}
-      ${notes.length ? `<span class="topo-warn" title="${esc(notes.join('; '))}">${esc(L('部分自动发现不可用', 'Some discovery unavailable'))}</span>` : ''}`;
+      ${notes.length ? `<span class="topo-warn" title="${esc(notes.join('; '))}">${esc(L('部分自动发现不可用', 'Some discovery unavailable'))}</span>` : ''}`);
     const cardStatus = $('topoCardStatus');
     if (cardStatus) {
       const warn = leaseError || notes.length;
-      cardStatus.innerHTML = `<span class="dot ${warn ? 'is-amber' : 'is-green'}"></span>${warn ? esc(L('部分数据不可用', 'Partial data')) : esc(L('链路健康', 'Link health'))}`;
+      PageRuntime.patch(cardStatus, `<span class="dot ${warn ? 'is-amber' : 'is-green'}"></span>${warn ? esc(L('部分数据不可用', 'Partial data')) : esc(L('链路健康', 'Link health'))}`);
     }
     const mapCount = $('topoTabMapCount'); if (mapCount) mapCount.textContent = String(devNodes.length);
     const linkCount = $('topoTabLinkCount'); if (linkCount) linkCount.textContent = String(links.length);
@@ -1332,12 +1332,15 @@
   }
 
   function startLeasePolling() {
-    if (leaseTimer) clearInterval(leaseTimer);
-    leaseTimer = setInterval(() => {
-      if (!document.body.classList.contains('topology-page')) { clearInterval(leaseTimer); leaseTimer = null; return; }
-      if (document.visibilityState === 'hidden') return;
-      refreshLeases(false);
-    }, 12000);
+    if (leaseTimer) { leaseTimer.unregister(); leaseTimer = null; }
+    leaseTimer = window.PageRuntime.register({
+      id: 'topoLeases',
+      sections: ['topology'],
+      live: { interval: 12000, run: () => {
+        if (!document.body.classList.contains('topology-page')) { leaseTimer.unregister(); leaseTimer = null; return; }
+        refreshLeases(false);
+      } }
+    });
   }
 
   function focusNode(id) {
@@ -1410,20 +1413,7 @@
   function onPanUp() { panDrag = null; const s = $('topoStage') && $('topoStage').querySelector('svg'); if (s) s.classList.remove('panning'); }
 
   function startRates() {
-    if (rateTimer) clearInterval(rateTimer);
-    if (!flowTimer) {
-      let last = performance.now();
-      flowTimer = setInterval(() => {
-        const stage = $('topoStage');
-        const svg = stage && stage.querySelector('svg');
-        if (!svg) { last = performance.now(); return; }
-        const now = performance.now();
-        const dt = Math.min(now - last, 400); last = now;
-        if (!flowActive) return;
-        flowPhase = (flowPhase + dt / 3600 * 34) % 34; /* 34px / 3.6s 为最慢档 */
-        svg.style.setProperty('--flow-phase', (-flowPhase).toFixed(1) + 'px');
-      }, 80);
-    }
+    if (rateTimer) { rateTimer.stop(); rateTimer = null; }
     /* 速率数据由全局共享源驱动：WS 实时帧写入 state.latest.ifaces 与 state.ipRatesRows，
        本页不再各自请求 /api/snapshot 与 /api/ip-rates（与 IP 监控/统计侧栏/租约共用同一份）。
        rate-data 事件负责即时重绘；定时器只做 WS 断开时的低频兜底，TTL 会跳过重复请求。 */
@@ -1435,7 +1425,9 @@
     };
     if (typeof window.loadRateData === 'function') window.loadRateData();
     tick();
-    rateTimer = setInterval(() => { if (typeof window.loadRateData === 'function') window.loadRateData(); }, 3000);
+    /* 预览面板 / 后台标签里 document.hidden 可能为 true，不能用它做守卫，否则速率永远不刷新 */
+    if (rateTimer) rateTimer.stop();
+    rateTimer = window.PageRuntime.interval(() => { if (typeof window.loadRateData === 'function') window.loadRateData(); }, 3000, { source: 'topo:rates', ignoreHidden: true });
   }
   /* 从共享源重建两张速率表：本机网口 + 按 IP 测速设备 */
   function syncRateMaps() {
@@ -1474,19 +1466,16 @@
       if (light) { const v = String(lightIntensity(r)); if (light.getAttribute('opacity') !== v) light.setAttribute('opacity', v); }
     });
     /* 连线流速由下级设备的下行速率决定，与父节点是否新增无关 */
-    let anyFlow = false;
     stage.querySelectorAll('.topo-link[data-to]').forEach((path) => {
       const dur = flowDuration(path.dataset.to);
       const on = dur > 0;
-      if (on) anyFlow = true;
       path.classList.toggle('flowing', on);
       const flow = path.nextElementSibling && path.nextElementSibling.classList.contains('topo-flow') ? path.nextElementSibling : null;
       if (flow) {
         flow.classList.toggle('flowing', on);
-        if (on) setVar(flow, '--flow-speed', (3.6 / dur).toFixed(2));
+        if (on) setVar(flow, '--flow-dur', dur.toFixed(2) + 's');
       }
     });
-    flowActive = anyFlow;
     const tbody = $('topoLinkRows');
     if (tbody) tbody.querySelectorAll('tr[data-node]').forEach((tr) => {
       const r = effectiveRate(tr.dataset.node);
@@ -1530,7 +1519,7 @@
   function renderIconLib() {
     const box = $('tnIconLib'); if (!box) return;
     if (!iconLib.length) {
-      box.innerHTML = `<div class="topo-icon-lib-empty">${esc(L('图标库为空。上传一张图片，或直接把 PNG/JPG/SVG 等图片放进 /data/topology-icons/ 目录后点「刷新」。', 'Library is empty. Upload an image, or drop PNG/JPG/SVG files into /data/topology-icons/ and click Refresh.'))}</div>`;
+      PageRuntime.patch(box, `<div class="topo-icon-lib-empty">${esc(L('图标库为空。上传一张图片，或直接把 PNG/JPG/SVG 等图片放进 /data/topology-icons/ 目录后点「刷新」。', 'Library is empty. Upload an image, or drop PNG/JPG/SVG files into /data/topology-icons/ and click Refresh.'))}</div>`);
       return;
     }
     /* 图标库显示的是「当前拓扑画布上的设备数」，与画布口径一致：
@@ -1543,7 +1532,7 @@
         if (u && u !== '<nil>') visible[u] = (visible[u] || 0) + 1;
       });
     }
-    box.innerHTML = iconLib.map((it) => {
+    PageRuntime.patch(box, iconLib.map((it) => {
       const raw = Array.isArray(it.usedBy) ? it.usedBy.length : 0;
       const used = data ? (visible[it.name] || 0) : raw;
       const tip = used
@@ -1559,7 +1548,7 @@
           <button type="button" data-icon-del="${esc(it.name)}" title="${esc(L('删除', 'Delete'))}">×</button>
         </span>
       </div>`;
-    }).join('');
+    }).join(''));
   }
   function selectIcon(url, label) {
     iconUrl = url || ''; iconLabel = label || '';
@@ -1737,7 +1726,7 @@
       const picked = m.querySelector('#ratePicked');
       const updateSummary = () => {
         const n = boxes.filter((b) => b.checked).length;
-        summary.innerHTML = L('已选 <b>', 'Selected <b>') + n + L('</b> 台设备', '</b> devices');
+        PageRuntime.patch(summary, L('已选 <b>', 'Selected <b>') + n + L('</b> 台设备', '</b> devices'));
         if (picked) picked.textContent = String(n);
       };
       updateSummary();

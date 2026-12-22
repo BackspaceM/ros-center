@@ -1,5 +1,5 @@
 'use strict';
-/* 设计稿导航：左侧按设计稿的 总览 / 网络 / 系统 分组平铺，
+/* 设计稿导航：左侧按 总览 / 洞察 / 网络 / 系统 / webUI 分组平铺，
    每个主入口对应一个功能中心，其余 RouterOS 配置页收进顶部标签条。
    页面 id / 渲染函数 / 持久化完全沿用原逻辑。 */
 (function () {
@@ -8,7 +8,11 @@
     { id: 'insight', zh: '洞察', en: 'Insight' },
     { id: 'network', zh: '网络', en: 'Network' },
     { id: 'system', zh: '系统', en: 'System' },
+    { id: 'webui', zh: 'UI', en: 'UI' },
   ];
+  const GROUP_ICONS = {
+    overview: 'gauge', insight: 'chart', network: 'layers', system: 'sliders', webui: 'gear',
+  };
 
   /* 设计稿入口 → 功能中心（标签页） */
   const HUBS = [
@@ -31,13 +35,15 @@
     { id: 'wifiHub', group: 'network', zh: '无线', en: 'Wireless', icon: 'i-wifi',
       hintZh: 'WiFi · CAPsMAN · 注册终端', hintEn: 'WiFi, CAPsMAN, clients',
       sections: ['wifi', 'wirelessSec', 'capsmanCtl', 'wifiConfig', 'wifiProv', 'wifiCap', 'wifiRemote', 'wifiReg'], def: 'wifiReg' },
-    { id: 'vpnHub', group: 'network', zh: 'VPN', en: 'VPN', icon: 'i-lock',
-      hintZh: 'WireGuard · PPP', hintEn: 'WireGuard, PPP',
-      sections: ['wireguard', 'wgPeers', 'pppSecrets', 'pppProfiles', 'pppActive'], def: 'wireguard' },
+    { id: 'vpnHub', group: 'network', zh: 'PPP / VPN', en: 'PPP / VPN', icon: 'i-lock',
+      hintZh: 'WireGuard · PPPoE · L2TP · OVPN', hintEn: 'WireGuard, PPPoE, L2TP, OVPN',
+      sections: ['wireguard', 'wgPeers', 'pppSecrets', 'pppProfiles', 'pppActive',
+        'pppoeClients', 'l2tpClients', 'l2tpServers', 'pptpClients', 'pptpServers',
+        'sstpClients', 'sstpServers', 'ovpnClients', 'ovpnServers'], def: 'wireguard' },
     { id: 'queueHub', group: 'network', zh: '带宽控制', en: 'Queues', icon: 'i-speed',
       hintZh: '简单队列 · 队列树', hintEn: 'Simple queues, queue tree',
       sections: ['simpleQueues', 'queueTree'], def: 'simpleQueues' },
-    { id: 'webuiHub', group: 'system', zh: 'webUI 设置', en: 'WebUI settings', icon: 'i-gear',
+    { id: 'webuiHub', group: 'webui', zh: 'UI 设置', en: 'UI settings', icon: 'i-gear',
       hintZh: '账户 · 2FA · 数据持久化 · 备份 · 更新', hintEn: 'Accounts, 2FA, retention, backup, updates',
       sections: ['webuiSettings'], def: 'webuiSettings' },
     { id: 'deviceHub', group: 'system', zh: '设备与固件', en: 'Devices & firmware', icon: 'i-device',
@@ -61,7 +67,7 @@
     { id: 'dpiProxy', group: 'insight', icon: 'i-route' },
     { id: 'dpiRules', group: 'insight', icon: 'i-shield' },
     { id: 'logsCenter', group: 'system', icon: 'i-log' },
-    { id: 'quickSetup', group: 'system', icon: 'i-sliders' },
+    { id: 'quickSetup', group: 'webui', icon: 'i-sliders' },
   ];
 
   const entries = [
@@ -92,6 +98,8 @@
       { kind: 'hub', id: 'sysHub' },
       { kind: 'hub', id: 'userHub' },
       { kind: 'section', id: 'logsCenter' },
+    ] },
+    { group: NAV_GROUPS[4], items: [
       { kind: 'hub', id: 'webuiHub' },
       { kind: 'section', id: 'quickSetup' },
     ] },
@@ -118,6 +126,29 @@
     const direct = DIRECT_BY_ID.get(id); if (direct) return direct.group;
     return '';
   };
+  /* 同步后端 schema 分组与当前设计稿分组，使折叠/全展开与权限裁剪口径一致 */
+  function syncSchemaGroups() {
+    if (!state.schema) return;
+    state.schema.groups = NAV_GROUPS.map((g) => ({
+      id: g.id, zh: g.zh, en: g.en, icon: GROUP_ICONS[g.id] || 'grid',
+    }));
+    state.schema.sections.forEach((s) => {
+      const gid = groupOfSection(s.id);
+      if (gid) s.group = gid;
+    });
+  }
+  /* 父类默认全收缩；已有偏好按组 id 还原，新增父类默认收缩 */
+  const GROUPS_KEY = 'ros-traffic-groups';
+  function saveNavGroups() {
+    try { localStorage.setItem(GROUPS_KEY, JSON.stringify([...state.collapsedGroups])); } catch (e) { /* ignore */ }
+  }
+  (function initCollapsedGroups() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(GROUPS_KEY) || 'null'); } catch (e) { /* ignore */ }
+    const hasSaved = Array.isArray(saved);
+    state.collapsedGroups = new Set(NAV_GROUPS.filter((g) => !hasSaved || !saved.includes(g.id)).map((g) => g.id));
+    saveNavGroups();
+  })();
   function hubTarget(hub) {
     if (!hub) return '';
     const ids = hubSections(hub).map((s) => s.id);
@@ -133,6 +164,8 @@
     lastHub[hub.id] = id;
     saveLast();
   }
+
+  const PLUS_MINUS_SVG = '<svg class="ico-plus" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg><svg class="ico-minus" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 8h9"/></svg>';
 
   function iconTag(name) {
     return `<svg class="i" aria-hidden="true"><use href="#${esc(name)}"/></svg>`;
@@ -187,19 +220,39 @@
 
   function buildNav(filter = '') {
     if (!state.schema) return;
+    syncSchemaGroups();
     const nav = $('sideNav'); if (!nav) return;
     const f = String(filter || '').trim().toLowerCase();
     if (f) {
       const hits = searchMatches(f);
-      nav.innerHTML = hits.length
+      PageRuntime.patch(nav, hits.length
         ? `<div class="nav-search-results">${hits.map(hitHtml).join('')}</div>`
-        : `<div class="nav-empty">${esc(L('没有匹配的页面', 'No matching page'))}</div>`;
+        : `<div class="nav-empty">${esc(L('没有匹配的页面', 'No matching page'))}</div>`);
     } else {
-      nav.innerHTML = entries.map(({ group, items }) => {
+      PageRuntime.patch(nav, entries.map(({ group, items }) => {
         const html = items.map(navItemHtml).filter(Boolean).join('');
         if (!html) return '';
-        return `<div class="nav-label">${esc(groupLabel(group.id))}</div>${html}`;
-      }).join('');
+        const gid = group.id;
+        const inlineOpen = !state.collapsedGroups.has(gid);
+        const fly = state.flyoutGroup === gid ? ' flyout-open' : '';
+        const activeHere = items.some((item) => item.kind === 'hub'
+          ? HUB_OF_SECTION.get(state.section) === item.id
+          : state.section === item.id);
+        const label = groupLabel(gid);
+        const icon = iconSvg(GROUP_ICONS[gid] || 'grid');
+        return `<div class="nav-group${activeHere ? ' has-active' : ''}${inlineOpen ? ' inline-open' : ''}${fly}" data-group="${esc(gid)}">
+          <button class="nav-group-title" type="button" data-group="${esc(gid)}" title="${esc(label)}">
+            ${icon}<span>${esc(label)}</span><span class="group-chev" aria-hidden="true">${PLUS_MINUS_SVG}</span><span class="group-count">${items.length}</span>
+          </button>
+          <button class="nav-group-mini" type="button" data-group="${esc(gid)}" title="${esc(label)}">
+            ${icon}<span class="nav-mini-label">${esc(label)}</span>
+          </button>
+          <div class="nav-items">
+            <div class="flyout-head">${icon}<span>${esc(label)}</span></div>
+            ${html}
+          </div>
+        </div>`;
+      }).join(''));
     }
     nav.querySelectorAll('.nav-item').forEach((b) => {
       b.onclick = () => {
@@ -207,6 +260,24 @@
         else { buildNav(); closeMobileNav(); }
       };
     });
+    const toggleGroup = (e) => {
+      e.stopPropagation();
+      if (window.innerWidth <= 1180) return; /* 移动端抽屉为平铺目录，不切换桌面折叠状态 */
+      const id = e.currentTarget.dataset.group;
+      if (window.PageRuntime && window.PageRuntime.state.sideCollapsed) {
+        state.flyoutGroup = state.flyoutGroup === id ? '' : id;
+      } else {
+        if (state.collapsedGroups.has(id)) state.collapsedGroups.delete(id);
+        else state.collapsedGroups.add(id);
+        saveNavGroups();
+        state.flyoutGroup = '';
+      }
+      if (window.PageRuntime) window.PageRuntime.sync({ flyoutGroup: state.flyoutGroup });
+      buildNav();
+    };
+    nav.querySelectorAll('.nav-group-title, .nav-group-mini').forEach((b) => b.onclick = toggleGroup);
+    const fold = $('foldAllBtn');
+    if (fold) fold.textContent = NAV_GROUPS.every((g) => state.collapsedGroups.has(g.id)) ? '+' : '−';
     renderMobileNav();
   }
 
@@ -215,14 +286,14 @@
     const f = String(filter || '').trim().toLowerCase();
     if (f) {
       const hits = searchMatches(f);
-      list.innerHTML = hits.length ? hits.map(({ sec, hub, group }) =>
+      PageRuntime.patch(list, hits.length ? hits.map(({ sec, hub, group }) =>
         `<button class="mnm-item nav-search-hit${sec.id === state.section ? ' active' : ''}" type="button" data-section="${esc(sec.id)}" title="${esc(tx(sec.title))}">
           ${iconSvg(sectionIconName(sec))}<span>${esc(tx(sec.title))}</span><em class="mnm-hint">${esc(hub ? hubLabel(hub) : groupLabel(group))}</em></button>`).join('')
-        : `<div class="mnm-group">${esc(L('没有匹配的页面', 'No matching page'))}</div>`;
+        : `<div class="mnm-group">${esc(L('没有匹配的页面', 'No matching page'))}</div>`);
       list.querySelectorAll('.mnm-item').forEach((b) => { b.onclick = () => { closeMobileNav(); navigate(b.dataset.section); }; });
       return;
     }
-    list.innerHTML = entries.map(({ group, items }) => {
+    PageRuntime.patch(list, entries.map(({ group, items }) => {
       const html = items.map((item) => {
         if (item.kind === 'hub') {
           const hub = HUB_BY_ID.get(item.id);
@@ -236,7 +307,7 @@
           ${iconSvg(sectionIconName(sec))}<span>${esc(tx(sec.title))}</span></button>`;
       }).filter(Boolean).join('');
       return html ? `<div class="mnm-group">${esc(groupLabel(group.id))}</div>${html}` : '';
-    }).join('');
+    }).join(''));
     list.querySelectorAll('.mnm-item').forEach((b) => {
       b.onclick = () => {
         closeMobileNav();
@@ -262,13 +333,13 @@
      顶部 hub tab 栏重复且占空间，按设计稿隐藏（标题顶上去）。 */
   const HUBS_WITHOUT_TOP_TABS = new Set(['dhcpHub', 'routeHub', 'securityHub', 'wifiHub', 'vpnHub', 'queueHub', 'sysHub', 'userHub', 'webuiHub']);
 
-  /* webUI 设置已是单页：账户、数据持久化、备份与导入、检查更新全部收在同一页内 */
+  /* UI 设置已是单页：账户、数据持久化、备份与导入、检查更新全部收在同一页内 */
   function webuiHubHead(active, opts) {
     const o = opts || {};
     const meta = o.meta !== undefined ? o.meta : `<span>${esc(L('本机', 'Local'))}</span><span class="sep"></span><span>/data</span>`;
     return `<div class="pg-webui-head-wrap"${o.pageId ? ` id="${esc(o.pageId)}"` : ''}>
       <div class="page-head pg-webui-head">
-        <div><h1>${esc(L('webUI 设置', 'WebUI settings'))}</h1>
+        <div><h1>${esc(L('UI 设置', 'UI settings'))}</h1>
           ${meta ? `<div class="meta">${meta}</div>` : ''}</div>
         <div class="actions">${o.actions || ''}</div>
       </div>
@@ -278,29 +349,20 @@
   function renderHubTabs() {
     const bar = ensureTabBar(); if (!bar) return;
     const hub = hubOf(state.section);
-    if (!hub) { bar.hidden = true; bar.innerHTML = ''; return; }
-    if (HUBS_WITHOUT_TOP_TABS.has(hub.id)) { bar.hidden = true; bar.innerHTML = ''; return; }
+    if (!hub) { bar.hidden = true; PageRuntime.patch(bar, ''); return; }
+    if (HUBS_WITHOUT_TOP_TABS.has(hub.id)) { bar.hidden = true; PageRuntime.patch(bar, ''); return; }
     const secs = hubSections(hub);
-    if (secs.length <= 1) { bar.hidden = true; bar.innerHTML = ''; return; }
+    if (secs.length <= 1) { bar.hidden = true; PageRuntime.patch(bar, ''); return; }
     bar.hidden = false;
-    bar.innerHTML = `<div class="hub-tabs-inner" role="tablist" aria-label="${esc(hubLabel(hub))}">
+    PageRuntime.patch(bar, `<div class="hub-tabs-inner" role="tablist" aria-label="${esc(hubLabel(hub))}">
       ${secs.map((s) => `<button class="hub-tab${s.id === state.section ? ' active' : ''}" type="button" role="tab" aria-selected="${s.id === state.section}" data-section="${esc(s.id)}" title="${esc(tx(s.title))}">
         ${iconSvg(sectionIconName(s))}<span>${esc(tx(s.title))}</span></button>`).join('')}
       <span class="hub-tabs-hint">${esc(L(hub.hintZh, hub.hintEn))}</span>
-    </div>`;
+    </div>`);
     bar.querySelectorAll('.hub-tab').forEach((b) => {
       b.onclick = () => { if (b.dataset.section !== state.section) navigate(b.dataset.section); };
     });
-    const active = bar.querySelector('.hub-tab.active');
-    const inner = bar.querySelector('.hub-tabs-inner');
-    if (active && inner) {
-      requestAnimationFrame(() => {
-        if (inner.scrollWidth <= inner.clientWidth) return;
-        const ar = active.getBoundingClientRect(), ir = inner.getBoundingClientRect();
-        const left = inner.scrollLeft + (ar.left - ir.left) - (inner.clientWidth - ar.width) / 2;
-        inner.scrollLeft = Math.max(0, Math.min(left, inner.scrollWidth - inner.clientWidth));
-      });
-    }
+    /* 顶部滑块滚动由 tabs-nav.js 统一协调，此处不再自行居中 */
   }
 
   function renderBreadcrumb() {

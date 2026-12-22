@@ -72,13 +72,12 @@
     hole.style.top = (r.top - pad) + 'px';
     hole.style.width = (r.width + pad * 2) + 'px';
     hole.style.height = (r.height + pad * 2) + 'px';
-    card.innerHTML =
-      '<div class="ob-step">' + (step + 1) + ' / ' + STEPS.length + '</div>' +
+    PageRuntime.patch(card, '<div class="ob-step">' + (step + 1) + ' / ' + STEPS.length + '</div>' +
       '<b class="ob-title">' + esc(s.title()) + '</b>' +
       '<p class="ob-desc">' + esc(s.desc()) + '</p>' +
       '<div class="ob-foot"><button type="button" class="ob-skip">跳过</button>' +
       '<span class="ob-dots">' + STEPS.map((_, i) => '<i class="' + (i === step ? 'on' : '') + '"></i>').join('') + '</span>' +
-      '<button type="button" class="ob-next">' + (step === STEPS.length - 1 ? '完成' : '下一步') + '</button></div>';
+      '<button type="button" class="ob-next">' + (step === STEPS.length - 1 ? '完成' : '下一步') + '</button></div>');
     card.querySelector('.ob-skip').onclick = done;
     card.querySelector('.ob-next').onclick = () => { if (step >= STEPS.length - 1) done(); else { step++; render(); } };
     /* 气泡定位：优先放高亮框下方，空间不够放上方 */
@@ -94,7 +93,7 @@
     if (root) return;
     root = document.createElement('div');
     root.className = 'ob-root';
-    root.innerHTML = '<div class="ob-hole"></div><div class="ob-card"></div>';
+    PageRuntime.patch(root, '<div class="ob-hole"></div><div class="ob-card"></div>');
     document.body.appendChild(root);
     root.querySelector('.ob-hole').onclick = (e) => { /* 点高亮区不关闭，继续引导 */ e.stopPropagation(); };
     step = 0;

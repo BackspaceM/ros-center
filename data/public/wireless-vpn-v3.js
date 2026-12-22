@@ -18,7 +18,10 @@
   /* ---------- 分组与 section ---------- */
   /* 顺序与设计稿一致：客户端 / SSID / 射频 在前，其余配置分类收进同一行 tab。 */
   const WIRELESS_SECS = ['wifiReg', 'wifiConfig', 'wifi', 'wirelessSec', 'capsmanCtl', 'wifiProv', 'wifiCap', 'wifiRemote'];
-  const VPN_SECS = ['wireguard', 'wgPeers', 'pppSecrets', 'pppProfiles', 'pppActive'];
+  /* PPP / VPN：WireGuard 隧道 + PPP 账号体系 + 各 PPP 协议实例（客户端/服务端）。
+     PPPoE 拨号虽属上网方式，但按产品决策收编到本页统一管理。 */
+  const VPN_SECS = ['wireguard', 'wgPeers', 'l2tpClients', 'l2tpServers', 'pppSecrets', 'pppProfiles', 'pppActive',
+    'pppoeClients', 'pptpClients', 'pptpServers', 'sstpClients', 'sstpServers', 'ovpnClients', 'ovpnServers'];
   const QUEUE_SECS = ['simpleQueues', 'queueTree', 'queueRules'];
   const ALL_SECS = WIRELESS_SECS.concat(VPN_SECS, QUEUE_SECS);
   const SINGLETONS = ['capsmanCtl', 'wifiCap'];
@@ -27,8 +30,13 @@
     wifiReg: ['客户端', 'Clients'], wifiConfig: ['SSID', 'SSID'], wifi: ['射频', 'Radios'],
     wirelessSec: ['安全', 'Security'], capsmanCtl: ['AC', 'AC'], wifiProv: ['自动配置', 'Provisioning'],
     wifiCap: ['AP 设置', 'AP settings'], wifiRemote: ['在线 AP', 'Remote APs'],
-    wireguard: ['隧道', 'Tunnels'], wgPeers: ['对端', 'Peers'], pppSecrets: ['PPP 账号', 'PPP accounts'],
+    wireguard: ['隧道', 'Tunnels'], wgPeers: ['对端', 'Peers'], l2tpClients: ['L2TP 客户端', 'L2TP clients'],
+    l2tpServers: ['L2TP 服务端', 'L2TP servers'], pppSecrets: ['PPP 账号', 'PPP accounts'],
     pppProfiles: ['PPP 配置', 'PPP profiles'], pppActive: ['在线用户', 'Active users'],
+    pppoeClients: ['PPPoE 拨号', 'PPPoE dial-up'], pptpClients: ['PPTP 客户端', 'PPTP clients'],
+    pptpServers: ['PPTP 服务端', 'PPTP servers'], sstpClients: ['SSTP 客户端', 'SSTP clients'],
+    sstpServers: ['SSTP 服务端', 'SSTP servers'], ovpnClients: ['OVPN 客户端', 'OVPN clients'],
+    ovpnServers: ['OVPN 服务端', 'OVPN servers'],
     simpleQueues: ['简单队列', 'Simple queues'], queueTree: ['队列树', 'Queue tree'], queueRules: ['规则', 'Rules'],
   };
 
@@ -38,8 +46,13 @@
     wifiProv: ['AC 自动配置', 'AC provisioning'], wifiCap: ['AP 设置', 'AP settings'],
     wifiRemote: ['在线 AP', 'Remote APs'], wifiReg: ['AP 客户端', 'AP clients'],
     wireguard: ['WireGuard', 'WireGuard'], wgPeers: ['WG 对端', 'WG peers'],
+    l2tpClients: ['L2TP 客户端', 'L2TP clients'], l2tpServers: ['L2TP 服务端', 'L2TP servers'],
     pppSecrets: ['PPP 账号', 'PPP secrets'], pppProfiles: ['PPP 配置', 'PPP profiles'],
-    pppActive: ['在线 VPN 用户', 'Active VPN users'],
+    pppActive: ['在线用户', 'Active users'],
+    pppoeClients: ['PPPoE 拨号', 'PPPoE dial-up'], pptpClients: ['PPTP 客户端', 'PPTP clients'],
+    pptpServers: ['PPTP 服务端', 'PPTP servers'], sstpClients: ['SSTP 客户端', 'SSTP clients'],
+    sstpServers: ['SSTP 服务端', 'SSTP servers'], ovpnClients: ['OVPN 客户端', 'OVPN clients'],
+    ovpnServers: ['OVPN 服务端', 'OVPN servers'],
     simpleQueues: ['简单队列', 'Simple queues'], queueTree: ['队列树', 'Queue tree'], queueRules: ['规则', 'Rules'],
   };
 
@@ -53,9 +66,18 @@
     wifiReg: [['interface', 'chain'], ['mac-address', 'addr'], ['ssid', 'badge'], ['signal', 'signal'], ['tx-rate', 'num'], ['rx-rate', 'num'], ['uptime', 'mono']],
     wireguard: [['name', 'chain'], ['listen-port', 'mono'], ['public-key', 'mono'], ['mtu', 'num'], ['comment', 'note'], ['disabled', 'status']],
     wgPeers: [['name', 'chain'], ['interface', 'chain'], ['allowed-address', 'addr'], ['endpoint', 'note'], ['endpoint-port', 'mono'], ['persistent-keepalive', 'mono'], ['responder', 'note'], ['disabled', 'status']],
-    pppSecrets: [['name', 'chain'], ['service', 'chain'], ['profile', 'note'], ['local-address', 'addr'], ['remote-address', 'addr'], ['comment', 'note'], ['disabled', 'status']],
-    pppProfiles: [['name', 'chain'], ['local-address', 'addr'], ['remote-address', 'addr'], ['dns-server', 'addr'], ['comment', 'note']],
+    l2tpClients: [['name', 'chain'], ['connect-to', 'addr'], ['user', 'chain'], ['use-ipsec', 'status'], ['max-mtu', 'num'], ['mrru', 'num'], ['keepalive-timeout', 'note'], ['comment', 'note'], ['disabled', 'status']],
+    l2tpServers: [['enabled', 'status'], ['authentication', 'note'], ['default-profile', 'note'], ['use-ipsec', 'note'], ['accept-proto-version', 'note'], ['max-sessions', 'num'], ['mrru', 'num']],
+    pppSecrets: [['name', 'chain'], ['service', 'chain'], ['profile', 'note'], ['routes', 'note'], ['limit-bytes-in', 'num'], ['limit-bytes-out', 'num'], ['comment', 'note'], ['disabled', 'status']],
+    pppProfiles: [['name', 'chain'], ['use-encryption', 'note'], ['only-one', 'note'], ['change-tcp-mss', 'note'], ['use-ipv6', 'note'], ['address-list', 'note'], ['default', 'status']],
     pppActive: [['name', 'chain'], ['service', 'chain'], ['address', 'addr'], ['caller-id', 'mono'], ['uptime', 'mono']],
+    pppoeClients: [['name', 'chain'], ['interface', 'chain'], ['user', 'chain'], ['service-name', 'note'], ['ac-name', 'note'], ['max-mtu', 'num'], ['mrru', 'num'], ['disabled', 'status']],
+    pptpClients: [['name', 'chain'], ['connect-to', 'addr'], ['user', 'chain'], ['profile', 'note'], ['max-mtu', 'num'], ['disabled', 'status']],
+    pptpServers: [['enabled', 'status'], ['authentication', 'note'], ['default-profile', 'note'], ['max-mtu', 'num']],
+    sstpClients: [['name', 'chain'], ['connect-to', 'addr'], ['user', 'chain'], ['profile', 'note'], ['tls-version', 'note'], ['disabled', 'status']],
+    sstpServers: [['enabled', 'status'], ['port', 'mono'], ['authentication', 'note'], ['tls-version', 'note'], ['ciphers', 'note'], ['mrru', 'num'], ['keepalive-timeout', 'note'], ['default-profile', 'note']],
+    ovpnClients: [['name', 'chain'], ['connect-to', 'addr'], ['protocol', 'chain'], ['user', 'chain'], ['profile', 'note'], ['disabled', 'status']],
+    ovpnServers: [['name', 'chain'], ['port', 'mono'], ['protocol', 'chain'], ['mode', 'chain'], ['certificate', 'note'], ['disabled', 'status']],
     simpleQueues: [['name', 'chain'], ['target', 'addr'], ['max-limit', 'num'], ['limit-at', 'num'], ['priority', 'num'], ['comment', 'note'], ['disabled', 'status']],
     queueTree: [['name', 'chain'], ['parent', 'note'], ['packet-mark', 'note'], ['max-limit', 'num'], ['priority', 'num'], ['comment', 'note'], ['disabled', 'status']],
   };
@@ -78,9 +100,18 @@
     'dns-server': ['DNS', 'DNS server'], target: ['目标', 'Target'], 'max-limit': ['最大速率', 'Max limit'],
     'limit-at': ['保障速率', 'Limit at'], priority: ['优先级', 'Priority'], parent: ['父级', 'Parent'],
     'packet-mark': ['包标记', 'Packet mark'], 'caller-id': ['呼叫方', 'Caller ID'],
+    'connect-to': ['服务器地址', 'Connect to'], 'max-mtu': ['最大 MTU', 'Max MTU'], 'max-mru': ['最大 MRU', 'Max MRU'],
+    'use-ipsec': ['IPsec', 'IPsec'], 'service-name': ['服务名', 'Service name'], 'tls-version': ['TLS 版本', 'TLS version'],
+    'default-profile': ['默认配置', 'Default profile'], protocol: ['协议', 'Protocol'], port: ['端口', 'Port'],
+    certificate: ['证书', 'Certificate'], 'max-sessions': ['最大会话数', 'Max sessions'], enabled: ['启用', 'Enabled'],
+    routes: ['路由', 'Routes'], 'limit-bytes-in': ['入站限额', 'Limit in'], 'limit-bytes-out': ['出站限额', 'Limit out'],
+    'use-encryption': ['加密', 'Encryption'], 'only-one': ['单会话', 'Only one'], 'change-tcp-mss': ['TCP MSS', 'TCP MSS'],
+    'use-ipv6': ['IPv6', 'IPv6'], 'address-list': ['地址列表', 'Address list'], default: ['默认', 'Default'],
+    'ac-name': ['AC 名称', 'AC name'], mrru: ['MRRU', 'MRRU'], 'keepalive-timeout': ['保活超时', 'Keepalive'],
+    ciphers: ['加密套件', 'Ciphers'], 'accept-proto-version': ['协议版本', 'Proto version'],
   };
 
-  const W = { group: '', section: '', q: '', chip: 'all', data: {}, err: {}, loadedAt: 0, loadedGroup: '', loading: false, interfaces: [], leases: [], scrolledTab: null };
+  const W = { group: '', section: '', q: '', chip: 'all', data: {}, err: {}, loadedAt: 0, loadedGroup: '', loading: false, interfaces: [], leases: [], scrolledTab: null, softSig: '', panelSig: '', chartSig: '' };
 
   /* ---------- 基础工具 ---------- */
   function groupOf(sec) {
@@ -133,18 +164,24 @@
     return base;
   }
   function findRow(sec, id) { return rows(sec).find((r) => String(r['.id']) === String(id)) || null; }
-  function isOn(r) { return !boolOn(r && r.disabled); }
+  function isOn(r) {
+    if (!r) return false;
+    /* 单例服务（L2TP/PPTP/SSTP/OVPN 服务端等）以 enabled 表示开关，没有 disabled 字段 */
+    if (r.enabled !== undefined && r.disabled === undefined) return boolOn(r.enabled);
+    return !boolOn(r.disabled);
+  }
+  /* 把 VPN 服务的启用状态切片交给 Vue 状态中心，统一派生「已启用服务 / 占比」口径 */
+  const SVC_SECS = ['l2tpServers', 'pptpServers', 'sstpServers', 'ovpnServers', 'pppoeClients'];
+  function syncVpnDerived() {
+    const out = rows('wireguard').map((r, i) => ({ id: 'wireguard:' + i, group: 'wg', on: isOn(r) }));
+    SVC_SECS.forEach((s) => rows(s).forEach((r, i) => out.push({ id: s + ':' + i, group: 'ppp', on: isOn(r) })));
+    window.PageRuntime.sync({ vpnServices: out });
+  }
   function rowLabel(sec, r) {
     if (!r) return secTitle(sec);
     return String(r.name || r.ssid || r.comment || r['.id'] || secTitle(sec));
   }
-  function relTime(ts) {
-    if (!ts) return '—';
-    const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-    if (s < 2) return L('刚刚', 'just now');
-    if (s < 60) return s + L(' 秒前', 's ago');
-    return Math.round(s / 60) + L(' 分钟前', ' min ago');
-  }
+  function relTime(ts) { return window.PageRuntime.relTime(ts, L); }
   function say(msg, kind) {
     const u = window.UI;
     if (u && typeof u.toast === 'function') u.toast(msg, kind || 'ok');
@@ -357,10 +394,10 @@
   }
 
   /* ---------- 真实数据读取 / 写入 ---------- */
-  async function loadAll(force) {
+  async function loadAll(force, soft, ctx) {
     const g = groupOf(state.section);
     if (!g || W.loading) return;
-    if (!force && W.loadedGroup === g && W.loadedAt && Date.now() - W.loadedAt < 8000) { safePaint(); return; }
+    if (!force && W.loadedGroup === g && W.loadedAt && Date.now() - W.loadedAt < 8000) { safePaint(soft); return; }
     W.loading = true;
     const secs = secsOf(g);
     /* 「规则」是组合视图：真实数据来自 /ip/firewall/mangle（无需单独接口） */
@@ -391,12 +428,83 @@
         W.leases = (d && d.rows) || [];
       } catch (e) { W.leases = []; }
     }
-    if (groupOf(state.section) === g) safePaint();
+    if (groupOf(state.section) === g && (!ctx || ctx.isCurrent())) safePaint(soft, ctx);
   }
-  function safePaint() {
+  function safePaint(soft, ctx) {
+    if (ctx && !ctx.isCurrent()) return;
     const ae = document.activeElement, c = $('content');
     if (ae && c && c.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+    /* 定时刷新走局部更新：只换 KPI 数字、当前 tab 内容与流量图，不重建整页 DOM，
+       避免滚动位置/展开状态/表格被反复推倒造成闪烁。首次与切换仍走整页 paint。 */
+    if (soft && c && c.classList.contains('pg-wvn') && softRefresh()) return;
     paint();
+  }
+  /* 数据签名：只有真实数据变化才重建对应 DOM，避免"无变化也重绘"导致的闪烁。
+     配置/panel 用当前分组各 section 的行序列化；流量图用采样点。 */
+  function cfgSig() {
+    const g = W.group || groupOf(state.section);
+    return g + '|' + secsOf(g).map((s) => {
+      const rs = rows(s);
+      return s + ':' + rs.length + ':' + rs.map((r) => r['.id'] || '').join(',');
+    }).join('|');
+  }
+  function panelSig() {
+    const sec = W.section;
+    const rs = rows(sec);
+    return sec + '|' + W.q + '|' + W.chip + '|' + rs.length + ':' + rs.map((r) => JSON.stringify(r)).join('|');
+  }
+  function chartSig() {
+    const pts = wgTraffic().points;
+    if (pts.length < 2) return '';
+    const last = pts[pts.length - 1];
+    return pts.length + ':' + last.ts + ':' + last.rx + ':' + last.tx;
+  }
+  /* 局部刷新：KPI / 当前 tab-panel / 流量图各自按签名更新，未变则完全不碰 DOM。
+     返回 true 表示本次局部刷新处理完毕（无需整页回退）。 */
+  function softRefresh() {
+    const c = $('content');
+    if (!c) return false;
+    const groupNow = W.group || groupOf(state.section);
+
+    /* 1) KPI：配置数据签名未变则跳过 */
+    const cs = cfgSig();
+    if (cs !== W.softSig) {
+      W.softSig = cs;
+      syncVpnDerived();
+      let kpiHtml = null;
+      try {
+        kpiHtml = groupNow === 'vpn' ? vpnKpis() : groupNow === 'wireless' ? wirelessKpis() : groupNow === 'queue' ? queueKpis() : null;
+      } catch (e) { kpiHtml = null; }
+      if (kpiHtml) {
+        const kpisEl = c.querySelector('.kpis');
+        if (kpisEl) window.PageRuntime.patch(kpisEl, kpiHtml, { source: 'wvn:kpis', sig: cs });
+      }
+    }
+
+    /* 2) tab 内容：当前 panel 数据/搜索/筛选签名未变则跳过（保留滚动、展开、焦点） */
+    const ps = panelSig();
+    if (ps !== W.panelSig) {
+      try { repaintPanel(); } catch (e) { return false; }
+    }
+
+    /* 3) 流量图：采样点未变则跳过；变了也只替换 card，不重建整页 */
+    if (groupNow === 'vpn') {
+      const gs = chartSig();
+      if (gs !== W.chartSig) {
+        W.chartSig = gs;
+        const chartCard = Array.prototype.find.call(c.querySelectorAll('.card'), (el) => {
+          const h = el.querySelector('.card-title');
+          return h && /WireGuard 流量/.test(h.textContent);
+        });
+        if (chartCard) {
+          const wrap = document.createElement('div');
+          window.PageRuntime.patch(wrap, vpnChart(), { source: 'wvn:chart', keepFocus: false });
+          const fresh = wrap.firstElementChild;
+          if (fresh) chartCard.replaceWith(fresh);
+        }
+      }
+    }
+    return true;
   }
   async function write(sec, action, ids, values) {
     const body = { section: sec, action };
@@ -460,6 +568,19 @@
       else if (f.type === 'interface') {
         type = 'select'; options = W.interfaces.slice();
         if (raw && options.indexOf(String(raw)) < 0) options.unshift(String(raw));
+      } else if (f.type === 'profile-ref' || (sec === 'pppSecrets' && f.key === 'profile')) {
+        /* PPP 的 profile / default-profile 引用 /ppp/profile 的 name：统一改成真实配置模板下拉。
+           覆盖 PPP 账号、PPPoE/L2TP/PPTP/SSTP/OVPN 客户端与各服务端。
+           选项来自已加载的 pppProfiles，历史值不在列表时保留，避免编辑丢值。 */
+        const names = (W.data.pppProfiles || []).map((r) => String(r && r.name || '')).filter(Boolean);
+        if (names.length) {
+          options = uniq(names.slice());
+          /* 让 default 排首位：新建账号时默认套用系统默认模板，符合 RouterOS 习惯 */
+          const di = options.findIndex((n) => /^default$/i.test(n));
+          if (di > 0) options.unshift(options.splice(di, 1)[0]);
+          type = 'select';
+          if (raw && options.indexOf(String(raw)) < 0) options.unshift(String(raw));
+        }
       } else if (f.type === 'number') type = 'number';
       else if (f.type === 'password' || SECRET_KEYS.indexOf(f.key) >= 0) type = 'password';
       else if (f.type === 'textarea') type = 'textarea';
@@ -1290,7 +1411,7 @@
     const data = wgTraffic();
     const pts = data.points;
     if (pts.length < 2) {
-      return '<section class="card"><div class="card-head"><div><h2 class="card-title">' + esc(L('隧道流量 · 实时采样', 'Tunnel traffic · live')) + '</h2>' +
+      return '<section class="card"><div class="card-head"><div><h2 class="card-title">' + esc(L('WireGuard 流量 · 实时采样', 'WireGuard traffic · live')) + '</h2>' +
         '<div class="card-sub">' + esc(L('来自实时快照的 WireGuard 接口速率', 'WireGuard interface rates from live snapshots')) + '</div></div></div>' +
         '<div class="rail-body"><div class="notice blue">' + ic('pulse') + '<div>' + esc(L('正在采集接口速率，稍候即可看到会话内趋势。', 'Collecting interface rates; the session trend will appear shortly.')) + '</div></div></div></section>';
     }
@@ -1305,7 +1426,7 @@
     const secs = Math.max(1, Math.round((end - start) / 1000));
     const labels = [0, 0.25, 0.5, 0.75, 1].map((f) => '-' + Math.round(secs * (1 - f)) + 's').map((s) => s === '-0s' ? L('现在', 'now') : s);
     const grid = [TOP, 76, 136, 196, BOTTOM].map((yy) => '<line x1="0" y1="' + yy + '" x2="' + WIDTH + '" y2="' + yy + '" class="grid-line"/>').join('');
-    return '<section class="card"><div class="card-head"><div><h2 class="card-title">' + esc(L('隧道流量 · 实时采样', 'Tunnel traffic · live')) + '</h2>' +
+    return '<section class="card"><div class="card-head"><div><h2 class="card-title">' + esc(L('WireGuard 流量 · 实时采样', 'WireGuard traffic · live')) + '</h2>' +
       '<div class="card-sub">' + esc(data.names.join(' + ') + L(' 聚合 · 会话内 ', ' aggregate · session ') + secs + 's') + '</div></div>' +
       '<div class="legend"><span><i class="rx"></i>' + esc(L('下行', 'RX')) + '<b>' + esc(rateStr(last.rx)) + '</b></span><span><i class="tx"></i>' + esc(L('上行', 'TX')) + '<b>' + esc(rateStr(last.tx)) + '</b></span></div></div>' +
       '<div class="chart-body"><div class="chart-wrap tall"><svg class="area-chart" viewBox="0 0 ' + WIDTH + ' ' + HEIGHT + '" preserveAspectRatio="none" role="img" aria-label="' + esc(L('隧道实时速率', 'Live tunnel rates')) + '">' +
@@ -1419,11 +1540,11 @@
     /* 在线用户：rows('pppActive') 已合并 PPP 会话 + 近期握手的 WG 在线对端，直接取数即可 */
     const onlineUsers = active.length;
     return [
-      kpiCard('lock', 'violet', L('隧道接口', 'Tunnels'), String(wg.length),
+      kpiCard('lock', 'violet', L('WG 隧道', 'WG tunnels'), String(wg.length),
         statusDot(wgOn > 0, L('已启用', 'Enabled'), L('已启用', 'Enabled')),
         'WireGuard ' + wg.length,
         L('真实接口配置', 'Live interface config')),
-      kpiCard('conn', 'green', L('对端', 'Peers'), String(peers.length),
+      kpiCard('conn', 'green', L('WG 对端', 'WG peers'), String(peers.length),
         statusDot(peers.filter(isOn).length > 0, L('已配置', 'Configured'), L('已配置', 'Configured')),
         WG_PEER_LABEL(),
         L('来自 WG peers', 'From WG peers')),
@@ -1533,9 +1654,24 @@
         kvRow(L('状态', 'Status'), isOn(first) ? L('启用', 'Enabled') : L('禁用', 'Disabled')) + '</div>'
       : emptyBox('lock', L('暂无 WireGuard 接口', 'No WireGuard interfaces'));
 
-    const peerBody = peers.length
-      ? peers.slice(0, 5).map((p) => kvRow(String(p.name || '—'), endpointText(p) || String(p['allowed-address'] || '—'), 'mono')).join('')
-      : emptyBox('conn', L('暂无 WG 对端', 'No WG peers'));
+    const pppSvcDefs = [
+      [L('L2TP 服务端', 'L2TP server'), 'l2tpServers', '1701'],
+      [L('PPTP 服务端', 'PPTP server'), 'pptpServers', '1723'],
+      [L('SSTP 服务端', 'SSTP server'), 'sstpServers', ''],
+      [L('OVPN 服务端', 'OVPN server'), 'ovpnServers', ''],
+    ];
+    let svcOn = 0, svcTotal = 0;
+    const pppSvcBody = pppSvcDefs.map(([label, sid, defPort]) => {
+      const rs = rows(sid), on = rs.filter(isOn).length;
+      svcOn += on; svcTotal += rs.length;
+      const ports = uniq(rs.map((r) => r.port || defPort).filter(Boolean));
+      const val = rs.length
+        ? on + ' / ' + rs.length + ' ' + L('启用', 'on') + (ports.length ? ' · ' + ports.join(', ') : '')
+        : L('未配置', 'None');
+      return kvRow(label, val, 'mono');
+    }).join('') +
+      kvRow(L('PPPoE 拨号', 'PPPoE dial-up'), rows('pppoeClients').length + ' ' + L('条', 'links')) +
+      kvRow(L('PPP 账号', 'PPP accounts'), String(secrets.length));
 
     const tlBody = active.length
       ? '<div class="timeline">' + active.slice(0, 4).map((r) => '<div class="tl-item"><span class="tl-dot"></span><div><b>' +
@@ -1555,8 +1691,8 @@
       miniCard(first ? String(first.name || 'WireGuard') : L('WireGuard 隧道', 'WireGuard tunnel'),
         first && first.comment ? String(first.comment) : L('主用隧道接口', 'Primary tunnel'), spotBody,
         first ? '<span class="badge ' + (isOn(first) ? 'allow' : 'neutral') + '">' + esc(isOn(first) ? L('已启用', 'Enabled') : L('已禁用', 'Disabled')) + '</span>' : ''),
-      miniCard(L('对端配置', 'Peer configuration'), L('端点 / 允许网段', 'Endpoint / allowed address'), peerBody,
-        '<span class="badge neutral">' + esc(peers.length + ' ' + L('个对端', 'peers')) + '</span>'),
+      miniCard(L('PPP 服务状态', 'PPP service status'), L('各协议服务端与拨号', 'Servers and dial-up'), pppSvcBody,
+        '<span class="status"><span class="dot ' + (svcOn ? 'is-green' : 'is-muted') + '"></span>' + esc(svcOn + ' / ' + svcTotal + ' ' + L('启用', 'on')) + '</span>'),
       miniCard(L('在线会话', 'Active sessions'), L('实时在线会话', 'Live sessions'), tlBody,
         '<span class="status"><span class="dot ' + (active.length ? 'is-green' : 'is-muted') + '"></span>' + esc(active.length + ' ' + L('在线', 'online')) + '</span>'),
       miniCard(L('配置检查', 'Configuration check'), L('隧道与账号状态', 'Tunnels and accounts'), checkBody,
@@ -1622,7 +1758,9 @@
 
   /* ---------- 页面骨架 ---------- */
   function tabsHtml(secs) {
-    return '<div class="panel-tabs" data-tabs>' + secs.map((s) =>
+    const hasSchema = !!(state.schema && state.schema.sections);
+    const list = hasSchema ? secs.filter((s) => !!sectionDef(s)) : secs;
+    return '<div class="panel-tabs" data-tabs>' + list.map((s) =>
       '<button class="panel-tab ' + (s === W.section ? 'on' : '') + '" type="button" data-act="wv-tab" data-tab="' + s + '">' +
       esc(tabLabel(s)) + '<span class="pt-count">' + (s === 'queueRules' ? queueRuleRows().length : rows(s).length) + '</span></button>').join('') + '</div>';
   }
@@ -1720,35 +1858,35 @@
       '<div class="span4 rail">' + wirelessRail() + '</div></div>';
   }
   function vpnHtml() {
-    const wg = rows('wireguard'), peers = rows('wgPeers'), secrets = rows('pppSecrets'), active = rows('pppActive');
+    const wg = rows('wireguard'), peers = rows('wgPeers'), secrets = rows('pppSecrets');
     const wgOn = wg.filter(isOn).length;
     const ports = uniq(wg.map((r) => r['listen-port']).filter(Boolean));
-    return pageHead(L('VPN', 'VPN'),
-      esc(L('主路由', 'Main router')) + '<span class="sep"></span>WireGuard · PPP' +
+    return pageHead(L('PPP / VPN', 'PPP / VPN'),
+      esc(L('主路由', 'Main router')) + '<span class="sep"></span>WireGuard · PPPoE · L2TP · PPTP · SSTP · OVPN' +
       '<span class="sep"></span>' + wg.length + ' ' + esc(L('条隧道', 'tunnels')) +
       '<span class="sep"></span>' + peers.length + ' ' + esc(L('个对端', 'peers')),
       headActions(false)) +
       '<div class="grid align-start">' +
       '<div class="kpis">' + vpnKpis() + '</div>' +
       '<div class="span8 wv-main-stack">' +
-      '<section class="card"><div class="card-head"><div><h2 class="card-title">' + esc(L('VPN 隧道', 'VPN tunnels')) + '</h2>' +
-      '<div class="card-sub">' + esc('WireGuard · PPP · ' + wg.length + L(' 条隧道', ' tunnels') + ' · ' + peers.length + L(' 个对端', ' peers')) + '</div></div>' +
+      '<section class="card"><div class="card-head"><div><h2 class="card-title">' + esc(L('连接概览', 'Connections overview')) + '</h2>' +
+      '<div class="card-sub">' + esc('WireGuard · PPPoE · L2TP · PPTP · SSTP · OVPN · ' + wg.length + L(' 条隧道', ' tunnels') + ' · ' + peers.length + L(' 个对端', ' peers')) + '</div></div>' +
       '<div style="display:flex;align-items:center;gap:10px"><span class="status"><span class="dot ' + (wgOn ? 'is-green' : 'is-muted') + '"></span>' + esc(wgOn + ' ' + L('条已启用', 'enabled')) + '</span>' + wvMenuBtn() + '</div></div>' +
       (function () {
-        /* 摘要条：主角在线用户数（PPP 会话 + 近期握手 WG 对端），
-           进度条按 PPP / WireGuard 构成，徽章隧道数，尾注对端数+PPP 账号数。 */
-        const online = active.length;
-        const wgOnline = active.filter((r) => r.service === 'WireGuard').length;
-        const pppOnline = online - wgOnline;
-        const denom = online || 1;
-        const pppPct = (pppOnline / denom * 100).toFixed(1), wgPct = (wgOnline / denom * 100).toFixed(1);
-        return '<div class="bw-summary"><div class="usage-summary"><b>' + online + '</b><span>' + esc(L('位在线用户', 'active users')) + '</span>' +
-          '<span class="badge info" style="margin-left:auto">' + wg.length + ' ' + esc(L('条隧道', 'tunnels')) + '</span></div>' +
+        /* 摘要条：主角为已启用隧道/服务数，占比条按 WireGuard 与 PPP 类服务拆分，
+           徽章给隧道数与 PPP 服务数，尾注给监听端口与启用状态。 */
+        const s = window.PageRuntime.derived.vpnServiceSummary.value;
+        const pppSvcOn = s.pppOn, enabled = s.enabled;
+        const pppPct = s.pppPct, wgPct = s.wgPct;
+        return '<div class="bw-summary"><div class="usage-summary"><b>' + enabled + '</b><span>' + esc(L('个已启用服务', 'enabled services')) + '</span>' +
+          '<span class="badge info" style="margin-left:auto">' + wg.length + ' ' + esc(L('条隧道', 'tunnels')) + ' · ' + pppSvcOn + ' ' + esc(L('个 PPP 服务', 'PPP services')) + '</span></div>' +
           '<div class="usage-bar" style="height:7px;margin:10px 0 8px"><i style="width:' + pppPct + '%;background:var(--v2-accent)"></i><i style="width:' + wgPct + '%;background:var(--v2-teal)"></i></div>' +
-          '<div class="bw-legend"><span><i style="background:var(--v2-accent)"></i>PPP <b>' + pppOnline + '</b></span>' +
-          '<span><i style="background:var(--v2-teal)"></i>WireGuard <b>' + wgOnline + '</b></span>' +
+          '<div class="bw-legend"><span><i style="background:var(--v2-teal)"></i>WireGuard <b>' + wgOn + '</b></span>' +
+          '<span><i style="background:var(--v2-accent)"></i>PPP ' + esc(L('服务', 'services')) + ' <b>' + pppSvcOn + '</b></span>' +
           '<span style="margin-left:auto">' + peers.length + ' ' + esc(L('个对端', 'peers')) + ' · ' + secrets.length + ' ' + esc(L('个 PPP 账号', 'PPP secrets')) + '</span></div>' +
-          '<div class="sub-note" style="margin-top:10px">' + esc(L('监听端口', 'Listen port') + ' ' + (ports.join(' · ') || '—') + ' · ' + (wgOn ? L('隧道已启用', 'Tunnels enabled') : L('未启用', 'Disabled'))) + '</div></div>';
+          '<div class="sub-note" style="margin-top:10px">' + esc(L('监听端口', 'Listen port') + ' ' + (ports.join(' · ') || '—') + ' · ' +
+            (wgOn ? L('隧道已启用', 'Tunnels enabled') : L('隧道未启用', 'Tunnels disabled')) + ' · ' +
+            (pppSvcOn ? L('PPP 服务已启用', 'PPP services enabled') : L('PPP 服务未配置', 'No PPP services'))) + '</div></div>';
       })() +
       tabsHtml(VPN_SECS) +
       '<div class="tab-panel on" data-panel="' + W.section + '">' + panelBody(W.section) + '</div>' +
@@ -1812,25 +1950,22 @@
   function repaintPanel() {
     const host = document.querySelector('.ui-v2 .content.pg-wvn .tab-panel');
     if (!host) return;
-    host.innerHTML = panelBody(W.section);
+    window.PageRuntime.patch(host, panelBody(W.section), { source: 'wvn:panel', sig: panelSig() });
     bindSearch();
-  }
-  function scrollActiveTab() {
-    const bar = document.querySelector('.ui-v2 .content.pg-wvn .panel-tabs');
-    const on = bar && bar.querySelector('.panel-tab.on');
-    if (!bar || !on || bar.scrollWidth <= bar.clientWidth || W.scrolledTab === W.section) return;
-    /* 分类较多：切换时把当前 tab 居中，后面的分类随之进入可视区；定时刷新不重复滚动 */
-    W.scrolledTab = W.section;
-    const br = bar.getBoundingClientRect(), or = on.getBoundingClientRect();
-    bar.scrollLeft = Math.max(0, bar.scrollLeft + (or.left - br.left) - (br.width - or.width) / 2);
+    /* 签名基线随实际重绘同步，避免 soft 刷新误判为"数据变化"而重复重绘闪烁 */
+    W.panelSig = panelSig();
   }
   function paint() {
     const c = $('content');
     if (!c || !groupOf(state.section)) return;
     c.className = 'content dash pg-wvn';
-    c.innerHTML = html();
+    syncVpnDerived();
+    window.PageRuntime.patch(c, html(), { source: 'wvn:paint' });
     bindSearch();
-    scrollActiveTab();
+    /* 整页重建后同步签名基线：下一次 soft 刷新只在数据真变时才更新 */
+    W.softSig = cfgSig();
+    W.panelSig = panelSig();
+    W.chartSig = chartSig();
   }
 
   /* 导出真实数据 CSV */
@@ -1940,7 +2075,12 @@
       W.group = groupOf(state.section); W.section = state.section;
       paint(); loadAll(false);
     }
-    setInterval(() => { if (ALL_SECS.indexOf(state.section) >= 0 && !document.hidden && !(window.__uiShouldDeferRefresh && window.__uiShouldDeferRefresh())) loadAll(true); }, 6000);
+    window.PageRuntime.register({
+      id: 'wirelessVpn',
+      sections: ALL_SECS,
+      defer: true,
+      poll: { interval: 6000, run: (ctx) => loadAll(true, true, ctx) }
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
 })();
