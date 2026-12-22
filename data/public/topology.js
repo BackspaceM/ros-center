@@ -991,6 +991,9 @@
   }
 
   const zeroRate = { rxBps: 0, txBps: 0 };
+  /* 被多个节点共用的接口（典型：bridge1 下挂所有终端）携带的是整口总速率，
+     绝不能当作单个设备的速率，否则关闭按 IP 测速后所有节点会显示同一串数字。 */
+  let sharedIfaces = new Set();
   function isDescendantOf(childId, ancestorId) {
     let cur = map.get(childId); const guard = new Set();
     while (cur && cur.parent && !guard.has(cur.id)) {
@@ -1009,7 +1012,7 @@
       return ipRates.get('id:' + n.id) || ipRates.get(String(n.ip || '').trim()) || zeroRate;
     }
     for (const key of [n.iface, n.parentPort]) {
-      const k = String(key || '').trim(); if (!k) continue;
+      const k = String(key || '').trim(); if (!k || sharedIfaces.has(k)) continue;
       const r = rates.get(k);
       if (r && (r.rxBps || r.txBps)) return r;
     }
@@ -1041,6 +1044,7 @@
 
   function draw() {
     const stage = $('topoStage'); if (!stage || !data || !pos.size) return;
+    syncRateMaps();
     const links = [], nodeHtml = [];
     for (const n of nodes) {
       const parent = n.parent && map.get(n.parent);
@@ -1439,6 +1443,15 @@
       if (r.id) ipRates.set('id:' + r.id, rate);
       if (r.ip) ipRates.set(String(r.ip), rate);
     }
+    /* 统计每个接口被几个节点引用：>=2 即为共享口（如 bridge1），禁用其作为单设备速率回退 */
+    const ref = new Map();
+    for (const n of allNodes()) {
+      for (const k of [n.iface, n.parentPort]) {
+        const key = String(k || '').trim(); if (!key) continue;
+        ref.set(key, (ref.get(key) || 0) + 1);
+      }
+    }
+    sharedIfaces = new Set([...ref].filter(([, c]) => c > 1).map(([k]) => k));
   }
   if (!window.__topoRateBound) {
     window.__topoRateBound = true;

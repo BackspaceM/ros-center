@@ -133,7 +133,8 @@ const V2_RANGE_META = {
 };
 
 function v2ChartPoints() {
-  if (v2Range === '6m') return (state.points || []).slice(-61).map((p) => ({ ts: v2Num(p.ts), rx: v2Num(p.rx), tx: v2Num(p.tx) }));
+  /* 后端每秒采样、前端保留 360 点（6 分钟）；取满 360 点才能让 X 轴跨度与标题「最近 6 分钟」一致 */
+  if (v2Range === '6m') return (state.points || []).slice(-361).map((p) => ({ ts: v2Num(p.ts), rx: v2Num(p.rx), tx: v2Num(p.tx) }));
   if (v2Hist.range === v2Range && Array.isArray(v2Hist.points)) return v2Hist.points;
   return [];
 }
@@ -248,10 +249,13 @@ function v2Chart() {
     return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   };
   const chartLabel = (i) => (v2Range === '24h' ? clock(points[i].ts) : fmtAgo(Math.round((n - 1 - i) * stepSec)));
-  const labels = mobile
-    ? [[0, chartLabel(0)], [Math.floor(n / 2), chartLabel(Math.floor(n / 2))], [n - 1, v2Range === '24h' ? chartLabel(n - 1) : '现在']]
-    : [[0, chartLabel(0)], [Math.floor(n / 4), chartLabel(Math.floor(n / 4))],
-       [Math.floor(n / 2), chartLabel(Math.floor(n / 2))], [Math.floor(n * 3 / 4), chartLabel(Math.floor(n * 3 / 4))], [n - 1, v2Range === '24h' ? chartLabel(n - 1) : '现在']];
+  /* 6m 用等分 2 分钟的 4 个刻度（-6/-4/-2/现在），避免按 1/4 等分得 1.5 分钟
+     再经 Math.round 舍成 -6/-5/-3/-2 这种忽大忽小的间隔；其余档位维持原分布。 */
+  const slots = mobile ? [0, 0.5, 1] : (v2Range === '6m' ? [0, 1 / 3, 2 / 3, 1] : [0, 0.25, 0.5, 0.75, 1]);
+  const labels = slots.map((r) => {
+    const i = Math.round(r * (n - 1));
+    return [i, r === 1 && v2Range !== '24h' ? '现在' : chartLabel(i)];
+  });
   labels.forEach(([i, label]) => {
     const t = document.createElementNS(V2NS, 'text');
     t.setAttribute('x', x(i)); t.setAttribute('y', H - 6);

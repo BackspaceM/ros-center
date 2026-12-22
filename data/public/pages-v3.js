@@ -2992,6 +2992,48 @@
           </div>
         </section>`;
   }
+  /* 商业授权状态卡：登录后展示机器码/套餐/到期，便于离线续期。
+     数据一次拉取（会话内不会变），卡片结构固定，仅用 PageRuntime.patch 替换内容区。 */
+  const LIC = { at: 0, data: null };
+  function licenseCardInner() {
+    const d = LIC.data || {};
+    const tierName = { standard: L('标准版', 'Standard'), pro: L('专业版', 'Pro'), enterprise: L('企业版', 'Enterprise') }[d.tier] || (d.tier || '—');
+    const licensed = d.licensed === true;
+    const badge = licensed
+      ? `<span class="status ok">${ic('check')}${esc(L('已授权', 'Activated'))}</span>`
+      : `<span class="status">${esc(L('未授权', 'Not activated'))}</span>`;
+    return `<div class="card-head"><div><h2 class="card-title">${esc(L('授权许可', 'License'))}</h2>
+        <div class="card-sub">${esc(L('离线许可证 · 机器码绑定', 'Offline license · machine-bound'))}</div></div>${badge}</div>
+      <div style="padding:0 18px 18px">
+        <div style="font-size:11px;color:var(--v2-faint);margin-bottom:5px">${esc(L('机器码', 'Machine ID'))}</div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+          <code style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px">${esc(d.machineId || '—')}</code>
+          <button class="btn sm" type="button" data-act="lic-copy">${esc(L('复制', 'Copy'))}</button>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;padding:6px 0;border-top:1px solid var(--v2-line)"><span style="color:var(--v2-faint)">${esc(L('套餐', 'Tier'))}</span><b>${esc(tierName)}</b></div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;padding:6px 0"><span style="color:var(--v2-faint)">${esc(L('到期', 'Expires'))}</span><b>${esc(d.expire || '—')}</b></div>
+        ${d.note ? `<div style="display:flex;justify-content:space-between;font-size:12px;padding:6px 0"><span style="color:var(--v2-faint)">${esc(L('备注', 'Note'))}</span><b>${esc(d.note)}</b></div>` : ''}
+        <p style="font-size:11px;color:var(--v2-faint);line-height:1.6;margin:10px 0 0">${esc(L('续期时把机器码发给管理员，拿到新许可证后在登录页导入即可。', 'For renewal, send the machine ID to your administrator and import the new license on the sign-in page.'))}</p>
+      </div>`;
+  }
+  function licenseCardShell() {
+    return `<section class="card" id="pgLicenseCard"><div id="pgLicenseInner"></div></section>`;
+  }
+  function loadLicenseCard() {
+    api('/api/license/status').then((d) => {
+      LIC.data = d || {}; LIC.at = Date.now();
+      const inner = $('pgLicenseInner');
+      if (inner && state.section === 'webuiSettings') PageRuntime.patch(inner, licenseCardInner());
+      const copy = document.querySelector('#pgLicenseCard [data-act="lic-copy"]');
+      const mid = (LIC.data && LIC.data.machineId) || '';
+      if (copy) copy.onclick = () => {
+        const ta = document.createElement('textarea'); ta.value = mid;
+        ta.style.cssText = 'position:fixed;left:-9999px;opacity:0'; document.body.appendChild(ta);
+        ta.focus(); ta.select(); try { document.execCommand('copy'); } catch (e) {} ta.remove();
+        UI.toast(L('机器码已复制', 'Machine ID copied'), 'success');
+      };
+    }).catch(() => {});
+  }
   function webuiSettingsHtml() {
     const head = window.webuiHubHead ? window.webuiHubHead('webuiSettings', {
       meta: '',
@@ -3012,8 +3054,8 @@
         ${auditStreamCardHtml()}
       </div>
       <div class="span4 rail pg-webui-rail">
+        ${licenseCardShell()}
         ${webuiSecurityCardHtml()}
-        ${window.updatesCardHtml ? window.updatesCardHtml('', true) : ''}
       </div>
     </div>`;
   }
@@ -3026,7 +3068,7 @@
     const detail = c.querySelector('.pg-webui-detail');
     if (detail) detail.addEventListener('toggle', () => { WEBUI.detailOpen = detail.open; });
     bindNotifyInline();
-    if (typeof window.updatesMount === 'function') window.updatesMount();
+    loadLicenseCard();
   }
   function bindNotifyInline() {
     const card = $('pgNotifyBody') || document.querySelector('.pg-notify-card');

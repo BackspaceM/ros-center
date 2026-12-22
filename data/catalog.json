@@ -7399,6 +7399,21 @@
       "virtual": true
     },
     {
+      "id": "about",
+      "group": "webui",
+      "path": null,
+      "fields": [],
+      "title": {
+        "zh": "关于",
+        "en": "About"
+      },
+      "toggle": false,
+      "writable": false,
+      "columns": [],
+      "virtual": true,
+      "icon": "info"
+    },
+    {
       "id": "webuiBackup",
       "group": "system",
       "path": null,
@@ -16390,6 +16405,21 @@
         "running",
         "disabled"
       ]
+    },
+    "about": {
+      "id": "about",
+      "group": "webui",
+      "path": null,
+      "fields": [],
+      "title": {
+        "zh": "关于",
+        "en": "About"
+      },
+      "toggle": false,
+      "writable": false,
+      "columns": [],
+      "virtual": true,
+      "icon": "info"
     }
   }
 }

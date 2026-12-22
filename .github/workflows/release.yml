@@ -262,3 +262,37 @@ jobs:
             gh release create "$TAG" --title "ROS Center $TAG" --notes-file /tmp/notes.md --target "$GITHUB_SHA" dist/*
           fi
           gh release view "$TAG" --json tagName,url,assets --jq '.tagName, .url, (.assets[].name)'
+      - name: Notify Telegram channel
+        # 频道未建或未配置 secret 时自动跳过，不影响发布；Telegram 故障也不阻断流程。
+        continue-on-error: true
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TG_TOKEN}" ] || [ -z "${TG_CHAT}" ]; then
+            echo "Telegram secrets not configured; skipping notification."
+            exit 0
+          fi
+          URL="https://github.com/${REPO}/releases/tag/${TAG}"
+          MESSAGE=$(printf '*ROS Center %s 已发布*\n\n查看更新说明与下载：\n%s' "${TAG}" "${URL}")
+          python3 - "${TG_TOKEN}" "${TG_CHAT}" "${MESSAGE}" <<'PY'
+          import json, sys, urllib.request
+          token, chat, text = sys.argv[1], sys.argv[2], sys.argv[3]
+          payload = json.dumps({
+              "chat_id": chat,
+              "text": text,
+              "parse_mode": "Markdown",
+              "disable_web_page_preview": False,
+          }).encode("utf-8")
+          req = urllib.request.Request(
+              "https://api.telegram.org/bot%s/sendMessage" % token,
+              data=payload, headers={"Content-Type": "application/json"})
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              result = json.load(resp)
+          if not result.get("ok"):
+              raise SystemExit("Telegram API error: %s" % result)
+          print("Telegram notification sent to", chat)
+          PY

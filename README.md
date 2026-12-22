@@ -3,6 +3,8 @@
 [English](README_EN.md) · 轻量、零运行时依赖的 RouterOS 多设备管理中心：实时流量、拓扑、分类配置、快速配置、备份还原。通过 RouterOS API（8728/8729）读写，无需在路由器安装脚本或容器。
 
 > **v1.1.44 及之前为 Node.js 版本；从 v2.0.0 起改用 Go 语言重写**，单二进制、无需 Node 运行时，桌面版与 Docker 镜像同源。
+>
+> 社区：[GitHub](https://github.com/BackspaceM/ros-center) · [Gitee](https://gitee.com/backspace613/MikroTikPatch) · [Telegram 频道](https://t.me/ros_center) · [Telegram 群组](https://t.me/c/5356650211) · [Telegram 机器人](https://t.me/ros_center_bot)（新版本发布自动推送）
 
 ## 界面预览
 
@@ -28,6 +30,9 @@
 - **快速配置**：一键配置上网，进阶模板含多 WAN、VLAN + SSID、源 NAT、自动重拨、分组 Socks 出口、DDNS 等
 - **备份还原**：一键备份 / 还原 WebUI 设置与 RouterOS 完整配置
 - **双语与主题**：中英一键切换，多套配色与浅色/深色/跟随系统
+- **版本更新与通知**：服务端每 24 小时自动检查更新，更新需手动确认，支持 HTTP 代理；新版本发布自动推送到 Telegram 频道
+- **关于与社区**：面板内「UI → 关于」集中展示版本状态、源码仓库与社区入口
+- **商业授权**：Ed25519 离线签名激活，机器码绑定 `data` 卷持久 ID，按套餐（Standard / Pro / Enterprise）裁剪能力；升级镜像或重建容器无需重新激活
 - **安全**：首次安装注册管理员（无默认账号），会话登录，凭据 AES-256-GCM 落盘，SQLite 存储
 
 ## WebUI API
@@ -44,7 +49,12 @@ curl -O https://raw.githubusercontent.com/BackspaceM/ros-center/main/docker-comp
 mkdir -p data && docker compose up -d
 ```
 
-打开 `http://<宿主机IP>:10086`，首次访问创建管理员账户，然后在「设备与固件」添加 RouterOS。
+打开 `http://<宿主机IP>:10086`：
+
+1. **授权激活**：首次访问显示授权页，复制页面上的机器码，向管理员获取对应机器码的 License 文本，粘贴后点击「激活」。离线环境同样可用，激活后进入管理员注册。
+2. **创建管理员**：首次注册管理员账户（无默认账号），然后在「设备与固件」添加 RouterOS。
+
+机器码保存在 `data/secret/machine-id`，随 `data` 卷持久化。整体备份/恢复 `data` 目录或重建容器（沿用同一数据卷）无需重新激活；更换数据卷或迁移环境需重新签发 License。
 
 桌面版（macOS / Windows / Linux 单文件，无终端黑框）见 [Releases](https://github.com/BackspaceM/ros-center/releases)。解压后直接运行，程序会在本机启动服务并打开浏览器。
 
@@ -107,6 +117,6 @@ data/
 
 内置流量识别（DPI）的应用规则库与分类结构参考了 [suyijun8182/ros-dpi](https://github.com/suyijun8182/ros-dpi)，并兼容其 `apps.yaml` / `apps_v2fly.yaml` 聚合规则库格式。仓库 `data/rules/` 中的规则库文件源自该项目（MIT 许可），在此表示感谢。
 
-## 许可
+## 许可与授权
 
-MIT
+源码以 MIT 许可公开；官方预编译发行版与 Docker 镜像采用商业授权，需使用与本机 `data` 卷机器码匹配的 License 激活后方可使用。授权为离线 Ed25519 签名，公钥内置于程序，签发私钥不随仓库分发。如需商用授权或续期，请通过 [GitHub Issues](https://github.com/BackspaceM/ros-center/issues) 或 Telegram 联系作者。

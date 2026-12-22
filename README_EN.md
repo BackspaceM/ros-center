@@ -3,6 +3,8 @@
 [中文](README.md) · A lightweight, dependency-free RouterOS multi-device control center: live traffic, topology, categorized config, quick setup and backup/restore. It talks to RouterOS over API (8728/8729); no scripts or containers are needed on the router.
 
 > **v1.1.44 and earlier were Node.js. Starting with v2.0.0 the project is rewritten in Go** — a single binary with no Node runtime. Desktop builds and the Docker image share the same source.
+>
+> Community: [GitHub](https://github.com/BackspaceM/ros-center) · [Gitee](https://gitee.com/backspace613/MikroTikPatch) · [Telegram channel](https://t.me/ros_center) · [Telegram group](https://t.me/c/5356650211) · [Telegram bot](https://t.me/ros_center_bot) (release notifications are posted automatically)
 
 ## Screenshots
 
@@ -26,6 +28,9 @@ More screenshots: [docs/screenshots](docs/screenshots).
 - **Quick setup**: one-click internet setup; advanced templates for multi-WAN, VLAN + SSID, source NAT, auto re-dial, grouped SOCKS, DDNS and more
 - **Backup & restore**: one-click backup/restore of WebUI settings and full RouterOS config
 - **Bilingual & themes**: Chinese/English toggle, multiple colour schemes and light/dark/system modes
+- **Updates & notifications**: server-side automatic check every 24 hours, manual confirmation required to apply, optional HTTP proxy; release notices are pushed to the Telegram channel
+- **About & community**: in-app "UI → About" page with version status, source repositories and community links
+- **Commercial licensing**: offline Ed25519 signature activation, machine ID bound to the persistent ID on the `data` volume, capability tiers (Standard / Pro / Enterprise); upgrading the image or recreating the container keeps the activation
 - **Security**: first-run administrator registration (no default account), session login, credentials encrypted with AES-256-GCM, SQLite storage
 
 ## WebUI API
@@ -40,7 +45,12 @@ curl -O https://raw.githubusercontent.com/BackspaceM/ros-center/main/docker-comp
 mkdir -p data && docker compose up -d
 ```
 
-Open `http://<host-ip>:10086`, create the first administrator, then add your RouterOS under "Devices & firmware".
+Open `http://<host-ip>:10086`:
+
+1. **Activate your license**: the first visit shows the license gate. Copy the machine code displayed there, request a matching License from the administrator, paste it and click "Activate". Activation works fully offline, then continues to administrator registration.
+2. **Create the administrator**: no default account — register the first admin, then add your RouterOS under "Devices & firmware".
+
+The machine code is stored in `data/secret/machine-id` and persists with the `data` volume. Backing up/restoring the whole `data` directory or recreating the container with the same volume keeps the activation; switching to a new data volume or migrating the environment requires a re-issued License.
 
 Desktop builds for macOS / Windows / Linux (single binary, no terminal window) are on [Releases](https://github.com/BackspaceM/ros-center/releases). Unzip and run — it starts a local service and opens your browser.
 
@@ -103,6 +113,6 @@ If a source file under `libraries/` is deleted on the host, entries remain in th
 
 The built-in DPI application signatures and category structure were inspired by [suyijun8182/ros-dpi](https://github.com/suyijun8182/ros-dpi), whose aggregated `apps.yaml` / `apps_v2fly.yaml` rule format is also supported. The rule files under `data/rules/` come from that project (MIT license). Thanks to the author.
 
-## License
+## License & activation
 
-MIT
+The source code is published under the MIT license; official pre-built binaries and Docker images use commercial licensing and require a License matching the machine ID of your `data` volume. Licenses are offline Ed25519 signatures, the public key is compiled into the binary, and the signing private key is never distributed with the repository. For commercial licensing or renewal, contact the author via [GitHub Issues](https://github.com/BackspaceM/ros-center/issues) or Telegram.

@@ -833,5 +833,9 @@ window.autoRefreshPage = async function () {
   } catch (e) { /* 静默保留上一次真实数据 */ }
 };
 
-/* 所有脚本就绪后启动 */
-boot();
+/* 所有脚本就绪后启动。
+   注意：本文件虽然叫 config.js，但 index.html 里 nav-hub.js / about.js / shell-v2.js 排在其后。
+   若这里同步 boot()，首屏会先用 app.js 的旧 buildNav 画一遍侧栏，等 nav-hub.js 覆盖后
+   再画新版，中间闪出空白（结构跳变）。延后到同步脚本全部执行完，确保覆盖生效后只画一次。 */
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => boot(), { once: true });
+else setTimeout(boot, 0);

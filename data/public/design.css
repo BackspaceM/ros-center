@@ -285,6 +285,8 @@ html[data-scheme="dark"] .ui-v2 .moon-ico{display:block}
     box-shadow:var(--v2-shadow-card);min-width:0;
   }
 .ui-v2 .content.dash .card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px 0}
+.ui-v2 .content.dash .card-head-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.ui-v2 .content.dash .card-head-actions .btn{height:28px;padding:0 10px;font-size:10.5px}
 .ui-v2 .content.dash .card-title{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-.1px}
 .ui-v2 .content.dash .card-sub{margin-top:2px;font-size:11.5px;color:var(--v2-faint)}
 .ui-v2 .content.dash .link{
@@ -509,6 +511,74 @@ html[data-scheme="dark"] .ui-v2 .if-badge.br{color:var(--v2-teal)}
       0%,70%,100%{box-shadow:0 0 0 0 var(--v2-green-soft)}
       35%{box-shadow:0 0 0 4px var(--v2-green-soft)}
     }}
+/* 关于页 · Hero / 源码社区 */
+.ui-v2 .content.dash.pg-about .ab-grid{margin-top:2px}
+.ui-v2 .content.dash.pg-about .ab-main,.ui-v2 .content.dash.pg-about .ab-rail{display:flex;flex-direction:column;gap:14px}
+.ui-v2 .content.dash.pg-about .ab-card .card-head{padding-bottom:14px}
+.ui-v2 .content.dash.pg-about .ab-hero{
+    position:relative;overflow:hidden;border:1px solid var(--v2-line);border-radius:12px;
+    background:linear-gradient(135deg,rgba(59,130,246,.10),rgba(124,58,237,.08) 58%,var(--v2-surface-2));
+    padding:18px 20px 20px;
+  }
+.ui-v2 .content.dash.pg-about .ab-hero-actions{position:absolute;top:14px;right:16px;display:flex;gap:8px}
+.ui-v2 .content.dash.pg-about .ab-hero-inner{display:flex;align-items:center;gap:18px;padding:12px 0 14px}
+.ui-v2 .content.dash.pg-about .ab-hero-logo{
+    width:68px;height:68px;flex:0 0 68px;border-radius:16px;display:block;
+    box-shadow:0 8px 24px rgba(37,99,235,.22);
+  }
+.ui-v2 .content.dash.pg-about .ab-hero-copy{min-width:0;flex:1}
+.ui-v2 .content.dash.pg-about .ab-hero-title{
+    margin:0;font-size:24px;font-weight:700;letter-spacing:-.5px;color:var(--v2-ink);line-height:1.2;
+  }
+.ui-v2 .content.dash.pg-about .ab-hero-slogan{margin:5px 0 0;font-size:12.5px;color:var(--v2-ink-2)}
+.ui-v2 .content.dash.pg-about .ab-hero-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.ui-v2 .content.dash.pg-about .ab-pill{
+    font-size:10px;color:var(--v2-ink-2);background:var(--v2-surface-2);border:1px solid var(--v2-line);
+    border-radius:999px;padding:3px 9px;
+  }
+.ui-v2 .content.dash.pg-about .ab-hero-desc{
+    margin:0;padding-top:14px;border-top:1px solid var(--v2-line-soft);
+    font-size:12px;line-height:1.8;color:var(--v2-muted);
+  }
+@media (max-width:720px){
+  .ui-v2 .content.dash.pg-about .ab-hero-actions{position:static;margin-bottom:10px}
+  .ui-v2 .content.dash.pg-about .ab-hero-inner{gap:12px;padding:0 0 12px}
+  .ui-v2 .content.dash.pg-about .ab-hero-logo{width:52px;height:52px;flex-basis:52px}
+}
+.ui-v2 .content.dash.pg-about .ab-intro-body{padding:4px 18px 18px}
+.ui-v2 .content.dash.pg-about .ab-intro-body>p{margin:2px 0 16px;font-size:12px;line-height:1.8;color:var(--v2-muted)}
+/* 关于页 · 品牌瓷砖（GitHub / Gitee / Telegram），替代长列表，匹配仪表盘卡片风格 */
+.ui-v2 .content.dash.pg-about .ab-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ui-v2 .content.dash.pg-about .ab-tile{
+    position:relative;min-width:0;border:1px solid var(--v2-line);border-radius:12px;
+    background:var(--v2-surface-2);transition:border-color .15s ease,background .15s ease,transform .15s ease;
+  }
+.ui-v2 .content.dash.pg-about .ab-tile:hover{border-color:var(--v2-line-soft);background:var(--v2-surface-3);transform:translateY(-1px)}
+.ui-v2 .content.dash.pg-about .ab-tile-main{
+    display:flex;flex-direction:column;align-items:flex-start;gap:10px;
+    padding:16px 14px 14px;text-decoration:none;color:inherit;
+  }
+.ui-v2 .content.dash.pg-about .ab-tile-ic{
+    width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;border-radius:11px;
+    background:var(--v2-surface-3);border:1px solid var(--v2-line-soft);
+  }
+.ui-v2 .content.dash.pg-about .ab-tile-ic .ab-brand{width:36px;height:36px;border-radius:9px;display:block}
+.ui-v2 .content.dash.pg-about .ab-tile-txt{display:flex;flex-direction:column;gap:3px;min-width:0}
+.ui-v2 .content.dash.pg-about .ab-tile-txt b{font-size:13px;font-weight:650;color:var(--v2-ink)}
+.ui-v2 .content.dash.pg-about .ab-tile-txt small{font-size:10.5px;color:var(--v2-faint);line-height:1.5}
+.ui-v2 .content.dash.pg-about .ab-tile-badge{
+    position:absolute;top:12px;right:12px;font-size:9.5px;color:var(--v2-faint);
+    border:1px solid var(--v2-line);border-radius:999px;padding:2px 8px;background:var(--v2-surface-3);
+  }
+.ui-v2 .content.dash.pg-about .ab-tile-arrow{position:absolute;right:12px;bottom:12px;width:14px;height:14px;color:var(--v2-faint)}
+.ui-v2 .content.dash.pg-about .ab-tile-with-chips .ab-tile-arrow{display:none}
+.ui-v2 .content.dash.pg-about .ab-tile-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 14px}
+.ui-v2 .content.dash.pg-about .ab-chip{
+    font-size:10px;color:var(--v2-ink-2);text-decoration:none;border:1px solid var(--v2-line);
+    border-radius:999px;padding:3px 9px;background:var(--v2-surface-3);transition:border-color .15s,color .15s;
+  }
+.ui-v2 .content.dash.pg-about a.ab-chip:hover{border-color:var(--v2-accent);color:var(--v2-accent)}
+@media (max-width:720px){.ui-v2 .content.dash.pg-about .ab-links{grid-template-columns:1fr}}
 @media (max-width:1180px){.ui-v2 .content.dash .shell{grid-template-columns:1fr}.ui-v2 .content.dash .side{display:none}.ui-v2 .content.dash .topbar .menu-btn{display:grid}.ui-v2 .content.dash .topsearch{width:240px}.ui-v2 .content.dash .span8,.ui-v2 .content.dash .span6,.ui-v2 .content.dash .span4,.ui-v2 .content.dash .span3{grid-column:span 12}.ui-v2 .content.dash .stack{grid-template-columns:1fr 1fr}}
 @media (max-width:980px){.ui-v2 .content.dash .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ui-v2 .content.dash .topsearch{display:none}.ui-v2 .content.dash .content{padding:20px 20px 32px}.ui-v2 .content.dash .topbar{padding:0 20px}}
 @media (max-width:720px){.ui-v2 .content.dash .hide-sm{display:none!important}.ui-v2 .content.dash .actions .btn.ghost{display:none}.ui-v2 .content.dash .auto{display:none}.ui-v2 .content.dash .topbar{height:56px;padding:0 14px;gap:8px}.ui-v2 .content.dash .topbar .menu-btn{display:grid}.ui-v2 .content.dash .mobile-brand{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650;letter-spacing:-.2px}.ui-v2 .content.dash .mobile-brand .logo{width:24px;height:24px;border-radius:7px;overflow:hidden}.ui-v2 .content.dash .mobile-brand .logo img{width:100%;height:100%;display:block}.ui-v2 .content.dash .crumbs,.ui-v2 .content.dash .topsearch,.ui-v2 .content.dash .dev-btn,.ui-v2 .content.dash .theme-btn{display:none}.ui-v2 .content.dash .top-actions{gap:2px}.ui-v2 .content.dash .content{padding:16px 14px 28px}.ui-v2 .content.dash .page-head{flex-direction:column;align-items:stretch;gap:12px;margin-bottom:14px}.ui-v2 .content.dash h1{font-size:22px;margin-bottom:4px}.ui-v2 .content.dash .meta{font-size:11px;gap:6px}.ui-v2 .content.dash .actions{padding-top:0;flex-wrap:wrap}.ui-v2 .content.dash .live{margin-right:auto}.ui-v2 .content.dash .kpis{grid-template-columns:1fr 1fr;gap:12px}.ui-v2 .content.dash .kpi{min-height:116px;padding:12px 12px 11px;gap:8px}.ui-v2 .content.dash .kpi-num{font-size:22px;letter-spacing:-.6px}.ui-v2 .content.dash .kpi-main{gap:4px}.ui-v2 .content.dash .kpi-num .u{font-size:10.5px;margin-left:3px}.ui-v2 .content.dash .kpi-ico{width:23px;height:23px;border-radius:6px}.ui-v2 .content.dash .kpi-top{font-size:10.5px;gap:6px}.ui-v2 .content.dash .spark{width:48px;height:26px}.ui-v2 .content.dash .kpi-foot{font-size:9.5px}.ui-v2 .content.dash .kpi-foot .mini-bar{display:none}.ui-v2 .content.dash .grid{gap:12px}.ui-v2 .content.dash .stack{grid-template-columns:1fr}.ui-v2 .content.dash .chart-wrap{height:196px;padding:2px 8px 8px 0}.ui-v2 .content.dash .chart-head{padding:10px 14px 0;gap:8px}.ui-v2 .content.dash .seg button{padding:0 7px}.ui-v2 .content.dash .legend{gap:10px;font-size:10.5px}.ui-v2 .content.dash .legend b{font-size:11px}.ui-v2 .content.dash .card-head{padding:14px 14px 0}.ui-v2 .content.dash .status-body{padding:0 14px 14px}.ui-v2 .content.dash .conn-body{padding:6px 14px 14px}.ui-v2 .content.dash .mix-body{padding:0 14px 12px}.ui-v2 .content.dash .if-table{display:none}.ui-v2 .content.dash .if-mobile{display:block}.ui-v2 .content.dash .if-row{

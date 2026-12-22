@@ -60,7 +60,7 @@ jobs:
           raw = open("README.md", encoding="utf-8").read()
           raw = raw.replace("](docs/", "](" + base + "docs/")
           print(json.dumps({
-            "description": "Go-based RouterOS control center: live traffic, topology, config and quick setup",
+            "description": "Go-based RouterOS control center: live traffic, topology, config, quick setup and offline licensing",
             "full_description": raw
           }))
           PY

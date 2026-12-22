@@ -133,6 +133,16 @@ def main() -> int:
     if app_text.count("PageRuntime.sync(") < 5:
         errors.append("app.js 必须在路由/自动刷新/切设备/主题/侧栏等处同步 PageRuntime.sync")
 
+    # 侧栏分组折叠状态：app.js 与 nav-hub.js 共用 ros-traffic-groups，
+    # 保存的是「已折叠」组 id。还原必须原样取回，取补集会每次刷新反转展开状态
+    # （表现为「只展开系统 → 除系统外全展开」交替出现）。
+    nav_text = (PUBLIC / "nav-hub.js").read_text(encoding="utf-8")
+    m = re.search(r"state\.collapsedGroups\s*=\s*new Set\(NAV_GROUPS\.filter\(([^\n]*)\)", nav_text)
+    if not m or "saved.includes(g.id)" not in m.group(1) or "!saved.includes" in m.group(1):
+        errors.append("nav-hub.js 还原 ros-traffic-groups 时必须用 saved.includes(g.id)（已折叠集合），禁止取补集")
+    if "localStorage.setItem('ros-traffic-groups'" not in app_text and "localStorage.setItem(GROUPS_KEY" not in nav_text:
+        errors.append("侧栏折叠状态必须持久化到 ros-traffic-groups")
+
     # Vue 深化四层护栏：状态口径与孤岛挂载收口在 page-runtime.js，业务页不得自建 Vue app
     runtime_text = (PUBLIC / "page-runtime.js").read_text(encoding="utf-8")
     for key in ("defineComputed", "relTime", "watchGlobal", "watchPage", "resetPageScope", "mountIsland"):

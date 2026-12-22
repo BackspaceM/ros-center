@@ -24,6 +24,7 @@ import (
 	"github.com/backspacem/ros-center-go/internal/authdb"
 	"github.com/backspacem/ros-center-go/internal/datapath"
 	"github.com/backspacem/ros-center-go/internal/dpi"
+	"github.com/backspacem/ros-center-go/internal/license"
 	"github.com/backspacem/ros-center-go/internal/metrics"
 	"github.com/backspacem/ros-center-go/internal/routeros"
 )
@@ -40,6 +41,7 @@ type Config struct {
 	DataDir   string
 	PublicDir string
 	Version   string
+	License   *license.Manager // 非 nil 时启用商业授权门禁；nil 表示不启用（兼容测试/旧调用）
 }
 
 type catalogSection struct {
@@ -55,29 +57,30 @@ type catalogDoc struct {
 }
 
 type Server struct {
-	cfg         Config
-	assetStamp  string
-	secret      []byte
-	setupNeeded bool
+	cfg            Config
+	lic            *license.Manager
+	assetStamp     string
+	secret         []byte
+	setupNeeded    bool
 	catalog        []byte
 	caps           *capabilitiesDoc
 	catalogByMajor map[int][]byte
 	compatByMajor  map[int]schemaCompat
 	sectionMap     map[string]catalogSection
-	mon         *monitor
-	hub         *wsHub
-	poll        *poller
-	metrics     *metrics.Store
-	rtMu        sync.Mutex
-	runtimes    map[string]*devRuntime
-	topoMu      sync.Mutex
-	topoNodes   map[string][]map[string]any
-	demoMu      sync.Mutex
-	demoSeed    map[string][]map[string]any
-	demoRows    map[string]map[string][]map[string]any
-	demoSeq     map[string]int
-	loginLimit  *ipLoginLimiter
-	setupMu     sync.Mutex
+	mon            *monitor
+	hub            *wsHub
+	poll           *poller
+	metrics        *metrics.Store
+	rtMu           sync.Mutex
+	runtimes       map[string]*devRuntime
+	topoMu         sync.Mutex
+	topoNodes      map[string][]map[string]any
+	demoMu         sync.Mutex
+	demoSeed       map[string][]map[string]any
+	demoRows       map[string]map[string][]map[string]any
+	demoSeq        map[string]int
+	loginLimit     *ipLoginLimiter
+	setupMu        sync.Mutex
 	// 审计推送的"已尝试"记忆：渠道失败时避免刷屏，配置变更时清空以立即重推。
 	auditMu        sync.RWMutex
 	auditAttempted map[string]bool
@@ -91,7 +94,7 @@ func NewServer(cfg Config) *Server {
 		cfg.PublicDir = "/app/public"
 	}
 	s := &Server{
-		cfg: cfg, assetStamp: publicAssetStamp(cfg.PublicDir), secret: loadSecret(cfg.DataDir), mon: newMonitor(), hub: newWSHub(),
+		cfg: cfg, lic: cfg.License, assetStamp: publicAssetStamp(cfg.PublicDir), secret: loadSecret(cfg.DataDir), mon: newMonitor(), hub: newWSHub(),
 		sectionMap: map[string]catalogSection{}, runtimes: map[string]*devRuntime{},
 		metrics: cfg.Metrics, topoNodes: map[string][]map[string]any{},
 		demoSeed: loadDemoSeed(cfg.PublicDir), demoRows: map[string]map[string][]map[string]any{},
@@ -209,17 +212,91 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/health":
 		s.json(w, 200, map[string]any{"ok": true, "app": "ros-center-go", "version": s.cfg.Version, "ts": time.Now().UnixMilli()})
 		return
+	case "/api/license/status":
+		// 授权状态：登录门禁页轮询；门禁未启用时也返回（便于前端统一走同一入口）
+		if s.lic != nil {
+			s.json(w, 200, s.lic.Status())
+		} else {
+			s.json(w, 200, license.Status{Licensed: true, Required: false, Reason: license.ReasonDisabled})
+		}
+		return
+	case "/api/license/activate":
+		// 提交 license 文本激活。门禁未启用时直接返回成功。
+		if s.lic == nil {
+			s.json(w, 200, license.Status{Licensed: true, Required: false, Reason: license.ReasonDisabled})
+			return
+		}
+		body, err := s.readBody(r, 1<<20)
+		if err != nil {
+			s.err(w, 400, "请求格式错误")
+			return
+		}
+		text, _ := body["license"].(string)
+		if strings.TrimSpace(text) == "" {
+			s.err(w, 400, "license 不能为空")
+			return
+		}
+		st, err := s.lic.Activate(text)
+		if err != nil {
+			s.json(w, 403, st)
+			return
+		}
+		s.json(w, 200, st)
+		return
+	case "/api/license/machine":
+		// 机器码：供离线签发使用（登录后也可在设置页查看）
+		if s.lic != nil {
+			s.json(w, 200, map[string]any{"machineId": s.lic.MachineID()})
+		} else {
+			s.json(w, 200, map[string]any{"machineId": ""})
+		}
+		return
 	case "/api/auth":
+		// 未授权时不暴露任何认证状态（含是否首装），统一由门禁页接管
+		if !s.licenseOK() {
+			s.json(w, 403, map[string]any{"error": "授权未激活", "licenseRequired": true})
+			return
+		}
 		s.handleAuth(w, r)
 		return
 	case "/api/setup/register":
+		if !s.licenseOK() {
+			s.licenseDenied(w)
+			return
+		}
 		s.handleRegister(w, r)
 		return
 	case "/api/login":
+		if !s.licenseOK() {
+			s.licenseDenied(w)
+			return
+		}
 		s.handleLogin(w, r)
 		return
 	case "/api/login/2fa":
+		if !s.licenseOK() {
+			s.licenseDenied(w)
+			return
+		}
 		s.handleLogin2FA(w, r)
+		return
+	}
+
+	/* 登录前必需的无敏感静态资源（登录页自身的 logo/favicon、地图数据）先于授权门禁放行。
+	   否则门禁页引用的 logo.svg 会被导回 login.html（返回 HTML 而非图片），导致破图。 */
+	if publicAssets[path] {
+		s.serveStatic(w, r, path)
+		return
+	}
+
+	// 商业授权门禁：未激活时所有 API 拒绝（health/license/* 已在上方放行）。
+	if !s.licenseOK() {
+		if strings.HasPrefix(path, "/api/") {
+			s.licenseDenied(w)
+		} else {
+			// 页面统一导向登录页，由登录页展示 license 门禁界面。
+			s.serveStatic(w, r, "/login.html")
+		}
 		return
 	}
 
@@ -232,15 +309,30 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if publicAssets[path] {
-		s.serveStatic(w, r, path)
-		return
-	}
 	if s.authEnabled() && !s.authenticated(r) {
 		s.serveStatic(w, r, "/login.html")
 		return
 	}
 	s.serveStatic(w, r, path)
+}
+
+// licenseOK 判断商业授权是否放行。未接入 Manager（nil）视为不启用。
+func (s *Server) licenseOK() bool {
+	if s.lic == nil {
+		return true
+	}
+	return s.lic.Status().Licensed
+}
+
+// licenseDenied 返回统一的未授权响应。
+func (s *Server) licenseDenied(w http.ResponseWriter) {
+	st := license.Status{Licensed: false, Reason: license.ReasonMissing}
+	if s.lic != nil {
+		st = s.lic.Status()
+	}
+	st.Error = "授权未激活 / license not activated"
+	st.LicenseRequired = true
+	s.json(w, 403, st)
 }
 
 func (s *Server) authEnabled() bool {
@@ -404,6 +496,10 @@ func (s *Server) currentUser(r *http.Request) string {
 
 func (s *Server) access(r *http.Request) authdb.Access {
 	a := s.cfg.DB.EffectiveAccess(s.currentUser(r))
+	// 商业授权套餐作为能力上限（在令牌 scopes 收窄之前）。
+	if s.lic != nil {
+		a.Caps = s.lic.FilterCaps(a.Caps)
+	}
 	_, _, scopes := s.authIdentity(r)
 	if len(scopes) > 0 {
 		a.TokenScopes = scopes
@@ -459,6 +555,9 @@ func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
 	var groups []string
 	if authed && user != "" {
 		a := s.cfg.DB.EffectiveAccess(user)
+		if s.lic != nil {
+			a.Caps = s.lic.FilterCaps(a.Caps)
+		}
 		role = a.Role
 		caps = a.Caps
 		devices = a.Devices
@@ -613,9 +712,12 @@ func validUsername(s string) bool {
 	return true
 }
 
-/* publicAssetStamp 根据 public 目录内静态资源的最大修改时间生成缓存指纹。
-   前端文件一有更新（含未升版本的开发迭代），入口 HTML 中的资源 URL 随之变化，
-   避免浏览器复用旧 CSS/JS 造成「新 JS + 旧 CSS」错配。 */
+/*
+publicAssetStamp 根据 public 目录内静态资源的最大修改时间生成缓存指纹。
+
+	前端文件一有更新（含未升版本的开发迭代），入口 HTML 中的资源 URL 随之变化，
+	避免浏览器复用旧 CSS/JS 造成「新 JS + 旧 CSS」错配。
+*/
 func publicAssetStamp(dir string) string {
 	var latest time.Time
 	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {

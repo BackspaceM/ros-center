@@ -28,6 +28,7 @@ import (
 	"github.com/backspacem/ros-center-go/internal/authdb"
 	"github.com/backspacem/ros-center-go/internal/datapath"
 	"github.com/backspacem/ros-center-go/internal/dpi"
+	"github.com/backspacem/ros-center-go/internal/license"
 	"github.com/backspacem/ros-center-go/internal/metrics"
 	"github.com/backspacem/ros-center-go/internal/routeros"
 )
@@ -115,10 +116,22 @@ func startServer(onStarted func(string)) {
 		log.Printf("[dpi] disabled: %v", err)
 	}
 
+	licMgr, err := license.New(dataDir, license.PublicKey())
+	if err != nil {
+		log.Printf("[license] init failed: %v (授权门禁将不可用)", err)
+		licMgr = nil
+	} else if licSt := licMgr.Status(); licSt.Required {
+		log.Printf("[license] machine=%s licensed=%v tier=%s reason=%s",
+			licSt.MachineID, licSt.Licensed, licSt.Tier, licSt.Reason)
+	} else {
+		log.Printf("[license] gate disabled (ROS_LICENSE_OFF=1) — emergency bypass active")
+	}
+
 	srv := api.NewServer(api.Config{
 		DB: db, Pool: pool, Metrics: store, DPI: dpiSvc, DataDir: dataDir,
 		PublicDir: filepath.Join(dir, "public"),
 		Version:   api.Version,
+		License:   licMgr,
 	})
 	httpServer = &http.Server{
 		Addr:              "127.0.0.1:" + port,

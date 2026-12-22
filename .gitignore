@@ -30,3 +30,11 @@ data/ros-schema/snapshots/*
 !data/ros-schema/snapshots/v6-write-latest.json
 !data/ros-schema/snapshots/v7-write-latest.json
 !data/ros-schema/snapshots/v7-latest.json
+
+# 商业授权私钥与签发产物 —— 绝不进仓库（实际存放 /Volumes/个人/签发/ros-center）
+*.key
+*.pem
+ros-center-license*
+license-*.txt
+# 本地移除的旧资源归档（如已下线的微信二维码），不进仓库
+.removed-assets/

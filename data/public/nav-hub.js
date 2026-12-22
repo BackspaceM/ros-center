@@ -68,6 +68,7 @@
     { id: 'dpiRules', group: 'insight', icon: 'i-shield' },
     { id: 'logsCenter', group: 'system', icon: 'i-log' },
     { id: 'quickSetup', group: 'webui', icon: 'i-sliders' },
+    { id: 'about', group: 'webui', icon: 'i-info' },
   ];
 
   const entries = [
@@ -102,6 +103,7 @@
     { group: NAV_GROUPS[4], items: [
       { kind: 'hub', id: 'webuiHub' },
       { kind: 'section', id: 'quickSetup' },
+      { kind: 'section', id: 'about' },
     ] },
   ].map((e) => ({ group: e.group, items: e.items.map((item) => ({ ...item, group: e.group.id })) }));
 
@@ -146,7 +148,10 @@
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(GROUPS_KEY) || 'null'); } catch (e) { /* ignore */ }
     const hasSaved = Array.isArray(saved);
-    state.collapsedGroups = new Set(NAV_GROUPS.filter((g) => !hasSaved || !saved.includes(g.id)).map((g) => g.id));
+    /* saved 里存的是「已折叠」的组 id（app.js 与 nav-hub.js 的写入口径一致），
+       还原时必须原样取回；早期写成 !saved.includes(...) 会每次刷新反转状态，
+       导致「只展开系统 → 除系统外全展开」交替出现。无偏好时才默认全折叠。 */
+    state.collapsedGroups = new Set(NAV_GROUPS.filter((g) => !hasSaved || saved.includes(g.id)).map((g) => g.id));
     saveNavGroups();
   })();
   function hubTarget(hub) {
@@ -218,11 +223,29 @@
       ${iconSvg(sectionIconName(sec))}<span>${esc(tx(sec.title))}</span><span class="nav-hint">${esc(hub ? hubLabel(hub) : groupLabel(group || groupOfSection(sec.id)))}</span></button>`;
   }
 
+  /* 目录未就绪时的轻量骨架：只画父类标题，避免刷新瞬间侧栏整段空白 */
+  function navSkeletonHtml() {
+    return NAV_GROUPS.map((g) => {
+      const label = esc(groupLabel(g.id));
+      const icon = iconSvg(GROUP_ICONS[g.id] || 'grid');
+      const inlineOpen = !state.collapsedGroups.has(g.id);
+      return `<div class="nav-group${inlineOpen ? ' inline-open' : ''}">
+        <button class="nav-group-title" type="button" disabled>${icon}<span>${label}</span></button>
+        <button class="nav-group-mini" type="button" disabled>${icon}<span class="nav-mini-label">${label}</span></button>
+        <div class="nav-items"></div>
+      </div>`;
+    }).join('');
+  }
+
   function buildNav(filter = '') {
-    if (!state.schema) return;
-    syncSchemaGroups();
     const nav = $('sideNav'); if (!nav) return;
     const f = String(filter || '').trim().toLowerCase();
+    /* 目录尚未就绪（首屏/刷新）时画骨架，避免清空成空白；就绪后自动替换为真实导航 */
+    if (!state.schema || !state.schema.sections || !state.schema.sections.length) {
+      if (!f) PageRuntime.patch(nav, navSkeletonHtml());
+      return;
+    }
+    syncSchemaGroups();
     if (f) {
       const hits = searchMatches(f);
       PageRuntime.patch(nav, hits.length
@@ -337,9 +360,10 @@
   function webuiHubHead(active, opts) {
     const o = opts || {};
     const meta = o.meta !== undefined ? o.meta : `<span>${esc(L('本机', 'Local'))}</span><span class="sep"></span><span>/data</span>`;
+    const title = o.title || L('UI 设置', 'UI settings');
     return `<div class="pg-webui-head-wrap"${o.pageId ? ` id="${esc(o.pageId)}"` : ''}>
       <div class="page-head pg-webui-head">
-        <div><h1>${esc(L('UI 设置', 'UI settings'))}</h1>
+        <div><h1>${esc(title)}</h1>
           ${meta ? `<div class="meta">${meta}</div>` : ''}</div>
         <div class="actions">${o.actions || ''}</div>
       </div>

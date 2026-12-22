@@ -239,6 +239,27 @@
   .done h2{margin:0 0 6px;font-size:20px;font-weight:680;letter-spacing:-.35px}
   .done p{margin:0 auto;max-width:290px;color:var(--muted);font-size:12px;line-height:1.65}
 
+  /* 商业授权门禁 */
+  .lic-box{position:relative;z-index:1}
+  .lic-icon{width:52px;height:52px;margin:0 auto 16px;border-radius:15px;display:grid;place-items:center;
+    background:color-mix(in srgb,var(--accent) 10%,var(--card));border:1px solid color-mix(in srgb,var(--accent) 20%,var(--line))}
+  .lic-icon svg{width:26px;height:26px;color:var(--accent)}
+  .lic-mid{display:flex;align-items:center;gap:8px;padding:11px 12px;margin:0 0 16px;border:1px dashed color-mix(in srgb,var(--accent) 35%,var(--line));
+    border-radius:10px;background:color-mix(in srgb,var(--accent) 4%,var(--card))}
+  .lic-mid code{flex:1;min-width:0;font:600 13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.02em}
+  .lic-mid button{flex:none;padding:5px 10px;border:1px solid var(--line);border-radius:7px;background:var(--card);
+    color:var(--accent);font:600 11.5px var(--font);cursor:pointer;transition:background .15s}
+  .lic-mid button:hover{background:color-mix(in srgb,var(--accent) 8%,var(--card))}
+  .lic-key textarea{width:100%;min-height:96px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;
+    background:var(--input-bg);color:var(--ink);font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
+    outline:none;resize:vertical;word-break:break-all;transition:border-color .16s,box-shadow .16s}
+  .lic-key textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3.5px var(--ring)}
+  .lic-note{margin:8px 1px 0;font-size:11px;color:var(--muted);line-height:1.6}
+  .lic-reason{margin:0 0 14px;padding:9px 12px;border-radius:9px;font-size:11.5px;line-height:1.5;
+    background:color-mix(in srgb,var(--err) 8%,var(--card));color:var(--err);
+    border:1px solid color-mix(in srgb,var(--err) 22%,var(--line))}
+
   .foot{position:relative;z-index:1;display:flex;align-items:center;gap:6px;justify-content:center;
     margin-top:18px;padding-top:15px;border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent);
     color:var(--muted);font-size:10.5px;text-align:center}
@@ -297,6 +318,25 @@
     </header>
 
     <div class="auth-body" id="authBody">
+      <!-- 商业授权门禁：未激活 license 时显示，替代登录表单 -->
+      <div class="lic-box" id="licenseGate" hidden>
+        <div class="lic-icon"><svg class="ic" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9"/><circle cx="12" cy="15.5" r="1.2"/></svg></div>
+        <h1 id="licTitle">需要授权</h1>
+        <p class="sub" id="licSub">请输入许可证以激活本系统，然后才能登录。</p>
+        <p class="lic-reason" id="licReason" hidden></p>
+        <div class="lic-mid">
+          <code id="licMid">—</code>
+          <button type="button" id="licCopy" title="复制机器码">复制</button>
+        </div>
+        <div class="lic-key">
+          <label for="licInput" id="licInputLabel">许可证密钥</label>
+          <textarea id="licInput" spellcheck="false" placeholder="粘贴许可证文本（xxxx.xxxx）"></textarea>
+          <p class="lic-note" id="licNote">将上方机器码发送给管理员，获取许可证后粘贴到此处。</p>
+        </div>
+        <button class="btn" id="licGo" type="button">激 活</button>
+        <div class="err" id="licErr" aria-live="polite"></div>
+      </div>
+
       <div class="seg setup" id="seg" role="tablist" hidden>
         <span class="slider" aria-hidden="true"></span>
         <button type="button" role="tab" id="segLogin" aria-selected="false" disabled>登录</button>
@@ -438,7 +478,14 @@
     segLogin: '登录', segSetup: '首次安装', segLocked: '首次安装完成后可登录',
     showPass: '显示密码', hidePass: '隐藏密码',
     strength: ['','弱','一般','良好','很强'],
-    chips: [['多设备总览','状态、流量与固件一目了然'],['模板化配置','常用场景一键下发'],['用户与权限','账户、分组与访问控制'],['安全会话','安全 Cookie 与两步验证']]
+    chips: [['多设备总览','状态、流量与固件一目了然'],['模板化配置','常用场景一键下发'],['用户与权限','账户、分组与访问控制'],['安全会话','安全 Cookie 与两步验证']],
+    licTitle: '需要授权', licSub: '请输入许可证以激活本系统，然后才能登录。',
+    licKey: '许可证密钥', licKeyPh: '粘贴许可证文本（xxxx.xxxx）',
+    licNote: '将上方机器码发送给管理员，获取许可证后粘贴到此处。',
+    licGo: '激 活', licBusy: '激活中…', licCopied: '机器码已复制',
+    licOK: '授权成功，正在进入登录…',
+    licReasons: {missing:'尚未激活许可证',malformed:'许可证格式不正确',bad_signature:'许可证无效或已被篡改',
+      machine_mismatch:'许可证与本机机器码不匹配',expired:'许可证已过期，请联系管理员续期',unsupported:'许可证套餐无法识别'}
   } : {
     docTitle: 'Sign in · ROS Center',
     signIn: 'Sign in', signingIn: 'Signing in…',
@@ -464,7 +511,14 @@
     segLogin: 'Sign in', segSetup: 'First run', segLocked: 'Available after setup',
     showPass: 'Show password', hidePass: 'Hide password',
     strength: ['','Weak','Fair','Good','Strong'],
-    chips: [['Multi-device overview','Status, traffic and firmware at a glance'],['Template quick setup','Apply common scenarios in one click'],['Users & permissions','Accounts, groups and access control'],['Secure sessions','Secure cookie with two-factor support']]
+    chips: [['Multi-device overview','Status, traffic and firmware at a glance'],['Template quick setup','Apply common scenarios in one click'],['Users & permissions','Accounts, groups and access control'],['Secure sessions','Secure cookie with two-factor support']],
+    licTitle: 'License required', licSub: 'Enter a license to activate this system before signing in.',
+    licKey: 'License key', licKeyPh: 'Paste license text (xxxx.xxxx)',
+    licNote: 'Send the machine ID above to your administrator, then paste the license here.',
+    licGo: 'Activate', licBusy: 'Activating…', licCopied: 'Machine ID copied',
+    licOK: 'Activated, redirecting to sign in…',
+    licReasons: {missing:'No license activated',malformed:'License format is invalid',bad_signature:'License is invalid or tampered',
+      machine_mismatch:'License does not match this machine',expired:'License expired, contact your administrator',unsupported:'Unknown license tier'}
   };
 
   var card = $('card'), seg = $('seg'), authBody = $('authBody'), done = $('done');
@@ -496,6 +550,12 @@
     $('c' + (ci + 1) + 't').textContent = T.chips[ci][0];
     $('c' + (ci + 1) + 's').textContent = T.chips[ci][1];
   }
+  $('licTitle').textContent = T.licTitle;
+  $('licSub').textContent = T.licSub;
+  $('licInputLabel').textContent = T.licKey;
+  $('licInput').placeholder = T.licKeyPh;
+  $('licNote').textContent = T.licNote;
+  $('licGo').textContent = T.licGo;
 
   function setEye(btn, input, show){
     input.type = show ? 'text' : 'password';
@@ -528,12 +588,28 @@
   function showLogin(){
     clearErrors(); clearBad();
     authBody.hidden = false; done.hidden = true;
+    $('licenseGate').hidden = true;
     $('form').hidden = false; $('otpForm').hidden = true; $('setupForm').hidden = true;
     seg.hidden = true;
     $('title').textContent = T.welcome;
     $('sub').textContent = T.welcomeSub;
     $('hint').hidden = true;
     $('footText').textContent = T.footLogin;
+  }
+
+  function showLicenseGate(st){
+    clearErrors(); clearBad();
+    authBody.hidden = false; done.hidden = true;
+    $('licenseGate').hidden = false;
+    $('form').hidden = true; $('otpForm').hidden = true; $('setupForm').hidden = true;
+    seg.hidden = true;
+    $('licMid').textContent = (st && st.machineId) || '—';
+    var reason = (st && st.reason) || 'missing';
+    var msg = T.licReasons[reason] || reason;
+    $('licReason').textContent = msg;
+    $('licReason').hidden = reason === 'missing';
+    $('footText').textContent = T.footLogin;
+    focusSoon($('licInput'));
   }
 
   function showSetup(){
@@ -622,7 +698,20 @@
 
   showLogin();
 
-  fetch('/api/auth', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+  // 商业授权门禁：先检查 license，未激活则显示门禁界面，不进入登录/首装流程。
+  fetch('/api/license/status', { cache: 'no-store' })
+    .then(function(r){ return r.json(); })
+    .then(function(ls){
+      setStatus(true);
+      if (ls && ls.required && !ls.licensed) { showLicenseGate(ls); return false; }
+      return true;
+    })
+    .then(function(ok){
+      if (ok === false) return null; // 门禁未通过，不再查 auth
+      return fetch('/api/auth', { cache: 'no-store' }).then(function(r){ return r.json(); });
+    })
+    .then(function(d){
+    if (!d) return;
     if (d && d.setupRequired) { setStatus(true); showSetup(); return; }
     if (d && d.enabled === false) {
       setStatus(true);
@@ -736,6 +825,51 @@
           return;
         }
         showDone(true);
+      })
+      .catch(function(){ err.textContent = T.netFail; shake(); })
+      .finally(function(){ idle(go); });
+  };
+
+  // ---- 商业授权门禁：复制机器码 / 激活 license ----
+  $('licCopy').onclick = function(){
+    var code = $('licMid').textContent || '';
+    if (!code || code === '—') return;
+    var done = function(){ UIToast(T.licCopied); };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(code).then(done).catch(function(){ fallbackCopy(code, done); });
+    } else fallbackCopy(code, done);
+  };
+  function fallbackCopy(text, done){
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px;opacity:0';
+    document.body.appendChild(ta); ta.focus(); ta.select();
+    var ok = false; try { ok = document.execCommand('copy'); } catch(e){}
+    ta.remove(); if (ok) done();
+  }
+  function UIToast(msg){
+    $('licErr').style.color = 'var(--ok)';
+    $('licErr').textContent = msg;
+    setTimeout(function(){ $('licErr').textContent = ''; $('licErr').style.color = ''; }, 2200);
+  }
+  $('licGo').onclick = function(){
+    var err = $('licErr'), val = $('licInput').value.trim();
+    err.style.color = '';
+    if (!val) { err.textContent = T.licKey; shake(); return; }
+    var go = $('licGo');
+    busy(go, T.licBusy);
+    fetch('/api/license/activate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ license: val }) })
+      .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, d: d }; }); })
+      .then(function(x){
+        if (!x.ok || (x.d && x.d.licensed === false)) {
+          var reason = (x.d && x.d.reason) || 'bad_signature';
+          err.textContent = T.licReasons[reason] || (x.d && x.d.error) || T.verifyFail;
+          shake();
+          return;
+        }
+        err.style.color = 'var(--ok)';
+        err.textContent = T.licOK;
+        setTimeout(function(){ location.reload(); }, 700);
       })
       .catch(function(){ err.textContent = T.netFail; shake(); })
       .finally(function(){ idle(go); });
