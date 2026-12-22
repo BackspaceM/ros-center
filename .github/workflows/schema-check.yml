@@ -64,6 +64,9 @@ jobs:
       - name: UI runtime single-entry guard
         run: python3 tools/check-ui-runtime.py
 
+      - name: UI runtime scheduler smoke test
+        run: node tools/check-ui-runtime-smoke.js
+
       - name: Go build
         env:
           GOPROXY: https://goproxy.cn,direct

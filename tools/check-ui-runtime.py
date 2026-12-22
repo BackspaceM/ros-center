@@ -138,6 +138,10 @@ def main() -> int:
     for key in ("defineComputed", "relTime", "watchGlobal", "watchPage", "resetPageScope", "mountIsland"):
         if key not in runtime_text:
             errors.append(f"page-runtime.js 缺少 {key} 原语")
+    # 任务定义为 { interval, run }，runJob 必须取 spec.run 执行；曾经误读 job[kind] 本身
+    # 导致所有 register 的 live/poll 任务静默不跑（速率/轮询全部停摆但无报错）。
+    if not re.search(r"const\s+fn\s*=\s*spec\s*&&\s*typeof\s+spec\s*===\s*['\"]object['\"]\s*\?\s*spec\.run\s*:\s*spec", runtime_text):
+        errors.append("page-runtime.js runJob 必须从 { interval, run } 对象取 spec.run 执行（否则所有定时任务静默不跑）")
     for path in files:
         if path.name == "page-runtime.js":
             continue

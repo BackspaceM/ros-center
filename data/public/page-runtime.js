@@ -190,7 +190,10 @@
 
   /* 单飞 + 序号丢弃 + 过期响应拦截 */
   function runJob(job, kind) {
-    const fn = job[kind];
+    /* 任务定义为 { interval, run } 对象（见各页 register），取其中的 run 执行；
+       兼容早期直接传函数的写法，避免任何历史调用失效。 */
+    const spec = job[kind];
+    const fn = spec && typeof spec === 'object' ? spec.run : spec;
     if (typeof fn !== 'function') return;
     const key = job.id + ':' + kind;
     const seq = (seqs.get(key) || 0) + 1;
