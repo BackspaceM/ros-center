@@ -10,20 +10,20 @@
 
 | 仪表盘 | 网络拓扑 |
 | --- | --- |
-| ![仪表盘](docs/screenshots/go-dashboard.png) | ![网络拓扑](docs/screenshots/go-topology.png) |
+| ![仪表盘](https://github.com/BackspaceM/ros-center/releases/download/v2.0.45/go-dashboard.png) | ![网络拓扑](https://github.com/BackspaceM/ros-center/releases/download/v2.0.45/go-topology.png) |
 
 | 快速配置（进阶模板） | 接口与地址 |
 | --- | --- |
-| ![快速配置](docs/screenshots/go-quicksetup.png) | ![接口与地址](docs/screenshots/go-config.png) |
+| ![快速配置](https://github.com/BackspaceM/ros-center/releases/download/v2.0.45/go-quicksetup.png) | ![接口与地址](https://github.com/BackspaceM/ros-center/releases/download/v2.0.45/go-config.png) |
 
 | 设备与固件 | 英文界面 |
 | --- | --- |
-| ![设备与固件](docs/screenshots/go-devices.png) | ![英文界面](docs/screenshots/go-dashboard-en.png) |
+| ![设备与固件](https://github.com/BackspaceM/ros-center/releases/download/v2.0.45/go-devices.png) | ![英文界面](https://github.com/BackspaceM/ros-center/releases/download/v2.0.45/go-dashboard-en.png) |
 
 ## 功能
 
 - **多设备**：顶栏切换，设备增删改查 / 测试连接；每台设备独立连接与缓存
-- **仪表盘**：`monitor-traffic` 实时推流、趋势曲线、连接排行、设备健康；区块可拖拽排序与显隐
+- **仪表盘**：`monitor-traffic` 实时推流、趋势曲线、连接排行、设备健康；区块紧凑排布，深浅主题自适应
 - **流量统计**：读取真实计数器，按网口按天累计，重拨自动续计
 - **网络拓扑**：邻居 + DHCP 自动发现、层级拖拽、实时速率、按 IP/MAC 测速
 - **分类配置**：接口 / IP / DHCP / DNS / 路由 / 防火墙 / WiFi / VPN / 队列 / 用户 / 脚本等增删改查

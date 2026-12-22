@@ -271,6 +271,9 @@ const state = {
   collapsedGroups: new Set(), flyoutGroup: '', devices: [], deviceId: '', devicePrimary: '', webPort: 10086, hostPort: 0,
   authEnabled: false, authUser: '', authRole: 'admin', authCaps: null, canWrite: true, sort: { key: '#', dir: 'asc' },
 };
+/* 跨脚本共享状态：currentRosVersion() 与 ros-caps.js 都从 window.state 读取，
+   若只留顶层 const state，则 RouterOS 版本化 schema 与兼容兜底会静默失效。 */
+window.state = state;
 try { JSON.parse(localStorage.getItem('ros-traffic-groups') || '[]').forEach((id) => state.collapsedGroups.add(id)); } catch (e) { /* ignore */ }
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

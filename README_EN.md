@@ -10,18 +10,16 @@
 
 | Dashboard | Network topology |
 | --- | --- |
-| ![Dashboard](docs/screenshots/go-dashboard-en.png) | ![Topology](docs/screenshots/go-topology-en.png) |
+| ![Dashboard](https://github.com/BackspaceM/ros-center/releases/download/v2.0.45/go-dashboard-en.png) | ![Topology](https://github.com/BackspaceM/ros-center/releases/download/v2.0.45/go-topology-en.png) |
 
 | Quick setup (advanced templates) | Interfaces & addresses |
 | --- | --- |
-| ![Quick setup](docs/screenshots/go-quicksetup.png) | ![Interfaces](docs/screenshots/go-config.png) |
-
-More screenshots: [docs/screenshots](docs/screenshots).
+| ![Quick setup](https://github.com/BackspaceM/ros-center/releases/download/v2.0.45/go-quicksetup.png) | ![Interfaces](https://github.com/BackspaceM/ros-center/releases/download/v2.0.45/go-config.png) |
 
 ## Features
 
 - **Multi-device**: switch from the top bar; add / edit / test devices; each device has its own connection and cache
-- **Dashboard**: `monitor-traffic` streaming, trend charts, connection ranking, device health; drag-to-reorder and show/hide blocks
+- **Dashboard**: `monitor-traffic` streaming, trend charts, connection ranking, device health; compact, responsive layout
 - **Traffic statistics**: reads real interface counters, accumulated per interface per day; survives PPPoE re-dials
 - **Network topology**: auto-discovery via neighbours + DHCP, draggable layout, live rates, per-IP/MAC measurement
 - **Categorized config**: interfaces, IP, DHCP, DNS, routes, firewall, WiFi, VPN, queues, users, scripts and more
