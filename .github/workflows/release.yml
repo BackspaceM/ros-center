@@ -145,6 +145,8 @@ jobs:
     name: Package macOS dmg (${{ matrix.arch }})
     needs: build
     runs-on: macos-latest
+    # macOS runner 排队超时不应阻断 Release 发布；dmg 生成时仍会随 artifact 一并上传
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
