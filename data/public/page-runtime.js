@@ -176,13 +176,18 @@
     if (decorScheduled) return;
     decorScheduled = true;
     const run = () => {
-      for (const d of decorators) {
-        if (d.debounce) {
-          clearTimeout(d.timer);
-          d.timer = setTimeout(() => { try { d.fn(); } catch (e) { log({ op: 'decorator-error', error: String(e && e.message || e) }); } }, d.debounce);
-        } else {
-          try { d.fn(); } catch (e) { log({ op: 'decorator-error', error: String(e && e.message || e) }); }
+      try {
+        for (const d of decorators) {
+          if (d.debounce) {
+            clearTimeout(d.timer);
+            d.timer = setTimeout(() => { try { d.fn(); } catch (e) { log({ op: 'decorator-error', error: String(e && e.message || e) }); } }, d.debounce);
+          } else {
+            try { d.fn(); } catch (e) { log({ op: 'decorator-error', error: String(e && e.message || e) }); }
+          }
         }
+      } finally {
+        /* 同帧微任务合并后释放闸门，否则后续重绘的装饰（滑块箭头/下拉等）永久失效 */
+        decorScheduled = false;
       }
     };
     if (Vue && Vue.nextTick) Vue.nextTick(run); else Promise.resolve().then(run);
