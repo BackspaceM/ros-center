@@ -4,7 +4,7 @@
 
 > **v1.1.44 and earlier were Node.js. Starting with v2.0.0 the project is rewritten in Go** — a single binary with no Node runtime. Desktop builds and the Docker image share the same source.
 >
-> Community: [GitHub](https://github.com/BackspaceM/ros-center) · [Gitee](https://gitee.com/backspace613/MikroTikPatch) · [Telegram channel](https://t.me/ros_center) · [Telegram group](https://t.me/c/5356650211) · [Telegram bot](https://t.me/ros_center_bot) (release notifications are posted automatically)
+> Community: [GitHub](https://github.com/BackspaceM/ros-center) · [Gitee](https://gitee.com/backspace613/MikroTikPatch) · [Telegram channel](https://t.me/ros_center) (release notifications are posted automatically) · [Telegram group](https://t.me/c/5356650211)
 
 ## Screenshots
 

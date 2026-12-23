@@ -4,7 +4,7 @@
 
 > **v1.1.44 及之前为 Node.js 版本；从 v2.0.0 起改用 Go 语言重写**，单二进制、无需 Node 运行时，桌面版与 Docker 镜像同源。
 >
-> 社区：[GitHub](https://github.com/BackspaceM/ros-center) · [Gitee](https://gitee.com/backspace613/MikroTikPatch) · [Telegram 频道](https://t.me/ros_center) · [Telegram 群组](https://t.me/c/5356650211) · [Telegram 机器人](https://t.me/ros_center_bot)（新版本发布自动推送）
+> 社区：[GitHub](https://github.com/BackspaceM/ros-center) · [Gitee](https://gitee.com/backspace613/MikroTikPatch) · [Telegram 频道](https://t.me/ros_center)（新版本发布自动推送） · [Telegram 群组](https://t.me/c/5356650211)
 
 ## 界面预览
 

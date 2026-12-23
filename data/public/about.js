@@ -14,14 +14,13 @@
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ic = (id, cls) => `<svg class="i${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 
-  /* 联系方式配置：Telegram 频道/群组/机器人建好后填对应链接即可自动显示。
+  /* 联系方式配置：Telegram 频道/群组填对应链接即可自动显示。
      官方品牌图标：GitHub/Gitee/Telegram 均使用本地圆角官方 PNG。 */
   const LINKS = {
     github: 'https://github.com/BackspaceM/ros-center',
     gitee: 'https://gitee.com/backspace613/MikroTikPatch',
     telegram: 'https://t.me/ros_center', // 频道
     telegramGroup: 'https://t.me/c/5356650211', // 群组（数字 Chat ID，仅群成员可打开）
-    telegramBot: 'https://t.me/ros_center_bot', // 机器人
   };
   /* 官方品牌图标（圆角方块 + 品牌色底 + 白色图形），与通知渠道图标风格一致 */
   const BRAND_ICON = {
@@ -31,7 +30,7 @@
   };
   const brandIcon = (key) => `<img class="ab-brand" src="${esc(BRAND_ICON[key])}" alt="" aria-hidden="true">`;
 
-  /* 品牌瓷砖：图标 + 名称 + 一行说明，Telegram 用 chips 收拢频道/群组/机器人，避免长列表 */
+  /* 品牌瓷砖：图标 + 名称 + 一行说明，Telegram 用 chips 收拢频道/群组，避免长列表 */
   function chip(href, label) {
     if (!href) return '';
     return `<a class="ab-chip" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
@@ -90,13 +89,12 @@
               ${tile({
                 href: LINKS.telegram,
                 label: 'Telegram',
-                sub: L('频道 · 群组 · 机器人', 'Channel · group · bot'),
+                sub: L('频道 · 群组', 'Channel · group'),
                 icon: 'telegram',
                 badge: 'Telegram',
                 chips: [
                   chip(LINKS.telegram, L('频道', 'Channel')),
                   chip(LINKS.telegramGroup, L('群组', 'Group')),
-                  chip(LINKS.telegramBot, L('机器人', 'Bot')),
                 ].join(''),
               })}
             </div>
