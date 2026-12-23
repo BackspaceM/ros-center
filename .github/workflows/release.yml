@@ -208,6 +208,17 @@ jobs:
           SHA="$(sha256sum "$BUNDLE" | cut -d' ' -f1)"
           printf '%s\n' "$SHA" > "$GITHUB_WORKSPACE/dist/public-bundle.zip.sha256"
           echo "public-bundle.zip sha256=$SHA"
+      - name: Export offline Docker image for RouterOS
+        run: |
+          set -euo pipefail
+          # Self-contained amd64 image: does not depend on Docker Hub publish timing
+          docker build --platform linux/amd64 -t backspacem/ros-center:ros-offline .
+          docker save backspacem/ros-center:ros-offline -o "$GITHUB_WORKSPACE/dist/ros-center-ros.tar"
+          cp deploy/ros-center-setup.rsc "$GITHUB_WORKSPACE/dist/ros-center-setup.rsc"
+          for f in ros-center-ros.tar ros-center-setup.rsc; do
+            sha256sum "$GITHUB_WORKSPACE/dist/$f" > "$GITHUB_WORKSPACE/dist/$f.sha256"
+          done
+          ls -lh "$GITHUB_WORKSPACE/dist/ros-center-ros.tar" "$GITHUB_WORKSPACE/dist/ros-center-setup.rsc"
       - name: Release notes
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -227,6 +238,7 @@ jobs:
           | Windows x64 | `ros-center-desktop-windows-amd64.zip` (exe icon, no CMD window) |
           | Linux x64 | `ros-center-desktop-linux-amd64.tar.gz` |
           | Linux arm64 | `ros-center-desktop-linux-arm64.tar.gz` |
+          | RouterOS one-click | `ros-center-setup.rsc` + `ros-center-ros.tar` (offline image) |
 
           **Windows (simple)**: unzip and double-click `ros-center-desktop.exe`. It starts in
           the background with no black console window and opens the dashboard at
@@ -247,6 +259,14 @@ jobs:
 
           First run opens a setup page to create the first administrator — there is no
           default username or password.
+
+          **RouterOS one-click deploy (7.24+, x86_64)**: download `ros-center-setup.rsc`
+          and `ros-center-ros.tar`, upload both via WinBox -> Files, then run
+          `/import file=ros-center-setup.rsc`. The script auto-detects your LAN bridge, gateway
+          and a free LAN IP, configures IPFIX (2055) and TZSP (37008) collectors, and prints the
+          access URL at the end. Re-importing upgrades the container while keeping
+          `ros-center/data` (and your license). Enabling RouterOS container mode requires one
+          cold reboot of the router (the script does not reboot automatically).
           EOF
           sed -i "s/__TAG__/$TAG/" /tmp/notes.md
       - name: Create or update release

@@ -1,6 +1,6 @@
 # ROS Center · RouterOS Control Center
 
-[中文](README.md) · A lightweight, dependency-free RouterOS multi-device control center: live traffic, topology, categorized config, quick setup and backup/restore. It talks to RouterOS over API (8728/8729); no scripts or containers are needed on the router.
+[中文](README.md) · A lightweight, dependency-free RouterOS multi-device control center: live traffic, topology, categorized config, quick setup and backup/restore. It talks to RouterOS over API (8728/8729); standard deployments need no scripts or containers on the router, and running the container directly on RouterOS is also supported.
 
 > **v1.1.44 and earlier were Node.js. Starting with v2.0.0 the project is rewritten in Go** — a single binary with no Node runtime. Desktop builds and the Docker image share the same source.
 >
@@ -51,6 +51,32 @@ Open `http://<host-ip>:10086`:
 The machine code is stored in `data/secret/machine-id` and persists with the `data` volume. Backing up/restoring the whole `data` directory or recreating the container with the same volume keeps the activation; switching to a new data volume or migrating the environment requires a re-issued License.
 
 Desktop builds for macOS / Windows / Linux (single binary, no terminal window) are on [Releases](https://github.com/BackspaceM/ros-center/releases). Unzip and run — it starts a local service and opens your browser.
+
+## One-click deploy on RouterOS (advanced)
+
+If your RouterOS is **x86_64 (CHR or x86 hardware) and ≥ 7.24**, you can run ROS Center directly on the router without a separate Docker host:
+
+1. Download `ros-center-setup.rsc` and `ros-center-ros.tar` (offline image, no Docker Hub access needed) from [Releases](https://github.com/BackspaceM/ros-center/releases/latest).
+2. In WinBox → **Files**, drag both files into the router root.
+3. Run in the terminal:
+
+```routeros
+/import file=ros-center-setup.rsc
+```
+
+The script auto-detects your LAN bridge, gateway and a free IP, creates the container with `ros-center/data` mounted, points IPFIX (2055) and TZSP (37008) collectors at it, and prints the access URL (e.g. `ros-center installed: http://10.0.0.240:10086`). **Re-importing upgrades** the container while keeping the data volume and your license.
+
+You can also skip WinBox and fetch the files from the ROS terminal (GitHub may be unreachable in mainland China — swap in a mirror URL if needed):
+
+```routeros
+/tool/fetch url=https://github.com/BackspaceM/ros-center/releases/latest/download/ros-center-setup.rsc dst-path=ros-center-setup.rsc
+/tool/fetch url=https://github.com/BackspaceM/ros-center/releases/latest/download/ros-center-ros.tar dst-path=ros-center-ros.tar
+/import file=ros-center-setup.rsc
+```
+
+**Two prerequisites**: (1) enabling container mode for the first time requires `/system/device-mode/update container=yes` and **one cold reboot of the router** (the script runs the update and tells you to reboot; it never reboots automatically); (2) RouterOS containers have no dockerd, so in-app "one-click image update" is unavailable — upgrade by re-importing the newer script and offline tar.
+
+> Licensing: a fresh container generates a new machine code. To keep your existing License, copy `data/secret/machine-id` and `data/secret/license.txt` into `ros-center/data/secret/` on the router.
 
 ## RouterOS preparation
 

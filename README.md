@@ -1,6 +1,6 @@
 # ROS Center · RouterOS 管理中心
 
-[English](README_EN.md) · 轻量、零运行时依赖的 RouterOS 多设备管理中心：实时流量、拓扑、分类配置、快速配置、备份还原。通过 RouterOS API（8728/8729）读写，无需在路由器安装脚本或容器。
+[English](README_EN.md) · 轻量、零运行时依赖的 RouterOS 多设备管理中心：实时流量、拓扑、分类配置、快速配置、备份还原。通过 RouterOS API（8728/8729）读写；常规部署无需在路由器安装脚本或容器，也支持在 RouterOS 本机一键运行容器。
 
 > **v1.1.44 及之前为 Node.js 版本；从 v2.0.0 起改用 Go 语言重写**，单二进制、无需 Node 运行时，桌面版与 Docker 镜像同源。
 >
@@ -57,6 +57,32 @@ mkdir -p data && docker compose up -d
 机器码保存在 `data/secret/machine-id`，随 `data` 卷持久化。整体备份/恢复 `data` 目录或重建容器（沿用同一数据卷）无需重新激活；更换数据卷或迁移环境需重新签发 License。
 
 桌面版（macOS / Windows / Linux 单文件，无终端黑框）见 [Releases](https://github.com/BackspaceM/ros-center/releases)。解压后直接运行，程序会在本机启动服务并打开浏览器。
+
+## 在 RouterOS 本机一键部署（进阶）
+
+如果你的 RouterOS 是 **x86_64（CHR 或 x86 硬件）且 ≥ 7.24**，可直接把 ROS Center 跑在路由器里，不必另配 Docker 宿主机。三步完成：
+
+1. 在 [Releases](https://github.com/BackspaceM/ros-center/releases/latest) 下载 `ros-center-setup.rsc` 与 `ros-center-ros.tar`（离线镜像，免连 Docker Hub）；
+2. WinBox → **Files**，把两个文件拖进路由器根目录；
+3. 终端执行：
+
+```routeros
+/import file=ros-center-setup.rsc
+```
+
+脚本自动探测 LAN 网桥、网关与空闲 IP，创建容器并挂载 `ros-center/data`，把 IPFIX（2055）与 TZSP（37008）采集指向容器，最后打印访问地址（如 `ros-center installed: http://10.0.0.240:10086`）。**重复 `/import` 即升级**，数据卷与 License 保持不变。
+
+也可以不碰 WinBox，在 ROS 终端直接下载（国内 GitHub 可能不通，可换成可达的镜像地址）：
+
+```routeros
+/tool/fetch url=https://github.com/BackspaceM/ros-center/releases/latest/download/ros-center-setup.rsc dst-path=ros-center-setup.rsc
+/tool/fetch url=https://github.com/BackspaceM/ros-center/releases/latest/download/ros-center-ros.tar dst-path=ros-center-ros.tar
+/import file=ros-center-setup.rsc
+```
+
+**两个前提**：① 首次开启容器功能需执行 `/system/device-mode/update container=yes` 并**冷重启一次路由器**（脚本会自动执行该命令并提示重启，不会擅自重启）；② ROS 容器内没有 dockerd，应用内「一键更新镜像」不可用，升级方式是重新导入新版本脚本与离线 tar。
+
+> 授权：新容器会生成新机器码；想沿用现有 License，把原 `data/secret/machine-id` 与 `data/secret/license.txt` 复制到 ROS 的 `ros-center/data/secret/` 即可。
 
 ## RouterOS 侧准备
 
