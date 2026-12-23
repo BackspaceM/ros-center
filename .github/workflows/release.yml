@@ -178,7 +178,9 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [build, dmg]
+    # 与 macOS dmg 打包解耦：macOS runner 排队被取消（cancelled，continue-on-error 不生效）
+    # 不应阻断 Release；macOS 用户仍可使用 build 产物中的 .zip（含 ROS Center.app）
+    needs: [build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
