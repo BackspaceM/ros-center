@@ -43,6 +43,9 @@ type Service struct {
 	// 回调应自行异步处理，避免拖慢 people 接口。
 	OnMemberTag func(scene, member, subType, level string, value int64, unit string)
 
+	routerSetupMu      sync.Mutex
+	routerSetupDoneDst string
+
 	started    atomic.Bool
 	stop       chan struct{}
 	stopOnce   sync.Once

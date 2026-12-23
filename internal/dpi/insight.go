@@ -1,6 +1,7 @@
 package dpi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -476,6 +477,12 @@ type InsightRow struct {
 
 // LoadInsightRows 访问日志：给 ts_start 加下界，走索引不扫全部保留期
 func (e *Engine) LoadInsightRows(hosts []string, start, end int64) []InsightRow {
+	return e.loadInsightRowsCtx(context.Background(), hosts, start, end)
+}
+
+// loadInsightRowsCtx 与 LoadInsightRows 相同，但使用请求上下文：
+// 前端超时/取消后 SQLite 查询立即中断，不再占着连接排队。
+func (e *Engine) loadInsightRowsCtx(ctx context.Context, hosts []string, start, end int64) []InsightRow {
 	if hosts != nil && len(hosts) == 0 {
 		return nil
 	}
@@ -488,7 +495,7 @@ func (e *Engine) LoadInsightRows(hosts []string, start, end int64) []InsightRow 
 			args = append(args, h)
 		}
 	}
-	rows, err := e.svc.DB.DB().Query(q, args...)
+	rows, err := e.svc.DB.DB().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil
 	}
@@ -946,7 +953,7 @@ func sortedKeys(m map[string][]string) []string {
 }
 
 // LoadInsightRowsMulti 多个统计区间共用一次查询（人员列表 today + last7 两个区间嵌套）
-func (e *Engine) LoadInsightRowsMulti(hosts []string, ranges [][2]int64) []InsightRow {
+func (e *Engine) LoadInsightRowsMulti(ctx context.Context, hosts []string, ranges [][2]int64) []InsightRow {
 	start := ranges[0][0]
 	end := ranges[0][1]
 	for _, r := range ranges[1:] {
@@ -957,7 +964,7 @@ func (e *Engine) LoadInsightRowsMulti(hosts []string, ranges [][2]int64) []Insig
 			end = r[1]
 		}
 	}
-	return e.LoadInsightRows(hosts, start, end)
+	return e.loadInsightRowsCtx(ctx, hosts, start, end)
 }
 
 // ClearInsightCache 规则 / 设置变动时清空

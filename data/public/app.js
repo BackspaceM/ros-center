@@ -436,17 +436,20 @@ function applyWsRateData(d) {
    按 URL 分桶：TTL 内多次调用只发一次 HTTP；并发调用共享同一个 Promise；
    每次真实拉取后广播 <name> 事件，所有订阅页同步更新，消除时间不一致。
    force=true 用于用户主动刷新 / 写操作后刷新，绕过 TTL。 */
-function createSharedLoader(name, urlOf, ttl) {
+function createSharedLoader(name, urlOf, ttl, opts) {
+  const o = opts || {};
   const buckets = new Map();
   /* 读请求超时兜底：后端偶发慢（RouterOS 聚合 / SQLite 锁 / 首次冷查询）时，
      裸 fetch 永不超时，pending 会永久挂起，后续轮询全部 await 它 → 页面卡在"正在加载"。
      这里用 AbortController 在 LOAD_TIMEOUT 后中断；看门狗再兜一层，
-     保证 pending 一定在有限时间内释放，下一轮轮询能重新发起请求。 */
-  const LOAD_TIMEOUT = 8000;
+     保证 pending 一定在有限时间内释放，下一轮轮询能重新发起请求。
+     opts.timeout 可单独缩短超时；opts.throwOnFirstError 让首次无数据的请求把错误
+     交给页面显示「重试」而不是无限停在「正在加载…」，已有旧数据时仍保留旧数据。 */
+  const LOAD_TIMEOUT = o.timeout || 8000;
   const bucket = (arg) => {
     const url = urlOf(arg);
     let b = buckets.get(url);
-    if (!b) { b = { at: 0, data: null, pending: null, err: '' }; buckets.set(url, b); }
+    if (!b) { b = { at: 0, data: null, pending: null, err: '', failedAt: 0 }; buckets.set(url, b); }
     return { url, b };
   };
   return {
@@ -464,10 +467,14 @@ function createSharedLoader(name, urlOf, ttl) {
       const task = (async () => {
         try {
           const d = await api(url, ctrl ? { signal: ctrl.signal } : undefined);
-          b.data = d; b.at = Date.now(); b.err = (d && d.error) || '';
+          b.data = d; b.at = Date.now(); b.err = (d && d.error) || ''; b.failedAt = 0;
           window.dispatchEvent(new CustomEvent(name, { detail: { source: 'http', url } }));
           return d;
-        } catch (e) { b.err = (e && e.message) || '加载失败'; return b.data; }
+        } catch (e) {
+          b.err = (e && e.message) || '加载失败'; b.failedAt = Date.now();
+          if (!b.data && o.throwOnFirstError) throw e;
+          return b.data;
+        }
         finally { if (timer) clearTimeout(timer); }
       })();
       b.pending = task;
@@ -476,7 +483,8 @@ function createSharedLoader(name, urlOf, ttl) {
     },
     peek(arg) { return bucket(arg).b.data; },
     at(arg) { return bucket(arg).b.at; },
-    set(d, arg) { const { b } = bucket(arg); b.data = d; b.at = Date.now(); },
+    stale(arg) { return !!bucket(arg).b.failedAt; },
+    set(d, arg) { const { b } = bucket(arg); b.data = d; b.at = Date.now(); b.failedAt = 0; },
     clear() { buckets.clear(); },
   };
 }
@@ -503,7 +511,8 @@ const qualityShared = createSharedLoader('quality-data', (q) => {
    洞察首次打开慢的主因是缓存反复失效 + 前端 TTL 过短导致切页就真打后端。
    后端已有 30s 响应快照且落库版本递增节流到 10s，前端 TTL 取 4000ms：
    3s 轮询下多数请求直接命中内存，写操作后由 clearDpiData 强制失效保证新鲜。 */
-const dpiShared = createSharedLoader('dpi-data', (p) => '/api/dpi' + (p || ''), 4000);
+const dpiShared = createSharedLoader('dpi-data', (p) => '/api/dpi' + (p || ''), 4000,
+  { timeout: 5000, throwOnFirstError: true });
 window.sharedData = { logs: logsShared, devices: devicesShared, update: updateShared, interfaces: interfacesShared, quality: qualityShared, ipAddresses: ipAddressesShared, ipv6Addresses: ipv6AddressesShared, netwatch: netwatchShared, audit: auditShared, dpi: dpiShared };
 /* 切换设备时清空按设备隔离的缓存，避免 TTL 内显示上一台设备的数据 */
 window.clearSharedData = () => Object.values(window.sharedData).forEach((x) => x.clear());

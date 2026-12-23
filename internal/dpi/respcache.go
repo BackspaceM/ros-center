@@ -31,10 +31,21 @@ type respEntry struct {
 	at   time.Time
 }
 
+// respInflight 承载一次正在构建的响应，供同源并发请求共享（singleflight）。
+type respInflight struct {
+	done   chan struct{}
+	body   []byte
+	code   int
+	header http.Header
+}
+
 var (
 	respCacheMu sync.RWMutex
 	respCache   = map[string]respEntry{}
+	respFlights = map[string]*respInflight{}
 	dataVersion atomic.Uint64
+	// cacheEpoch 记录强制失效次数：构建期间若发生写操作失效，本次旧结果不再回写缓存。
+	cacheEpoch atomic.Uint64
 	// TTL 只作为“版本未递增”时的兜底：正常路径由落库递增版本 / 写操作立即失效，
 	// 取 30s 让前端 3s 轮询与多标签页共享同一份快照，重查询不重复打库；
 	// 空闲期无落库、版本不变，快照自然复用，也避免缓存永远命中不了。
@@ -148,33 +159,69 @@ func InvalidateRespCache() {
 	respCacheMu.Lock()
 	respCache = map[string]respEntry{}
 	respCacheMu.Unlock()
+	cacheEpoch.Add(1)
 }
 
-// cached 是带响应层缓存的 handler 包装：可缓存的 GET 先查缓存，未命中则经
-// captureWriter 编码一次、存字节、再回放给真实 ResponseWriter。
+func writeRespBytes(w http.ResponseWriter, code int, body []byte, header http.Header) {
+	if header != nil {
+		for k, vals := range header {
+			for _, v := range vals {
+				w.Header().Add(k, v)
+			}
+		}
+	} else {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	w.WriteHeader(code)
+	_, _ = w.Write(body)
+}
+
+// cached 是带响应层缓存 + singleflight 的 handler 包装：
+//   - 可缓存的 GET 先查 30s 响应快照；
+//   - 未命中时同 key 只构建一次，并发请求共享结果，避免重复打库；
+//   - 客户端中途断开时等待者立即返回，不阻塞其他请求；
+//   - 构建期间若发生写操作失效，旧结果不回写缓存。
 func (s *Service) cached(w http.ResponseWriter, r *http.Request, p string, build func(http.ResponseWriter, *http.Request)) {
 	key := respCacheKey(p, r.URL.RawQuery)
 	if body, ok := getRespCache(key); ok {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(body)
+		writeRespBytes(w, http.StatusOK, body, nil)
 		return
 	}
-	cw := &captureWriter{header: make(http.Header), code: http.StatusOK}
-	build(cw, r)
-	body := cw.buf.Bytes()
-	// 只缓存 200 成功响应，错误不缓存
-	if cw.code == http.StatusOK {
-		putRespCache(key, append([]byte(nil), body...))
-	}
-	for k, vals := range cw.header {
-		for _, v := range vals {
-			w.Header().Add(k, v)
+	respCacheMu.Lock()
+	if fl, ok := respFlights[key]; ok {
+		respCacheMu.Unlock()
+		select {
+		case <-fl.done:
+			writeRespBytes(w, fl.code, fl.body, fl.header)
+			return
+		case <-r.Context().Done():
+			return
 		}
 	}
-	w.WriteHeader(cw.code)
-	_, _ = w.Write(body)
+	fl := &respInflight{done: make(chan struct{})}
+	respFlights[key] = fl
+	respCacheMu.Unlock()
+	epoch := cacheEpoch.Load()
+
+	cw := &captureWriter{header: make(http.Header), code: http.StatusOK}
+	func() {
+		defer func() {
+			fl.body = append([]byte(nil), cw.buf.Bytes()...)
+			fl.code = cw.code
+			fl.header = cw.header.Clone()
+			respCacheMu.Lock()
+			delete(respFlights, key)
+			respCacheMu.Unlock()
+			close(fl.done)
+		}()
+		build(cw, r)
+	}()
+	// 只缓存 200 成功响应，错误不缓存；失效发生在构建期间则放弃回写。
+	if fl.code == http.StatusOK && epoch == cacheEpoch.Load() {
+		putRespCache(key, fl.body)
+	}
+	writeRespBytes(w, fl.code, fl.body, fl.header)
 }
 
 // captureWriter 把一次响应完整编码到内存，回放阶段由 cached 写给真实 writer。

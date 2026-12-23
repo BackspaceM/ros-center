@@ -1,6 +1,7 @@
 package dpi
 
 import (
+	"context"
 	"sort"
 	"strconv"
 	"time"
@@ -82,7 +83,7 @@ func (s *Service) emitHighMemberTags() {
 	w0, w1 := s.Bounds("last7")
 	var insRows []InsightRow
 	if len(allHosts) > 0 {
-		insRows = s.Eng.LoadInsightRowsMulti(allHosts, [][2]int64{{w0, w1}})
+		insRows = s.Eng.LoadInsightRowsMulti(context.Background(), allHosts, [][2]int64{{w0, w1}})
 	}
 	week := s.Eng.AnalyzeMany(groups, w0, w1, &cfg, insRows)
 

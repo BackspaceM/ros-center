@@ -1,6 +1,7 @@
 package dpi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -89,9 +90,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if p == "" {
 		p = "/"
 	}
-	// 任何写操作都可能改变统计结果（规则/识别库/人员/绑定/重算/设置），
+	// 写操作通常改变统计结果（规则/识别库/人员/绑定/重算/设置），
 	// 立即清空响应快照，保证保存后 UI 立刻看到新数据，不受 3s TTL 延迟影响。
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+	// /admin/router/setup 只是幂等探测/校正采集地址，不改统计表；
+	// 每次进洞察页都会调它，不能让它打散首屏统计的 30s 快照。
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && p != "/admin/router/setup" {
 		InvalidateRespCache()
 	}
 	switch {
@@ -258,6 +261,15 @@ func (s *Service) apiRouterSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]interface{}{"ok": false, "error": "采集端地址不是局域网 IPv4，跳过自动接入"})
 		return
 	}
+	// 同一采集地址已应用过就跳过：前端每次进洞察页都会调本接口，
+	// 重复写 SQLite 与调 RouterOS API 既占写锁又拖慢首屏统计查询。
+	s.routerSetupMu.Lock()
+	done := s.routerSetupDoneDst == dst
+	s.routerSetupMu.Unlock()
+	if done {
+		writeJSON(w, 200, map[string]interface{}{"ok": true, "dst": dst, "actions": []string{}})
+		return
+	}
 	if err := s.DB.PutSetting("router_setup_dst", dst); err != nil {
 		writeErr(w, 500, "保存设置失败")
 		return
@@ -271,6 +283,9 @@ func (s *Service) apiRouterSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]interface{}{"ok": false, "dst": dst, "error": err.Error()})
 		return
 	}
+	s.routerSetupMu.Lock()
+	s.routerSetupDoneDst = dst
+	s.routerSetupMu.Unlock()
 	writeJSON(w, 200, map[string]interface{}{"ok": true, "dst": dst, "actions": actions})
 }
 
@@ -752,7 +767,7 @@ func (s *Service) apiHosts(w http.ResponseWriter) {
 
 // destRemoteIPs 从访问日志按流量取每个域名目标对应的 Top 公网远端 IP。
 // 访问日志里 dest 存域名、remote 存真实 IP；用它给访问目标补上 IP 与国家（DNS 缓存失效时的兜底）。
-func (s *Service) destRemoteIPs(start, end int64, dests []string) map[string]string {
+func (s *Service) destRemoteIPs(ctx context.Context, start, end int64, dests []string) map[string]string {
 	out := map[string]string{}
 	if len(dests) == 0 {
 		return out
@@ -768,7 +783,7 @@ func (s *Service) destRemoteIPs(start, end int64, dests []string) map[string]str
 		for _, d := range chunk {
 			args = append(args, d)
 		}
-		rows, err := db.Query(`SELECT dest, remote, SUM(up+down) AS b FROM access_log
+		rows, err := db.QueryContext(ctx, `SELECT dest, remote, SUM(up+down) AS b FROM access_log
 			WHERE ts_start>=? AND ts_start<? AND dest IN (`+ph+`) AND remote IS NOT NULL AND remote<>''
 			GROUP BY dest, remote ORDER BY b DESC`, args...)
 		if err != nil {
@@ -811,7 +826,7 @@ func (s *Service) apiDestinations(w http.ResponseWriter, r *http.Request) {
 		kind = "all"
 	}
 	merge := q.Get("merge") == "1" || q.Get("merge") == "true"
-	rows := s.Eng.Destinations(start, end, q.Get("q"), merge, kind, 300)
+	rows := s.Eng.Destinations(r.Context(), start, end, q.Get("q"), merge, kind, 300)
 	if rows == nil {
 		rows = []map[string]interface{}{}
 	}
@@ -850,7 +865,7 @@ func (s *Service) apiDestinations(w http.ResponseWriter, r *http.Request) {
 			for j, d := range chunk {
 				args[j] = d
 			}
-			rs, err := db.Query(`SELECT domain, COALESCE(cc,''), COALESCE(ip,'') FROM domain_geo WHERE domain IN (`+ph+`)`, args...)
+			rs, err := db.QueryContext(r.Context(), `SELECT domain, COALESCE(cc,''), COALESCE(ip,'') FROM domain_geo WHERE domain IN (`+ph+`)`, args...)
 			if err != nil {
 				break
 			}
@@ -873,7 +888,7 @@ func (s *Service) apiDestinations(w http.ResponseWriter, r *http.Request) {
 	idx := s.Eng.DNS.NameIndex()
 	// 域名 → 实际连接的远端 IP：优先 DNS 缓存；缓存已失效时从访问日志按流量取 Top IP。
 	// 这样即使加密 DNS / DNS 缓存过期，访问目标也能显示 IP 并据此查到国家。
-	remoteIP := s.destRemoteIPs(start, end, want)
+	remoteIP := s.destRemoteIPs(r.Context(), start, end, want)
 	countries := map[string]int64{}
 	for _, row := range rows {
 		dest := row["dest"].(string)
@@ -1290,9 +1305,9 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 			for _, h := range allHosts {
 				args = append(args, h)
 			}
-			rs, err = db.Query(q[:len(q)-len("GROUP BY host")]+`AND host IN (`+ph+`) GROUP BY host`, args...)
+			rs, err = db.QueryContext(r.Context(), q[:len(q)-len("GROUP BY host")]+`AND host IN (`+ph+`) GROUP BY host`, args...)
 		} else {
-			rs, err = db.Query(q, start, end)
+			rs, err = db.QueryContext(r.Context(), q, start, end)
 		}
 		if err == nil {
 			for rs.Next() {
@@ -1309,7 +1324,7 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 	w0, w1 := s.Bounds("last7")
 	var insRows []InsightRow
 	if len(allHosts) > 0 {
-		insRows = s.Eng.LoadInsightRowsMulti(allHosts, [][2]int64{{start, end}, {w0, w1}})
+		insRows = s.Eng.LoadInsightRowsMulti(r.Context(), allHosts, [][2]int64{{start, end}, {w0, w1}})
 	}
 	use := s.Eng.AnalyzeMany(groups, start, end, &cfg, insRows)
 	week := s.Eng.AnalyzeMany(groups, w0, w1, &cfg, insRows)

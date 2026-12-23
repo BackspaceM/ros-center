@@ -1,6 +1,7 @@
 package dpi
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"sort"
@@ -760,7 +761,7 @@ func (e *Engine) NatSuspect(start, end int64) map[string]interface{} {
 }
 
 // Destinations 访问目标排行
-func (e *Engine) Destinations(start, end int64, q string, merge bool, kind string, limit int) []map[string]interface{} {
+func (e *Engine) Destinations(ctx context.Context, start, end int64, q string, merge bool, kind string, limit int) []map[string]interface{} {
 	if limit == 0 {
 		limit = 300
 	}
@@ -775,7 +776,7 @@ func (e *Engine) Destinations(start, end int64, q string, merge bool, kind strin
 		where += " AND (domain LIKE ? OR base LIKE ?)"
 		args = append(args, "%"+s+"%", "%"+s+"%")
 	}
-	rows, err := e.svc.DB.DB().Query("SELECT "+col+" AS dest, SUM(bytes) AS b, COUNT(DISTINCT host) AS h FROM host_domain_day WHERE "+
+	rows, err := e.svc.DB.DB().QueryContext(ctx, "SELECT "+col+" AS dest, SUM(bytes) AS b, COUNT(DISTINCT host) AS h FROM host_domain_day WHERE "+
 		where+" GROUP BY "+col+" ORDER BY b DESC LIMIT "+fmt.Sprint(limit*5), args...)
 	if err != nil {
 		return nil
@@ -812,7 +813,7 @@ func (e *Engine) Destinations(start, end int64, q string, merge bool, kind strin
 	}
 	apps := map[string]map[string]int64{}
 	names := map[string]map[string]int64{}
-	if rows, err := e.svc.DB.DB().Query("SELECT "+col+", app, SUM(up+down) FROM host_domain_day WHERE "+where+" AND "+col+" IN ("+ph+") GROUP BY "+col+", app", append(append([]interface{}{}, args...), args2[2:]...)...); err == nil {
+	if rows, err := e.svc.DB.DB().QueryContext(ctx, "SELECT "+col+", app, SUM(up+down) FROM host_domain_day WHERE "+where+" AND "+col+" IN ("+ph+") GROUP BY "+col+", app", append(append([]interface{}{}, args...), args2[2:]...)...); err == nil {
 		for rows.Next() {
 			var dest, app string
 			var b int64
@@ -825,7 +826,7 @@ func (e *Engine) Destinations(start, end int64, q string, merge bool, kind strin
 		}
 		rows.Close()
 	}
-	if rows, err := e.svc.DB.DB().Query("SELECT "+col+", domain, SUM(bytes) FROM host_domain_day WHERE "+where+" AND "+col+" IN ("+ph+") GROUP BY "+col+", domain", append(append([]interface{}{}, args...), args2[2:]...)...); err == nil {
+	if rows, err := e.svc.DB.DB().QueryContext(ctx, "SELECT "+col+", domain, SUM(bytes) FROM host_domain_day WHERE "+where+" AND "+col+" IN ("+ph+") GROUP BY "+col+", domain", append(append([]interface{}{}, args...), args2[2:]...)...); err == nil {
 		for rows.Next() {
 			var dest, dom string
 			var b int64

@@ -304,6 +304,16 @@
       <div class="actions">${actions || ''}</div></div>`;
   }
   function liveAction(sec) {
+    const dataBySec = { dpiApps: R.apps, dpiPeople: R.people, dpiDestinations: R.dest, dpiProxy: R.proxy, dpiRules: R.rules };
+    const hasData = !!dataBySec[sec];
+    const err = R.err[sec];
+    // 有上次成功数据时只给轻量角标 + 重试按钮，不整页报错、不回到「正在加载…」
+    if (hasData && err) {
+      return `<span class="live stale"><span class="dot is-amber"></span>${esc(L('更新失败 · 显示上次数据', 'Update failed · showing last data'))} <button type="button" class="link-btn" data-act="dpi-refresh">${esc(L('重试', 'Retry'))}</button></span>`;
+    }
+    if (hasData && R.loading[sec]) {
+      return `<span class="live"><span class="dot"></span>${esc(L('更新中', 'Updating'))}</span>`;
+    }
     return `<span class="live"><span class="dot"></span>${esc(R.loadedAt[sec] ? relTime(R.loadedAt[sec]) : L('加载中', 'loading'))}</span>`;
   }
   /* 在线成员头像堆叠：重叠 mini-av + 剩余计数，颜色循环取项目强调色 */
@@ -467,7 +477,7 @@
     return `${pageHead('流量识别', 'Traffic identification',
       [L('全网 · 全部设备', 'Network-wide'), rangeLabel(), A ? A.apps.length + L(' 个应用', ' apps') : ''],
       `${rangeChips()}${liveAction('dpiApps')}`)}
-      ${err ? errCard(err, 'dpi-refresh') : ''}
+      ${err && !A ? errCard(err, 'dpi-refresh') : ''}
       <div class="grid align-start">
         <section class="kpis">${appsKpis(A)}</section>
         ${appsCard()}
@@ -1100,7 +1110,7 @@
     return `${pageHead('上网行为', 'Internet activity',
       [rangeLabel(), P ? P.people.length + L(' 位成员', ' members') : ''],
       `${rangeChips()}${liveAction('dpiPeople')}`)}
-      ${err ? errCard(err, 'dpi-refresh') : ''}
+      ${err && !P ? errCard(err, 'dpi-refresh') : ''}
       <div class="grid align-start">
         <section class="kpis">${peopleKpis(P)}</section>
         <div class="span8 rail">
@@ -1638,7 +1648,7 @@
     return `${pageHead('访问目标排行', 'Destination ranking',
       [rangeLabel(), R.dkind === 'all' ? L('全部目标', 'All destinations') : R.dkind === 'ip' ? 'IP' : L('域名', 'Domains'), D ? D.rows.length + L(' 个目标', ' targets') : ''],
       `${rangeChips()}${liveAction('dpiDestinations')}`)}
-      ${err ? errCard(err, 'dpi-refresh') : ''}
+      ${err && !D ? errCard(err, 'dpi-refresh') : ''}
       <div class="grid align-start">
         <section class="kpis">${destKpis(D)}</section>
         ${mapCard(D)}
@@ -1791,7 +1801,7 @@
     return `${pageHead('代理分流', 'Proxy split',
       [L('mihomo / Clash 兼容', 'mihomo / Clash compatible'), L('今日累计', 'Today'), P ? P.rows.length + L(' 个出口', ' exits') : ''],
       liveAction('dpiProxy'))}
-      ${err ? errCard(err, 'dpi-refresh') : ''}
+      ${err && !P ? errCard(err, 'dpi-refresh') : ''}
       <div class="grid align-start">
         <section class="kpis">${proxyKpis(P)}</section>
         ${proxyCard()}
@@ -2361,7 +2371,7 @@
       [L('规则库共 ', 'Libraries provide ') + fmtN(appTotal) + L(' 个应用', ' apps'),
        R.rules ? R.rules.length + L(' 条自定义规则', ' custom rules') : ''],
       liveAction('dpiRules'))}
-      ${err ? errCard(err, 'dpi-refresh') : ''}
+      ${err && !R.rules ? errCard(err, 'dpi-refresh') : ''}
       <div class="grid align-start dpi-rulegrid">
         <section class="kpis">${rulesKpis()}</section>
         <div class="span8 dpi-rulecol">${customCard()}${libCard()}</div>
@@ -3070,8 +3080,8 @@
     R.section = state.section;
     R.pendingRepaint = false; // 立即 paint 一次，之前的 pending 已无意义
     paint();
-    loadCurrent();
-    ensureRouterSetup();
+    // 自动接入延后到首屏统计完成后再触发，避免与首屏 GET 抢 RouterOS/SQLite 资源
+    Promise.resolve(loadCurrent()).finally(() => ensureRouterSetup());
     // 应用图标映射单独拉取，加载完成后原地重绘让头像切到图片
     ensureAppIcons().then(() => { if (onPage() && SECTIONS.indexOf(state.section) >= 0) maybeRepaint(); });
   }
