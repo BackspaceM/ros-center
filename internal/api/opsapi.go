@@ -57,6 +57,335 @@ func waitFirmwareUpdate(c *routeros.Client) map[string]string {
 	}
 }
 
+// fwInstallJob 是固件更新进度的共享快照：后台任务是唯一写入方，
+// 所有页面通过 /api/firmware/progress 读同一份，避免各自轮询 RouterOS。
+type fwInstallJob struct {
+	DeviceID         string `json:"deviceId"`
+	StartedAt        int64  `json:"startedAt"`
+	UpdatedAt        int64  `json:"updatedAt"`
+	Phase            string `json:"phase"` // starting / downloading / installing / rebooting / done / error
+	Pct              int    `json:"pct"`   // -1 表示未知
+	Downloaded       string `json:"downloaded"`
+	Status           string `json:"status"`
+	Error            string `json:"error"`
+	TargetVersion    string `json:"targetVersion,omitempty"`
+	InstalledVersion string `json:"installedVersion,omitempty"`
+	sawActivity      bool   // 是否真实观察到下载/安装/重启活动，防止把断连误报为成功
+}
+
+const (
+	fwJobKeepAfterDone = 10 * time.Minute
+	fwJobWatchEvery    = 2 * time.Second
+	fwInstallTimeout   = 5 * time.Minute
+	fwRebootWait       = 3 * time.Minute
+	fwInstallPoolKey   = "#fwInstall"
+	fwStatusPoolKey    = "#fwStatus"
+	/* 安装/重启阶段没有可信百分比，进度条封顶到 95%，100% 只留给版本核验通过 */
+	fwPendingPct = 95
+)
+
+var (
+	fwPctRe  = regexp.MustCompile(`(?i)(?:downloaded|downloading)[^\d]*(\d{1,3})\s*%`)
+	fwSizeRe = regexp.MustCompile(`(?i)\(([\d.]+\s*[KMGT]i?B)\)`)
+)
+
+// parseFwStatus 从 RouterOS 的 status 文案解析阶段、下载百分比和已下载大小。
+// 只有 download 阶段有真实百分比；installing/rebooting 返回 -1，避免伪造 100%。
+func parseFwStatus(status string) (phase string, pct int, downloaded string) {
+	s := strings.TrimSpace(status)
+	low := strings.ToLower(s)
+	pct = -1
+	if low == "" {
+		return "starting", -1, ""
+	}
+	if strings.Contains(low, "fail") || strings.Contains(low, "error") || strings.Contains(low, "unable") {
+		return "error", -1, ""
+	}
+	if m := fwPctRe.FindStringSubmatch(s); len(m) == 2 {
+		if n, e := strconv.Atoi(m[1]); e == nil && n >= 0 && n <= 100 {
+			pct = n
+		}
+	}
+	if m := fwSizeRe.FindStringSubmatch(s); len(m) == 2 {
+		downloaded = m[1]
+	}
+	switch {
+	case strings.Contains(low, "download"):
+		return "downloading", pct, downloaded
+	case strings.Contains(low, "reboot"):
+		return "rebooting", -1, downloaded
+	case strings.Contains(low, "install") || strings.Contains(low, "updating"):
+		return "installing", -1, downloaded
+	default:
+		return "starting", pct, downloaded
+	}
+}
+
+func (s *Server) fwStartInstallJob(d *device) bool {
+	id := d.ID
+	now := time.Now().UnixMilli()
+	s.fwMu.Lock()
+	defer s.fwMu.Unlock()
+	if s.fwJobs == nil {
+		s.fwJobs = map[string]*fwInstallJob{}
+	}
+	if cur := s.fwJobs[id]; cur != nil {
+		/* 只拦截进行中的任务；终态（done/error）允许立即重试，
+		   否则失败后 10 分钟内会被静默当作「已在后台进行」而无法重试。 */
+		if cur.Phase != "done" && cur.Phase != "error" {
+			return false
+		}
+	}
+	s.fwJobs[id] = &fwInstallJob{DeviceID: id, StartedAt: now, UpdatedAt: now, Phase: "starting", Pct: -1}
+	return true
+}
+
+// fwUpdateProgress 更新共享快照；终态后不再被后台轮询覆盖。
+func (s *Server) fwUpdateProgress(id string, fn func(*fwInstallJob)) {
+	s.fwMu.Lock()
+	defer s.fwMu.Unlock()
+	j := s.fwJobs[id]
+	if j == nil || j.Phase == "done" || j.Phase == "error" {
+		return
+	}
+	fn(j)
+	j.UpdatedAt = time.Now().UnixMilli()
+}
+
+// fwFinishProgress 写入终态（done / error）；已终态时不重复覆盖。
+func (s *Server) fwFinishProgress(id, phase, status, errMsg, installed string) {
+	s.fwMu.Lock()
+	defer s.fwMu.Unlock()
+	j := s.fwJobs[id]
+	if j == nil || j.Phase == "done" || j.Phase == "error" {
+		return
+	}
+	j.Phase = phase
+	j.Status = status
+	j.Error = errMsg
+	if installed != "" {
+		j.InstalledVersion = installed
+	}
+	if phase == "done" {
+		j.Pct = 100
+	}
+	j.UpdatedAt = time.Now().UnixMilli()
+}
+
+func (s *Server) fwProgressSnapshot(id string) map[string]any {
+	s.fwMu.Lock()
+	defer s.fwMu.Unlock()
+	j := s.fwJobs[id]
+	if j == nil || time.Since(time.UnixMilli(j.UpdatedAt)) > fwJobKeepAfterDone {
+		return map[string]any{"active": false, "phase": "idle", "pct": -1}
+	}
+	active := j.Phase != "done" && j.Phase != "error"
+	return map[string]any{
+		"active": active, "deviceId": j.DeviceID, "phase": j.Phase, "pct": j.Pct,
+		"downloaded": j.Downloaded, "status": j.Status, "error": j.Error,
+		"targetVersion": j.TargetVersion, "installedVersion": j.InstalledVersion,
+		"startedAt": j.StartedAt, "updatedAt": j.UpdatedAt,
+	}
+}
+
+// fwReadUpdate 通过共享连接池的独立状态槽位读取更新表，
+// 不受 poller 的离线标志影响（重启期间需要主动复核）。
+func (s *Server) fwReadUpdate(d *device) (map[string]string, error) {
+	c, err := s.cfg.Pool.Get(d.ID+fwStatusPoolKey, routerosCfg(*d))
+	if err != nil {
+		return nil, err
+	}
+	rows, err := execRows(c, "/system/package/update")
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return map[string]string{}, nil
+	}
+	return rows[0], nil
+}
+
+// fwWatchProgress 通过共享连接池每 2 秒读一次更新表，刷新共享进度快照。
+func (s *Server) fwWatchProgress(d *device, stop <-chan struct{}) {
+	tick := time.NewTicker(fwJobWatchEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-tick.C:
+		}
+		row, err := s.fwReadUpdate(d)
+		if err != nil {
+			continue // 重启期间连接短暂不可用，保留上次进度
+		}
+		status := strV(row, "status")
+		phase, pct, downloaded := parseFwStatus(status)
+		if phase == "error" {
+			continue // 终态只由 install 主任务判定
+		}
+		s.fwUpdateProgress(d.ID, func(j *fwInstallJob) {
+			if fwInstallStatusInProgress(status) {
+				j.sawActivity = true
+			}
+			if v := strV(row, "latest-version"); v != "" {
+				j.TargetVersion = v
+			}
+			if v := strV(row, "installed-version"); v != "" {
+				j.InstalledVersion = v
+			}
+			if j.sawActivity && (phase == "installing" || phase == "rebooting") {
+				j.Phase = phase
+				if j.Pct < 0 {
+					j.Pct = 0
+				}
+				if j.Pct > fwPendingPct {
+					j.Pct = fwPendingPct
+				}
+			} else if phase == "downloading" && j.Phase != "installing" && j.Phase != "rebooting" {
+				j.Phase = phase
+			}
+			if pct >= 0 && j.Phase == "downloading" {
+				/* RouterOS 分组件下载时百分比会回零（78% → 2%），取单调峰值 */
+				if pct > j.Pct {
+					j.Pct = pct
+				}
+			}
+			j.Downloaded = downloaded
+			j.Status = status
+		})
+	}
+}
+
+func (s *Server) fwSawActivity(id string) bool {
+	s.fwMu.Lock()
+	defer s.fwMu.Unlock()
+	j := s.fwJobs[id]
+	return j != nil && j.sawActivity
+}
+
+// fwAwaitReboot 等待设备重启回来，并用 installed-version 核验升级是否真的成功。
+// 只有版本号确实变化/等于目标版本才写 done，否则写 error，绝不假报 100%。
+func (s *Server) fwAwaitReboot(d *device, target, baseInstalled string) {
+	deadline := time.Now().Add(fwRebootWait)
+	tick := time.NewTicker(fwJobWatchEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+		}
+		row, err := s.fwReadUpdate(d)
+		if err == nil {
+			installed := strV(row, "installed-version")
+			latest := strV(row, "latest-version")
+			status := strV(row, "status")
+			upgraded := (target != "" && installed == target) ||
+				(baseInstalled != "" && installed != "" && installed != baseInstalled) ||
+				(installed != "" && latest != "" && installed == latest && target == "")
+			if upgraded {
+				s.fwFinishProgress(d.ID, "done", "已更新到 "+installed, "", installed)
+				return
+			}
+			if installed != "" && !fwInstallStatusInProgress(status) {
+				s.fwFinishProgress(d.ID, "error", status,
+					"设备重启后版本仍为 "+installed+"，固件未安装成功", installed)
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			s.fwFinishProgress(d.ID, "error", "", "等待设备重启超时，请检查路由器版本", "")
+			return
+		}
+	}
+}
+
+// runFwInstall 在后台维持 install 长连接，直到下载/安装完成或重启断连，随后核验版本。
+func (s *Server) runFwInstall(d *device) {
+	defer s.cfg.Pool.Remove(d.ID + fwStatusPoolKey)
+	key := d.ID + fwInstallPoolKey
+	defer s.cfg.Pool.Remove(key)
+	c, err := s.cfg.Pool.Get(key, routerosCfg(*d))
+	if err != nil {
+		s.fwFinishProgress(d.ID, "error", "", "无法连接设备："+err.Error(), "")
+		return
+	}
+	base, _ := s.fwReadUpdate(d)
+	baseInstalled := strV(base, "installed-version")
+	target := strV(base, "latest-version")
+	s.fwUpdateProgress(d.ID, func(j *fwInstallJob) {
+		j.TargetVersion = target
+		j.InstalledVersion = baseInstalled
+	})
+	stop := make(chan struct{})
+	go s.fwWatchProgress(d, stop)
+
+	reply, err := c.ExecWithTimeout(fwInstallTimeout, "/system/package/update/install")
+	close(stop)
+	if err == nil && reply.Type == "trap" {
+		s.fwFinishProgress(d.ID, "error", reply.Message, reply.Message, "")
+		return
+	}
+	cur, curErr := s.fwReadUpdate(d)
+	status := strV(cur, "status")
+	installed := strV(cur, "installed-version")
+	if target == "" {
+		target = strV(cur, "latest-version")
+	}
+	evidenced := s.fwSawActivity(d.ID) || fwInstallStatusInProgress(status)
+	if target != "" && installed == target && (evidenced || installed != baseInstalled) {
+		s.fwFinishProgress(d.ID, "done", "已更新到 "+installed, "", installed)
+		return
+	}
+	if !evidenced {
+		msg := "固件更新未生效"
+		if err != nil {
+			msg += "：" + err.Error()
+		} else if curErr != nil {
+			msg += "：" + curErr.Error()
+		}
+		if status != "" {
+			msg += "（" + status + "）"
+		}
+		s.fwFinishProgress(d.ID, "error", status, msg, installed)
+		return
+	}
+	s.fwUpdateProgress(d.ID, func(j *fwInstallJob) {
+		j.Phase = "rebooting"
+		j.Pct = fwPendingPct
+		j.Status = "固件已安装，等待设备重启完成"
+		j.TargetVersion = target
+	})
+	s.fwAwaitReboot(d, target, baseInstalled)
+}
+
+func (s *Server) handleFwProgress(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.URL.Query().Get("device"))
+	if id == "" {
+		if d := s.selectedDevice(r); d != nil {
+			id = d.ID
+		}
+	}
+	if id == "" {
+		s.json(w, 200, map[string]any{"active": false, "phase": "idle", "pct": -1})
+		return
+	}
+	s.json(w, 200, s.fwProgressSnapshot(id))
+}
+
+// fwInstallStatusInProgress 判断 RouterOS 更新状态是否表明安装指令已生效。
+// RouterOS v7 下载期间 status 形如 "Downloaded 14% (6.8MiB)" / "Downloading..."。
+func fwInstallStatusInProgress(status string) bool {
+	s := strings.ToLower(strings.TrimSpace(status))
+	if s == "" {
+		return false
+	}
+	if strings.Contains(s, "fail") || strings.Contains(s, "error") || strings.Contains(s, "unable") {
+		return false
+	}
+	return strings.Contains(s, "download") || strings.Contains(s, "install") ||
+		strings.Contains(s, "reboot") || strings.Contains(s, "updating")
+}
+
 var actionRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
@@ -127,16 +456,14 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case "fwInstall":
-		reply, err := c.Exec("/system/package/update/install")
-		if err != nil {
-			s.err(w, 400, err.Error())
-			return
+		/* 立即返回并转后台任务：/system/package/update/install 会阻塞直到下载完整 NPK，
+		   后台用共享连接池的独立槽位（#fwInstall）维持这条长连接，同时每 2 秒
+		   读共享更新表刷新进度快照；前端从 /api/firmware/progress 读同一份进度。 */
+		started := s.fwStartInstallJob(d)
+		if started {
+			go s.runFwInstall(d)
 		}
-		if reply.Type == "trap" {
-			s.err(w, 400, reply.Message)
-			return
-		}
-		s.json(w, 200, map[string]any{"ok": true, "rebooting": true})
+		s.json(w, 200, map[string]any{"ok": true, "started": true, "alreadyRunning": !started})
 
 	case "backup":
 		name := s.str(params["name"])

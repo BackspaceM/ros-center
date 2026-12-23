@@ -513,7 +513,9 @@ const qualityShared = createSharedLoader('quality-data', (q) => {
    3s 轮询下多数请求直接命中内存，写操作后由 clearDpiData 强制失效保证新鲜。 */
 const dpiShared = createSharedLoader('dpi-data', (p) => '/api/dpi' + (p || ''), 4000,
   { timeout: 5000, throwOnFirstError: true });
-window.sharedData = { logs: logsShared, devices: devicesShared, update: updateShared, interfaces: interfacesShared, quality: qualityShared, ipAddresses: ipAddressesShared, ipv6Addresses: ipv6AddressesShared, netwatch: netwatchShared, audit: auditShared, dpi: dpiShared };
+/* 固件更新进度共享源：后台任务写入唯一快照，多个页面/弹窗共用同一份，避免重复轮询 */
+const fwProgressShared = createSharedLoader('fw-progress-data', (id) => '/api/firmware/progress?device=' + encodeURIComponent(id || ''), 1500);
+window.sharedData = { logs: logsShared, devices: devicesShared, update: updateShared, interfaces: interfacesShared, quality: qualityShared, ipAddresses: ipAddressesShared, ipv6Addresses: ipv6AddressesShared, netwatch: netwatchShared, audit: auditShared, dpi: dpiShared, fwProgress: fwProgressShared };
 /* 切换设备时清空按设备隔离的缓存，避免 TTL 内显示上一台设备的数据 */
 window.clearSharedData = () => Object.values(window.sharedData).forEach((x) => x.clear());
 window.loadLogsData = (force) => logsShared.load(force);
@@ -528,6 +530,7 @@ window.loadQualityData = (q, force) => qualityShared.load(force, q);
 /* DPI：loadDpiData(path, force) 读；写操作后 clearDpiData() 让所有分桶立即失效 */
 window.loadDpiData = (p, force) => dpiShared.load(force, p);
 window.clearDpiData = () => dpiShared.clear();
+window.loadFwProgress = (id, force) => fwProgressShared.load(force, id);
 
 /* ================= 主题：配色风格 × 深浅模式 两套独立维度 =================
    theme = 配色风格；mode = light / dark / system，可任意组合，例如「深色 + 樱粉」。 */

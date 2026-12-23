@@ -87,6 +87,9 @@ type Server struct {
 	// 通知配置的读-改-写串行化：saveNotify 用固定 tmp 文件名，并发写会争用
 	// 同一个临时文件导致 rename 报 no such file or directory。整段 load→改→save 加锁。
 	notifyMu sync.Mutex
+	// 固件更新进度的共享源：后台任务是唯一写入方，所有页面读同一份快照。
+	fwMu   sync.Mutex
+	fwJobs map[string]*fwInstallJob
 }
 
 func NewServer(cfg Config) *Server {
@@ -99,7 +102,7 @@ func NewServer(cfg Config) *Server {
 		metrics: cfg.Metrics, topoNodes: map[string][]map[string]any{},
 		demoSeed: loadDemoSeed(cfg.PublicDir), demoRows: map[string]map[string][]map[string]any{},
 		demoSeq: map[string]int{}, loginLimit: newIPLoginLimiter(),
-		auditAttempted: map[string]bool{},
+		auditAttempted: map[string]bool{}, fwJobs: map[string]*fwInstallJob{},
 	}
 	users, _ := cfg.DB.ListUsers()
 	s.setupNeeded = len(users) == 0

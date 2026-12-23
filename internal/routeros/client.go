@@ -434,7 +434,7 @@ func (p *Pool) drop(id string, cl *Client) {
 }
 
 func (p *Pool) Remove(id string) {
-	for _, key := range []string{id, id + "#poller"} {
+	for _, key := range []string{id, id + "#poller", id + "#fwInstall", id + "#fwStatus"} {
 		p.removeOne(key)
 	}
 }

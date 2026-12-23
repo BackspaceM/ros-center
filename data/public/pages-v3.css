@@ -395,6 +395,19 @@
 .ui-scan-row.is-busy b { color: var(--v2-accent-ink); }
 .ui-scan-row .badge { flex: none; }
 .ui-scan-bar.is-done i { width: 100%; animation: none; background: var(--v2-green); }
+/* 固件更新真实百分比进度条（不带 uiScan 滑动动画） */
+.ui-fw-bar {
+  height: 8px; border-radius: 999px; background: var(--v2-surface-3);
+  overflow: hidden; margin-bottom: 12px;
+}
+.ui-fw-bar i {
+  display: block; height: 100%; width: 0; border-radius: inherit;
+  background: var(--v2-accent); transition: width .6s ease;
+}
+.ui-fw-bar.is-done i { background: var(--v2-green); }
+.ui-fw-bar.is-error i { background: var(--v2-red); }
+.ui-fw-bar.is-pending i { background: var(--v2-amber, var(--v2-accent)); animation: uiFwPulse 1.4s ease-in-out infinite; }
+@keyframes uiFwPulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 .update-item.is-scanning { background: color-mix(in srgb, var(--v2-accent-soft) 45%, var(--v2-surface-2)); }
 
 /* ============================================================

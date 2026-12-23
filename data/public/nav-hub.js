@@ -102,8 +102,8 @@
     ] },
     { group: NAV_GROUPS[4], items: [
       { kind: 'hub', id: 'webuiHub' },
-      { kind: 'section', id: 'quickSetup' },
       { kind: 'section', id: 'about' },
+      { kind: 'section', id: 'quickSetup' },
     ] },
   ].map((e) => ({ group: e.group, items: e.items.map((item) => ({ ...item, group: e.group.id })) }));
 
@@ -445,6 +445,26 @@
     if (menu && menu.hidden) openMobileNav();
     else { const inp = $('mnmSearch'); if (inp) { inp.focus(); inp.select(); } }
   }, true);
+
+  /* 关于页「功能导览」的唯一入口来源：只暴露侧栏真实存在的导航项，
+     避免把后端 schema 里未纳入新 UI 的旧路由（如 connections）当作入口。 */
+  window.__navGuideEntries = function () {
+    const out = [];
+    for (const g of entries) {
+      for (const item of g.items) {
+        if (item.kind === 'hub') {
+          const hub = HUB_BY_ID.get(item.id);
+          const target = hubTarget(hub);
+          if (hub && target) out.push({ entry: hub.id, id: target, title: hubLabel(hub), icon: hub.icon });
+        } else {
+          const sec = sectionById(item.id);
+          const direct = DIRECT_BY_ID.get(item.id);
+          if (sec) out.push({ entry: sec.id, id: sec.id, title: tx(sec.title), icon: (direct && direct.icon) || 'i-panel' });
+        }
+      }
+    }
+    return out;
+  };
 
   ensureTabBar();
   if (state.schema) { buildNav(); renderHubChrome(); }

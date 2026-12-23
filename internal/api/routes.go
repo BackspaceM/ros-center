@@ -54,6 +54,7 @@ var routeCaps = map[string]string{
 	"POST /api/wifi/scan":               "view",
 	"POST /api/link-quality/netwatch":   "config:write",
 	"GET /api/update/status":            "view",
+	"GET /api/firmware/progress":        "view",
 	"POST /api/update/check":            "config:write",
 	"POST /api/update/config":           "config:write",
 	"GET /api/update/self/status":       "view",
@@ -511,6 +512,9 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 
 	case p == "/api/update/status" && r.Method == "GET":
 		s.handleUpdateStatus(w, r)
+
+	case p == "/api/firmware/progress" && r.Method == "GET":
+		s.handleFwProgress(w, r)
 
 	case p == "/api/update/check" && r.Method == "POST":
 		s.handleUpdateCheck(w, r)

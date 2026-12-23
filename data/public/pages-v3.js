@@ -785,7 +785,7 @@
     });
   }
 
-  const DV = { tab: 'devices', q: '', filter: 'all', rows: null, pkgs: [], up: null, backup: null, files: [], filesErr: '', filesErrs: [], filesAt: 0, bkFilter: 'all', bkCfg: null, err: '', note: '', loading: false, loadedAt: 0, statusAt: 0, statusLoading: false, paintSig: '', paintedAt: 0, fwScan: {}, fwBusy: {} };
+  const DV = { tab: 'devices', q: '', filter: 'all', rows: null, pkgs: [], up: null, backup: null, files: [], filesErr: '', filesErrs: [], filesAt: 0, bkFilter: 'all', bkCfg: null, err: '', note: '', loading: false, loadedAt: 0, statusAt: 0, statusLoading: false, paintSig: '', paintedAt: 0, fwScan: {}, fwBusy: {}, fwInstalling: {}, fwInstallAt: {} };
   const US = { tab: 'users', q: '', filter: '', users: null, groups: [], active: [], auth: { enabled: false, user: '', users: [] },
     twofa: { enabled: false, configured: false }, webPort: 0, hostPort: 0, demo: false, activeDemo: false,
     err: '', note: '', loading: false, loadedAt: 0 };
@@ -1414,12 +1414,15 @@
       const s = d.status || {};
       const scan = (DV.fwScan || {})[d.id] || null;
       const busy = !!(DV.fwBusy || {})[d.id];
+      const installing = !!(DV.fwInstalling || {})[d.id];
       const v = String((scan && scan.installed) || s.version || '').trim() || '—';
       const target = (scan && scan.latest) || best;
       const outdated = scan ? !!scan.available : !!(best && v !== '—' && verCmp(v, best) < 0);
       const canAct = canWrite() && isLive(s) && s.enabled !== false;
-      const stateBadge = busy
-        ? `<span class="badge info spin-badge">${ic('refresh')}${esc(L('扫描中', 'Scanning'))}</span>`
+      const stateBadge = installing
+        ? `<span class="badge info spin-badge">${ic('refresh')}${esc(L('更新中', 'Updating'))}</span>`
+        : busy
+          ? `<span class="badge info spin-badge">${ic('refresh')}${esc(L('扫描中', 'Scanning'))}</span>`
         : outdated
           ? `<span class="badge reject">${esc(L('待更新', 'Update available'))}</span>`
           : (scan && scan.checking)
@@ -1429,7 +1432,7 @@
         <span class="update-ico">${ic('download')}</span>
         <div class="update-main"><b>${ex(d.name)}</b><small>${ex(s.board || L('RouterOS', 'RouterOS'))} · ${esc(L('stable 通道', 'stable channel'))}</small></div>
         <span class="update-ver"><i>${ex(v)}</i>${outdated && target && target !== v ? '<span>→</span><b>' + ex(target) + '</b>' : ''}</span>
-        ${outdated && canAct ? `<button class="btn-xs primary" type="button" data-act="dev-fw-install" data-id="${ex(d.id)}">${ic('download')}${esc(L('更新', 'Update'))}</button>` : ''}
+        ${installing ? `<button class="btn-xs" type="button" disabled>${ic('download')}${esc(L('更新中', 'Updating'))}</button>` : outdated && canAct ? `<button class="btn-xs primary" type="button" data-act="dev-fw-install" data-id="${ex(d.id)}">${ic('download')}${esc(L('更新', 'Update'))}</button>` : ''}
         ${stateBadge}
       </div>`;
     });
@@ -1814,13 +1817,88 @@
     }
   }
   async function devFwInstall(id) {
+    if ((DV.fwInstalling || {})[id]) return;
+    /* 固件下载可能持续数分钟，成功下发后 3 分钟内禁止重复点击，避免重复下载安装包 */
+    if (Date.now() - ((DV.fwInstallAt || {})[id] || 0) < 180000) {
+      toast(L('固件更新已在下载/安装中，请等待路由器重启完成', 'Firmware update is in progress; wait for the router to reboot'), 'ok');
+      return;
+    }
     const d = (state.devices || []).find((x) => x.id === id);
-    const ok = await ask(L('更新固件', 'Update firmware'), `<b>${ex(d ? d.name : id)}</b> ${L('将从 RouterOS 官方源下载并安装最新固件，完成后路由器会重启、连接短暂中断。确认继续？', 'will download and install the latest firmware from RouterOS, then reboot. The connection drops briefly. Continue?')}`, true, L('更新并重启', 'Update & reboot'));
+    const ok = await ask(L('更新固件', 'Update firmware'), `<b>${ex(d ? d.name : id)}</b> ${L('将从 RouterOS 官方源下载并安装最新固件，下载可能需要几分钟，完成后路由器会重启、连接短暂中断。确认继续？', 'will download and install the latest firmware from RouterOS. Download may take a few minutes, then the router reboots. Continue?')}`, true, L('更新并重启', 'Update & reboot'));
     if (!ok) return;
+    DV.fwInstalling[id] = true;
+    if (state.section === 'devices') paintDevices();
     try {
-      await api('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'fwInstall', device: id }) });
-      toast(L('已下发固件更新指令，路由器即将重启', 'Firmware update sent; router will reboot'), 'ok');
+      const r = await api('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'fwInstall', device: id }) });
+      DV.fwInstallAt[id] = Date.now();
+      if (r && r.alreadyRunning) toast(L('固件更新正在后台进行', 'Firmware update is already running'), 'ok');
+      showFwProgress(id);
     } catch (e) { toast(e.message, 'err'); }
+    finally {
+      delete DV.fwInstalling[id];
+      if (state.section === 'devices') paintDevices();
+    }
+  }
+  /* 固件更新实时进度：读共享源 fwProgress，页面/弹窗共用同一份，不各自打 RouterOS */
+  function showFwProgress(id) {
+    const d = (state.devices || []).find((x) => x.id === id);
+    const modal = UI.openModal({
+      title: L('固件更新', 'Firmware update'),
+      sub: d ? ex(d.name) : ex(id),
+      body: '<div id="fwProgBox"></div>',
+      actions: [{ label: L('关闭', 'Close') }]
+    });
+    const box = modal && modal.querySelector ? modal.querySelector('#fwProgBox') : null;
+    if (!box) return;
+    let peakPct = 0;
+    const paint = (r) => {
+      const phase = (r && r.phase) || 'starting';
+      const known = r && typeof r.pct === 'number' && r.pct >= 0;
+      /* RouterOS 分组件下载时百分比会回零（78% → 2%），进度条取单调峰值避免观感倒退 */
+      if (known && phase !== 'error') peakPct = Math.max(peakPct, Math.min(100, Math.max(0, r.pct)));
+      const pending = phase === 'installing' || phase === 'rebooting';
+      /* 安装/重启阶段没有可信百分比，封顶 95%；只有版本号核验通过才给 100% */
+      const pct = phase === 'done' ? 100 : pending ? Math.min(95, Math.max(peakPct, 90)) : known ? peakPct : 0;
+      const cls = phase === 'error' ? ' is-error' : phase === 'done' ? ' is-done' : pending ? ' is-pending' : '';
+      const title = phase === 'downloading' ? L('正在下载固件', 'Downloading firmware')
+        : phase === 'installing' ? L('正在安装固件', 'Installing firmware')
+        : phase === 'rebooting' ? L('等待设备重启并核验版本', 'Waiting for reboot & version check')
+        : phase === 'done' ? (r && r.installedVersion ? L('更新完成 · 版本 ', 'Update complete · ') + r.installedVersion : L('更新完成', 'Update complete'))
+        : phase === 'error' ? L('更新失败', 'Update failed')
+        : phase === 'idle' ? L('未检测到进行中的更新', 'No active update')
+        : L('正在下发更新指令', 'Starting firmware update');
+      const pctTxt = phase === 'rebooting' ? L('重启中…', 'Rebooting…')
+        : phase === 'installing' ? L('安装中…', 'Installing…')
+        : phase === 'done' ? '100%'
+        : known ? pct + '%' : (phase === 'downloading' ? L('连接官方源…', 'Connecting…') : '');
+      const detail = phase === 'error'
+        ? esc((r && r.error) || (r && r.status) || '')
+        : phase === 'done' ? esc((r && r.status) || '')
+        : (r && r.downloaded ? esc(r.downloaded) : esc((r && r.status) || ''));
+      PageRuntime.patch(box, `<div class="ui-scan">
+        <div class="ui-scan-head"><b>${esc(title)}</b><span>${esc(pctTxt)}</span></div>
+        <div class="ui-fw-bar${cls}"><i style="width:${pct}%"></i></div>
+        ${detail ? `<div class="ui-scan-results"><div class="ui-scan-row"><span>${detail}</span></div></div>` : ''}
+        ${phase === 'downloading' || phase === 'installing' || phase === 'starting'
+          ? `<div class="ui-scan-results"><div class="ui-scan-row"><span>${esc(L('请保持页面打开，下载完成前不要关闭；即使关闭浏览器，后台下载仍会继续。', 'Keep this page open; closing the browser will not stop the background download.'))}</span></div></div>` : ''}
+        ${phase === 'rebooting'
+          ? `<div class="ui-scan-results"><div class="ui-scan-row"><span>${esc(L('设备重启后会自动核对固件版本，确认安装成功才会显示 100%。', 'The firmware version will be verified after reboot before showing 100%.'))}</span></div></div>` : ''}
+      </div>`);
+    };
+    paint({ active: true, phase: 'starting', pct: -1 });
+    const timer = PageRuntime.interval(async () => {
+      if (!modal.isConnected) { timer.stop(); return; }
+      try {
+        const r = await window.loadFwProgress(id, true);
+        paint(r);
+        if (!r || r.active === false || r.phase === 'done' || r.phase === 'error' || r.phase === 'idle') {
+          timer.stop();
+          if (r && r.phase === 'error') toast((r.error || L('固件更新失败', 'Firmware update failed')), 'err');
+          else if (r && r.phase === 'done') toast(L('固件更新完成，版本已核验', 'Firmware update complete; version verified'), 'ok');
+          if (state.section === 'devices') loadDevicesShared(true);
+        }
+      } catch (_) { /* 重启期间短暂不可达，保留上次进度 */ }
+    }, 2000, { source: 'fw-progress' });
   }
   async function deleteDevice(d) {
     const ok = await ask(L('删除设备', 'Delete device'), `${L('将从 ros-center 移除', 'Remove from ros-center')} <b>${ex(d.name)}</b> ${L('及其历史统计，不会修改路由器本身。', 'and its statistics. The router itself is not changed.')}`, true, L('删除', 'Delete'));
