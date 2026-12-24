@@ -42,6 +42,7 @@ type Config struct {
 	PublicDir string
 	Version   string
 	License   *license.Manager // 非 nil 时启用商业授权门禁；nil 表示不启用（兼容测试/旧调用）
+	LANIP     func() string    // 桌面版注入：本机局域网 IPv4，避免 127.0.0.1 访问时误配采集目标
 }
 
 type catalogSection struct {
@@ -155,6 +156,7 @@ func NewServer(cfg Config) *Server {
 	// DPI 终端信息同步：DHCP 主机名 / ARP / IPv6 邻居 → 流量识别的终端库
 	if s.cfg.DPI != nil {
 		s.cfg.DPI.EnsureRouter = s.applyRouterDPIConfig
+		s.cfg.DPI.LANIP = s.cfg.LANIP
 		// 高风险行为 → 外部通知渠道（异步，不拖慢洞察接口）
 		s.cfg.DPI.OnMemberTag = s.onDPIMemberTag
 	}

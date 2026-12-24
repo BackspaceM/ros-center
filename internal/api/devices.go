@@ -78,6 +78,7 @@ type device struct {
 	Demo     bool   `json:"demo"`
 	Enabled  bool   `json:"enabled"`
 	Mode     string `json:"mode"`
+	DPIDst   string `json:"dpiDst,omitempty"` // 手动指定的流量采集目标 IPv4；留空为自动推断
 }
 
 type deviceRegistry struct {
@@ -168,7 +169,7 @@ func (s *Server) deviceSnapshot(d device) map[string]any {
 	return map[string]any{
 		"id": d.ID, "name": d.Name, "host": d.Host, "port": d.Port,
 		"user": d.User, "hasPassword": d.Password != "", "passwordLength": len([]rune(d.Password)), "tls": d.TLS,
-		"demo": d.Demo, "enabled": d.Enabled, "mode": mode,
+		"demo": d.Demo, "enabled": d.Enabled, "mode": mode, "dpiDst": d.DPIDst,
 		"status": status,
 	}
 }
@@ -243,10 +244,15 @@ func (s *Server) handleDeviceWrite(w http.ResponseWriter, r *http.Request) {
 				id = fmt.Sprintf("%s-%d", base, n)
 			}
 		}
+		dpiDst, err := normalizeDPIDst(s.str(b["dpiDst"]))
+		if err != nil {
+			s.err(w, 400, err.Error())
+			return
+		}
 		d := device{
 			ID: id, Name: name, Host: host, Port: port, User: user,
 			Password: s.str(b["password"]), TLS: toBool(b["tls"]), Demo: toBool(b["demo"]),
-			Enabled: toBool(b["enabled"]),
+			Enabled: toBool(b["enabled"]), DPIDst: dpiDst,
 		}
 		if d.Enabled {
 			d.Mode = "connecting"
@@ -262,6 +268,10 @@ func (s *Server) handleDeviceWrite(w http.ResponseWriter, r *http.Request) {
 		reg.mu.Unlock()
 		reg.save()
 		s.mon.signal()
+		if dpiDst != "" && d.Enabled && !d.Demo {
+			snap := d
+			go s.applyRouterDPIConfigForDevice(&snap, dpiDst)
+		}
 		s.json(w, 200, s.deviceListResponse(reg))
 		return
 	}
@@ -372,9 +382,21 @@ func (s *Server) handleDeviceWrite(w http.ResponseWriter, r *http.Request) {
 				d.Mode = "disabled"
 			}
 		}
+		if v, ok := b["dpiDst"]; ok {
+			dst, err := normalizeDPIDst(s.str(v))
+			if err != nil {
+				s.err(w, 400, err.Error())
+				return
+			}
+			d.DPIDst = dst
+		}
+		snap := d
 		s.cfg.Pool.Remove(id)
 		reg.save()
 		s.mon.signal()
+		if d.DPIDst != "" && d.Enabled && !d.Demo {
+			go s.applyRouterDPIConfigForDevice(snap, snap.DPIDst)
+		}
 		s.json(w, 200, s.deviceListResponse(reg))
 
 	default:

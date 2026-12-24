@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"log"
 	"net/netip"
 	"sort"
@@ -213,17 +214,55 @@ func execTrap(c *routeros.Client, words ...string) error {
 	return nil
 }
 
-// reconcileRouterSetup 后台按已保存的采集端地址幂等校正 RouterOS 配置，
-// 用户手动删掉规则或重建路由器后无需再进页面操作。
+// normalizeDPIDst 校验设备级手动采集目标：留空表示自动推断；
+// 非空必须是 RouterOS 可达的 IPv4（RouterOS 的 traffic-flow / sniff-target 不支持域名）。
+func normalizeDPIDst(raw string) (string, error) {
+	dst := strings.TrimSpace(raw)
+	if dst == "" {
+		return "", nil
+	}
+	a, err := netip.ParseAddr(dst)
+	if err != nil || !a.Is4() || a.IsLoopback() || a.IsUnspecified() ||
+		a.IsMulticast() || a.IsLinkLocalUnicast() {
+		return "", fmt.Errorf("采集目标必须是 RouterOS 可达的 IPv4，不支持域名、回环或链路本地地址")
+	}
+	return a.String(), nil
+}
+
+// reconcileRouterSetup 后台幂等校正 RouterOS 采集配置：
+//   - 对每台设置了手动采集目标的设备，逐台按各自的目标下发；
+//   - 未设置手动目标的活跃设备，仍按保存的自动地址校正（过滤回环地址）。
 func (s *Server) reconcileRouterSetup() {
 	if s.cfg.DPI == nil {
 		return
+	}
+	devs := s.loadDevices().list()
+	manual := map[string]bool{}
+	for i := range devs {
+		d := &devs[i]
+		if d.DPIDst == "" || !d.Enabled || d.Demo {
+			continue
+		}
+		manual[d.ID] = true
+		if actions, err := s.applyRouterDPIConfigForDevice(d, d.DPIDst); err != nil {
+			log.Printf("[dpi-setup] 设备 %s 手动采集目标下发失败: %v", d.Name, err)
+		} else if len(actions) > 0 {
+			log.Printf("[dpi-setup] 设备 %s 采集配置已更新: %s", d.Name, strings.Join(actions, "；"))
+		}
 	}
 	dst, ok := s.cfg.DPI.DB.GetSetting(routerDstKey)
 	if !ok || strings.TrimSpace(dst) == "" {
 		return
 	}
-	actions, err := s.applyRouterDPIConfig(strings.TrimSpace(dst))
+	clean, ok := dpi.ResolveSetupDst(dst, s.cfg.DPI.LANIP)
+	if !ok {
+		return
+	}
+	active := s.dpiTargetDevice()
+	if active == nil || manual[active.ID] {
+		return
+	}
+	actions, err := s.applyRouterDPIConfigForDevice(active, clean)
 	if err != nil {
 		if err.Error() != "没有可用的 RouterOS 设备" {
 			log.Printf("[dpi-setup] 自动接入校正失败: %v", err)
@@ -235,16 +274,25 @@ func (s *Server) reconcileRouterSetup() {
 	}
 }
 
-// applyRouterDPIConfig 在 RouterOS 上幂等创建流量采集：
-// IPv4/IPv6 traffic-flow（IPFIX → 本机端口）、DNS/SNI 嗅探 mangle 规则（TZSP → 本机端口），
-// 并给 FastTrack 规则加上 connection-bytes=10000-0：握手前 10KB 不走 FastTrack，
-// 否则 SNI/DNS 嗅探拿不到连接开头的握手包。
-// 已存在的配置不会重复添加；返回本次实际执行的变更描述。
+// applyRouterDPIConfig 供 DPI 自动接入回调使用；设备设置了手动采集目标时优先手动值，
+// 防止前端自动推断的地址覆盖用户配置。
 func (s *Server) applyRouterDPIConfig(dst string) ([]string, error) {
 	d := s.dpiTargetDevice()
 	if d == nil {
 		return nil, apiError("没有可用的 RouterOS 设备")
 	}
+	if d.DPIDst != "" {
+		dst = d.DPIDst
+	}
+	return s.applyRouterDPIConfigForDevice(d, dst)
+}
+
+// applyRouterDPIConfigForDevice 在指定 RouterOS 上幂等创建流量采集：
+// IPv4/IPv6 traffic-flow（IPFIX → 本机端口）、DNS/SNI 嗅探 mangle 规则（TZSP → 本机端口），
+// 并给 FastTrack 规则加上 connection-bytes=10000-0：握手前 10KB 不走 FastTrack，
+// 否则 SNI/DNS 嗅探拿不到连接开头的握手包。
+// 已存在的配置不会重复添加；返回本次实际执行的变更描述。
+func (s *Server) applyRouterDPIConfigForDevice(d *device, dst string) ([]string, error) {
 	c, err := s.deviceClient(d)
 	if err != nil {
 		return nil, err

@@ -50,7 +50,7 @@ Open `http://<host-ip>:10086`:
 
 The machine code is stored in `data/secret/machine-id` and persists with the `data` volume. Backing up/restoring the whole `data` directory or recreating the container with the same volume keeps the activation; switching to a new data volume or migrating the environment requires a re-issued License.
 
-Desktop builds for macOS / Windows / Linux (single binary, no terminal window) are on [Releases](https://github.com/BackspaceM/ros-center/releases). Unzip and run — it starts a local service and opens your browser.
+Desktop builds for macOS / Windows / Linux (single binary, no terminal window) are on [Releases](https://github.com/BackspaceM/ros-center/releases). Unzip and run — it starts the service and opens `http://127.0.0.1:10086`; it listens on all interfaces by default so other LAN devices can use `http://<host-ip>:10086` (set `HOST=127.0.0.1` for localhost-only). On Windows, running `install-service.bat` as Administrator also opens inbound TCP 10086 (WebUI) and UDP 2055 / 37008 (IPFIX / TZSP collection).
 
 ## One-click deploy on RouterOS (advanced)
 
@@ -109,6 +109,7 @@ The gap comes from:
 - **Traffic Stats includes traffic DPI ignores**: LAN-to-LAN transfers, multicast / broadcast, and flows not attributable to any single client still count toward the interface counter, but never enter DPI statistics;
 - **Proxy de-duplication**: with mihomo / Clash enabled, proxied traffic is excluded from IPFIX and reported via the Clash API instead (to avoid double counting); the two reporting cadences can drift briefly;
 - **Collection method**: interface counters accumulate continuously on the router and are precise; DPI relies on UDP packet capture, so IPFIX export timeouts, dropped packets, and service-restart gaps all reduce its totals;
+- **Collector target**: auto-detected as the local LAN IPv4 by default. For remote RouterOS devices, set "Traffic collector target" in Edit device to a routable IPv4 (public IP or WireGuard tunnel address; hostnames are not supported) — configured per device;
 - **Different direction viewpoint**: DPI is client-centric (LAN→WAN = up), Traffic Stats is interface-centric (rx in / tx out). With 1:1 NAT they roughly correspond; multi-WAN, port forwarding, and proxy setups introduce differences;
 - **Time boundaries and retention**: Traffic Stats uses the host's local timezone and keeps historical hourly buckets; DPI buckets by its own timezone, and `traffic_day` is pruned at the retention limit, leaving only today / week / month.
 

@@ -38,6 +38,10 @@ type Service struct {
 	// IPFIX 目标 + DNS/SNI 嗅探规则）按目标地址幂等地创建好，返回本次实际执行的变更列表。
 	EnsureRouter func(dst string) ([]string, error)
 
+	// LANIP 由桌面版注入：返回本机局域网 IPv4。浏览器用 127.0.0.1 访问本机服务时，
+	// 不能把回环地址当成采集端写进 RouterOS，改用此地址作为实际采集目标。
+	LANIP func() string
+
 	// OnMemberTag 由 api.Server 注入：洞察算出成员/员工的高风险行为标签后回调，
 	// 直推到外部通知渠道（不依赖前端铃铛在线）。scene=home|enterprise，level=mid|high。
 	// 回调应自行异步处理，避免拖慢 people 接口。

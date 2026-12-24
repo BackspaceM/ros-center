@@ -56,7 +56,7 @@ mkdir -p data && docker compose up -d
 
 机器码保存在 `data/secret/machine-id`，随 `data` 卷持久化。整体备份/恢复 `data` 目录或重建容器（沿用同一数据卷）无需重新激活；更换数据卷或迁移环境需重新签发 License。
 
-桌面版（macOS / Windows / Linux 单文件，无终端黑框）见 [Releases](https://github.com/BackspaceM/ros-center/releases)。解压后直接运行，程序会在本机启动服务并打开浏览器。
+桌面版（macOS / Windows / Linux 单文件，无终端黑框）见 [Releases](https://github.com/BackspaceM/ros-center/releases)。解压后直接运行，程序会启动服务并打开 `http://127.0.0.1:10086`；默认监听所有网卡，局域网其它设备可用 `http://<本机IP>:10086` 访问（设 `HOST=127.0.0.1` 可仅本机监听）。Windows 下以管理员运行 `install-service.bat` 安装为服务时，会自动放行 TCP 10086（WebUI）与 UDP 2055 / 37008（IPFIX / TZSP 采集）入站。
 
 ## 在 RouterOS 本机一键部署（进阶）
 
@@ -115,6 +115,7 @@ mkdir -p data && docker compose up -d
 - **流量统计包含 DPI 不计的流量**：LAN 内网互访、组播 / 广播、无法归属到某台终端的流，都不进入 DPI 识别统计，但照样计入接口计数器；
 - **代理流量去重**：启用 mihomo / Clash 后，代理流量从 IPFIX 中排除、改由 Clash API 上报以避免双算，两边上报节奏不同会短暂错位；
 - **采集方式差异**：接口计数器由路由器持续累计、精确；DPI 靠 UDP 收包，存在 IPFIX 导出超时、收包丢包、服务重启期间的空窗；
+- **采集目标**：默认自动推断采集端本机 IPv4；管理外网 RouterOS 时可在「编辑设备 → 流量采集目标」手动填 RouterOS 可达的 IPv4（公网 IP 或 WireGuard 隧道地址，不支持域名），每台设备独立生效；
 - **方向视角不同**：DPI 以终端为视角（LAN→WAN 为上行），流量统计以接口为视角（rx 入 / tx 出）；一对一 NAT 下大体对应，多 WAN / 端口转发 / 代理场景会有偏差；
 - **时间边界与保留期**：流量统计按本机时区切自然日并保留历史小时桶，DPI 按自身时区分桶，`traffic_day` 到保留期会被清理，只提供今日 / 本周 / 本月。
 

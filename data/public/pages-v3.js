@@ -1923,6 +1923,7 @@
         ${f('user', L('账号', 'User'), d ? d.user : '', 'admin')}
         ${d ? `<label class="ui-field"><span>${esc(L('密码', 'Password'))}<em>*</em></span><input data-f="password" type="password" autocomplete="new-password" placeholder="${esc(d.hasPassword ? '•'.repeat(Math.min(Math.max(Number(d.passwordLength) || 8, 1), 64)) : L('未设置', 'Not set'))}"><small>${esc(L('仅用于连接认证，不会修改路由器账户密码', 'Connection credential only; does not change the router account password'))}</small></label>`
           : f('password', L('密码', 'Password'), '', '', 'password')}
+        <label class="ui-field"><span>${esc(L('流量采集目标（可选）', 'Traffic collector target (optional)'))}</span><input data-f="dpiDst" type="text" value="${ex(d && d.dpiDst ? d.dpiDst : '')}" placeholder="${esc(L('留空自动 · 外网 ROS 填可达 IPv4', 'Blank = auto · routable IPv4 for remote ROS'))}" autocomplete="off"><small>${esc(L('RouterOS 将 IPFIX/TZSP 发往此 IPv4；留空自动推断，外网 ROS 建议填公网 IP 或 WireGuard 地址。', 'RouterOS sends IPFIX/TZSP to this IPv4; leave blank for auto. For remote ROS, use a public IP or WireGuard address.'))}</small></label>
         <label class="ui-switch-row"><input type="checkbox" data-f="tls"${s.tls ? ' checked' : ''}><span class="sw-rail"></span><span class="sw-txt"><b>TLS / API-SSL</b><small>${esc(L('通常端口 8729', 'Usually port 8729'))}</small></span></label>
         <label class="ui-switch-row"><input type="checkbox" data-f="enabled"${d ? (s.enabled !== false ? ' checked' : '') : ''}><span class="sw-rail"></span><span class="sw-txt"><b>${esc(L('启用设备', 'Enable device'))}</b><small>${esc(L('保存后立即建立连接', 'Connect immediately after saving'))}</small></span></label>
       </div>`,
@@ -1937,6 +1938,14 @@
           if (pwd) body.password = pwd;
           if (!body.name || !body.host || !body.user) { toast(L('名称、地址和账号不能为空', 'Name, host and user are required'), 'err'); return; }
           if (!(body.port >= 1 && body.port <= 65535)) { toast(L('端口不正确', 'Invalid port'), 'err'); return; }
+          body.dpiDst = val('dpiDst');
+          if (body.dpiDst) {
+            const parts = body.dpiDst.split('.').map(Number);
+            if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255) || parts[0] === 0 || parts[0] === 127) {
+              toast(L('采集目标须为 RouterOS 可达的 IPv4（不支持域名与回环地址）', 'Collector target must be a routable IPv4 (no hostname or loopback)'), 'err');
+              return;
+            }
+          }
           if (d && !pwd) {
             const el = m.querySelector('[data-f="password"]');
             if (el) el.focus();

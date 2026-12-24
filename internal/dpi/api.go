@@ -246,6 +246,31 @@ func (s *Service) apiSettingsPut(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, view)
 }
 
+// ResolveSetupDst 解析自动接入的采集端地址：拒绝回环 / 组播 / 链路本地地址，
+// 桌面版通过 127.0.0.1 打开时改用注入的本机局域网 IPv4，避免把 RouterOS
+// 的 IPFIX/TZSP 目标误配成路由器自身的 127.0.0.1。
+func ResolveSetupDst(host string, lanIP func() string) (string, bool) {
+	valid := func(a netip.Addr) bool {
+		return a.IsValid() && a.Is4() && !a.IsLoopback() && !a.IsUnspecified() &&
+			!a.IsMulticast() && !a.IsLinkLocalUnicast()
+	}
+	dst := strings.TrimSpace(host)
+	if a, err := netip.ParseAddr(dst); err == nil && a.Is4() && (a.IsLoopback() || a.IsUnspecified()) {
+		if lanIP != nil {
+			if lan := strings.TrimSpace(lanIP()); lan != "" {
+				if la, e := netip.ParseAddr(lan); e == nil && valid(la) {
+					dst = lan
+				}
+			}
+		}
+	}
+	a, err := netip.ParseAddr(dst)
+	if err != nil || !valid(a) {
+		return "", false
+	}
+	return dst, true
+}
+
 // apiRouterSetup 让 ros-center 直接把 RouterOS 的流量采集配置创建好：
 // 目标地址来自浏览器访问地址（即采集端本机 LAN IPv4），保存后调用注入的
 // EnsureRouter 幂等应用配置；后台同步任务也会按保存的地址定期校正。
@@ -256,8 +281,8 @@ func (s *Service) apiRouterSetup(w http.ResponseWriter, r *http.Request) {
 	if !s.readJSON(w, r, &body) {
 		return
 	}
-	dst := strings.TrimSpace(body.Host)
-	if a, err := netip.ParseAddr(dst); err != nil || !a.Is4() {
+	dst, ok := ResolveSetupDst(body.Host, s.LANIP)
+	if !ok {
 		writeJSON(w, 200, map[string]interface{}{"ok": false, "error": "采集端地址不是局域网 IPv4，跳过自动接入"})
 		return
 	}

@@ -17,6 +17,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -48,6 +49,46 @@ func initLog(dir string) {
 	if f, err := os.OpenFile(filepath.Join(dir, "desktop.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644); err == nil {
 		log.SetOutput(io.Writer(f))
 	}
+}
+
+// lanIPv4 返回本机局域网 IPv4，供 DPI 自动接入使用（避免浏览器用 127.0.0.1
+// 打开桌面版时把 RouterOS 的 IPFIX/TZSP 目标误配成回环地址）。
+func lanIPv4() string {
+	// UDP dial 只查路由表取源 IP，不会真正发出数据包。
+	if c, err := net.Dial("udp4", "10.0.0.1:1"); err == nil {
+		defer c.Close()
+		if a, ok := c.LocalAddr().(*net.UDPAddr); ok {
+			if ip := a.IP.To4(); ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() {
+				return ip.String()
+			}
+		}
+	}
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP.To4()
+			case *net.IPAddr:
+				ip = v.IP.To4()
+			}
+			if ip != nil && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified() {
+				return ip.String()
+			}
+		}
+	}
+	return ""
 }
 
 func startServer(onStarted func(string)) {
@@ -132,9 +173,16 @@ func startServer(onStarted func(string)) {
 		PublicDir: filepath.Join(dir, "public"),
 		Version:   api.Version,
 		License:   licMgr,
+		LANIP:     lanIPv4,
 	})
+	// 默认监听所有网卡，与 Docker 版一致，便于局域网其它设备访问；
+	// 如需仅本机访问，可设置 HOST=127.0.0.1。
+	host := os.Getenv("HOST")
+	if host == "" {
+		host = "0.0.0.0"
+	}
 	httpServer = &http.Server{
-		Addr:              "127.0.0.1:" + port,
+		Addr:              net.JoinHostPort(host, port),
 		Handler:           srv,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -142,7 +190,7 @@ func startServer(onStarted func(string)) {
 	if onStarted != nil {
 		onStarted(url)
 	}
-	log.Printf("[desktop] ROS Center running at %s", url)
+	log.Printf("[desktop] ROS Center running at %s (bind=%s, lan=%s)", url, httpServer.Addr, lanIPv4())
 	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Printf("[server] %v", err)
 	}
