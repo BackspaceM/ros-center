@@ -9,6 +9,12 @@
   const L = (zh, en) => (typeof window.L === 'function' ? window.L(zh, en) : zh);
 
   function tabKey(b) { return b.dataset.tab || b.dataset.topoTab || ''; }
+  /* 页面切标签会整页重绘并重建 .panel-tabs，浏览器不保留内部横向滚动位置；
+     按标签序列记住 scrollLeft，重绘后原样恢复，选中项就不会被顶到最右/最左。 */
+  const scrollMemo = new Map();
+  function barKey(bar) {
+    return Array.prototype.map.call(bar.querySelectorAll('.panel-tab'), tabKey).join('|');
+  }
 
   function findBar(sec, scope) {
     return Array.prototype.find.call((scope || document).querySelectorAll('.panel-tabs'), (b) =>
@@ -33,12 +39,14 @@
     if (Math.abs(target - bar.scrollLeft) < 1) return;
     bar.style.scrollBehavior = 'auto';
     bar.scrollLeft = target;
+    scrollMemo.set(barKey(bar), target);
     requestAnimationFrame(() => { if (bar.isConnected) bar.style.scrollBehavior = ''; });
   }
 
   function wrap(bar) {
     const buttons = Array.prototype.slice.call(bar.querySelectorAll('.panel-tab'));
     if (buttons.length < 2) return;
+    const key = barKey(bar);
 
     const wrap = document.createElement('div');
     wrap.className = 'tabs-nav';
@@ -99,7 +107,10 @@
       });
       u.openMenu(all, items, { followPointer: false, alignLeft: false });
     };
-    bar.addEventListener('scroll', update, { passive: true });
+    bar.addEventListener('scroll', () => {
+      scrollMemo.set(key, bar.scrollLeft);
+      update();
+    }, { passive: true });
     bar.addEventListener('wheel', (e) => {
       if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       if ((bar.scrollLeft <= 1 && e.deltaY < 0) ||
@@ -109,6 +120,9 @@
       bar.scrollLeft += e.deltaY;
       requestAnimationFrame(() => { if (bar.isConnected) bar.style.scrollBehavior = ''; });
     }, { passive: false });
+    /* 等外壳与箭头占位都就位后再恢复 scrollLeft，避免被更宽的临时布局钳成 0 */
+    const saved = scrollMemo.get(key);
+    if (saved != null) bar.scrollLeft = saved;
     update();
     /* 重绘后保持当前选中分类在可视区，不跳回首个 */
     const on = bar.querySelector('.panel-tab.on');

@@ -54,6 +54,7 @@ type tagRule struct {
 // 行为标签：
 //
 //	work:<大类或分类>  工作 / 学习时间内的时长（秒）；work:leisure 为所有娱乐应用
+//	study_leisure 仅对用途设为「学习」的成员组生效，按独立学习时段 study_by_day 计算
 //	days:<指标>        超过当日上限的天数（screen 屏幕时间、game 游戏、short_video 短视频）
 //	job / night / adult 为访问招聘网站 / 深夜上网超过 15 分钟 / 访问成人内容的天数
 var tagRules = map[string][]tagRule{
@@ -80,7 +81,8 @@ type InsightConfig struct {
 	Scenario   string                 `json:"scenario"`
 	WorkDays   string                 `json:"work_days"`   // 兼容旧版：启用的星期（1=周一…7=周日），新界面用 WorkByDay
 	Work       [][2]string            `json:"work"`        // 兼容旧版：所有启用日共用的时段
-	WorkByDay  map[string][][2]string `json:"work_by_day"` // 每天独立的多段时间；key 为 1-7，空数组表示该天不启用
+	WorkByDay  map[string][][2]string `json:"work_by_day"`  // 每天独立的多段时间；key 为 1-7，空数组表示该天不启用
+	StudyByDay map[string][][2]string `json:"study_by_day"` // 学习时段（按天多段）；仅用途为「学习」的成员组参与 study_leisure 判定
 	Leisure    []string               `json:"leisure"`
 	Night      [2]string              `json:"night"`
 	Limits     map[string]int         `json:"limits"`
@@ -111,6 +113,39 @@ func defaultThresholds(scn string) map[string][2]int64 {
 	for _, r := range rules {
 		out[r.id] = [2]int64{r.mid, r.high}
 	}
+	return out
+}
+
+// hasStudyWindows 判断用户是否设置了至少一段学习时段。
+func hasStudyWindows(cfg InsightConfig) bool {
+	for _, rs := range cfg.StudyByDay {
+		if len(rs) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// studyConfig 生成「用途设为学习的成员组」所用分析配置：
+// 用独立学习时段替代通用时段，并保留 study_leisure 标签；若未设置学习时段则不判定该标签。
+func studyConfig(cfg InsightConfig) InsightConfig {
+	out := cfg
+	out.Thresholds = copyThresholds(cfg.Thresholds)
+	if !hasStudyWindows(cfg) {
+		delete(out.Thresholds, "study_leisure")
+		return out
+	}
+	out.WorkByDay = cfg.StudyByDay
+	out.WorkDays = ""
+	out.Work = nil
+	return out
+}
+
+// normalConfig 生成普通成员组所用分析配置：使用通用时段，且不判定 study_leisure。
+func normalConfig(cfg InsightConfig) InsightConfig {
+	out := cfg
+	out.Thresholds = copyThresholds(cfg.Thresholds)
+	delete(out.Thresholds, "study_leisure")
 	return out
 }
 
@@ -162,6 +197,9 @@ func (s *Service) GetInsightConfig() InsightConfig {
 	}
 	if saved.WorkByDay != nil {
 		cfg.WorkByDay = saved.WorkByDay
+	}
+	if saved.StudyByDay != nil {
+		cfg.StudyByDay = saved.StudyByDay
 	}
 	if saved.Leisure != nil {
 		cfg.Leisure = saved.Leisure
@@ -296,6 +334,24 @@ func (s *Service) CheckInsightConfig(cfg InsightConfig) (InsightConfig, error) {
 				out.Work = out.WorkByDay[string(r)]
 				break
 			}
+		}
+	}
+	// 学习时段：与通用时段同格式，按天多段；仅用途设为「学习」的成员组使用。
+	// 未设置（nil 或全空）时，学习组也不判定 study_leisure，避免误用通用时段产生假告警。
+	if cfg.StudyByDay != nil {
+		out.StudyByDay = map[string][][2]string{}
+		for wd := 1; wd <= 7; wd++ {
+			key := strconv.Itoa(wd)
+			var clean [][2]string
+			for _, rng := range cfg.StudyByDay[key] {
+				a, err1 := hm(rng[0])
+				b, err2 := hm(rng[1])
+				if err1 != nil || err2 != nil || (a >= b && rng[1] != "24:00") {
+					return out, fmt.Errorf("星期%d 学习时段 %s–%s 无效", wd, rng[0], rng[1])
+				}
+				clean = append(clean, rng)
+			}
+			out.StudyByDay[key] = clean
 		}
 	}
 	cl := s.Classifier()

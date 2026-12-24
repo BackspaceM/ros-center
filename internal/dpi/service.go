@@ -266,15 +266,23 @@ func splitList(text string) []string {
 	return out
 }
 
+// RouterAutoSetupEnabled 控制本实例是否自动向 RouterOS 下发 IPFIX/TZSP 采集配置。
+// 默认开启；多 ros-center 实例共存时只应保留主采集实例开启，避免嗅探规则互相覆盖。
+func (s *Service) RouterAutoSetupEnabled() bool {
+	v := strings.ToLower(strings.TrimSpace(s.settingOr("router_auto_setup", "1")))
+	return v != "0" && v != "false" && v != "off"
+}
+
 // SettingsView 管理页读的配置：端口 + 数据保留期 + mihomo 集成（不含密钥本身）+ 上网行为分析与标签阈值
 func (s *Service) SettingsView() map[string]interface{} {
 	url := s.settingOr("singbox_url", "")
 	rt := s.DB.Retention()
 	insight := s.GetInsightConfig()
 	return map[string]interface{}{
-		"ports":    map[string]interface{}{"http": 0, "ipfix": ipfixPort, "tzsp": tzspPort},
-		"scenario": insight.Scenario,
-		"insight":  insight,
+		"ports":           map[string]interface{}{"http": 0, "ipfix": ipfixPort, "tzsp": tzspPort},
+		"routerAutoSetup": s.RouterAutoSetupEnabled(),
+		"scenario":        insight.Scenario,
+		"insight":         insight,
 		"retention": map[string]int{
 			"hour": rt.Hour, "day": rt.Day,
 			"domain": rt.Domain, "log": rt.Log, "unmatched": rt.Unmatched,
@@ -290,6 +298,26 @@ func (s *Service) SettingsView() map[string]interface{} {
 
 // SaveSettings 更新数据保留期、mihomo 集成（地址 / 密钥 / 代理主机 IP）、上网行为设置和可选 LAN 网段，返回最新视图
 func (s *Service) SaveSettings(body map[string]interface{}) (map[string]interface{}, error) {
+	if v, ok := body["routerAutoSetup"]; ok {
+		on := true
+		switch x := v.(type) {
+		case bool:
+			on = x
+		case string:
+			t := strings.ToLower(strings.TrimSpace(x))
+			on = t == "" || t == "1" || t == "true" || t == "on"
+		case nil:
+		default:
+			on = fmt.Sprint(v) != "0" && !strings.EqualFold(fmt.Sprint(v), "false")
+		}
+		val := "0"
+		if on {
+			val = "1"
+		}
+		if err := s.DB.PutSetting("router_auto_setup", val); err != nil {
+			return nil, err
+		}
+	}
 	// 上网行为设置（时段 / 上限 / 标签阈值）整包提交时，只写 analysis；
 	// 顶部场景切换按钮仍提交单独的 scenario，此时回落到新场景默认值。
 	insightHandled := false

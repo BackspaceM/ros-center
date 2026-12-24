@@ -125,6 +125,12 @@ func OpenStore(dataDir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	// 成员组用途（general / study）：旧库补列，默认普通组，不影响已有分组。
+	if err := migrateDeptKind(db); err != nil {
+		log.Printf("[dpi] 成员组用途迁移失败: %v", err)
+		db.Close()
+		return nil, err
+	}
 	return &Store{db: db, DataDir: dataDir}, nil
 }
 
@@ -574,9 +580,27 @@ func (s *Store) LoadRouterHosts() []RouterHost {
 }
 
 type PeopleSnapshot struct {
-	Depts  map[int64]string
-	People map[int64]Person
-	Dev    map[string]int64
+	Depts     map[int64]string
+	DeptKinds map[int64]string // general / study；学习组成员按独立学习时段判定 study_leisure 标签
+	People    map[int64]Person
+	Dev       map[string]int64
+}
+
+// migrateDeptKind 为旧库 departments 表补 kind 列（默认 general）。
+func migrateDeptKind(db *sql.DB) error {
+	if hasColumnDB(db, "departments", "kind") {
+		return nil
+	}
+	_, err := db.Exec(`ALTER TABLE departments ADD COLUMN kind TEXT NOT NULL DEFAULT 'general'`)
+	return err
+}
+
+// normDeptKind 规整成员组用途，未知值按普通组处理。
+func normDeptKind(v string) string {
+	if strings.EqualFold(strings.TrimSpace(v), "study") {
+		return "study"
+	}
+	return "general"
 }
 
 // LoadPeople 读取指定场景的成员快照。scene 为空时按 home 处理（兼容旧调用）。
@@ -584,19 +608,20 @@ func (s *Store) LoadPeople(scene string) (PeopleSnapshot, error) {
 	if scene == "" {
 		scene = "home"
 	}
-	out := PeopleSnapshot{Depts: map[int64]string{}, People: map[int64]Person{}, Dev: map[string]int64{}}
-	rows, err := s.db.Query(`SELECT id, name FROM departments WHERE scene = ? ORDER BY id`, scene)
+	out := PeopleSnapshot{Depts: map[int64]string{}, DeptKinds: map[int64]string{}, People: map[int64]Person{}, Dev: map[string]int64{}}
+	rows, err := s.db.Query(`SELECT id, name, COALESCE(kind,'general') FROM departments WHERE scene = ? ORDER BY id`, scene)
 	if err != nil {
 		return out, err
 	}
 	for rows.Next() {
 		var id int64
-		var name string
-		if err := rows.Scan(&id, &name); err != nil {
+		var name, kind string
+		if err := rows.Scan(&id, &name, &kind); err != nil {
 			rows.Close()
 			return out, err
 		}
 		out.Depts[id] = name
+		out.DeptKinds[id] = normDeptKind(kind)
 	}
 	rows.Close()
 	rows, err = s.db.Query(`SELECT id, scene, name, COALESCE(dept_id,0), COALESCE(note,''), COALESCE(created,0) FROM people WHERE scene = ? ORDER BY id`, scene)

@@ -550,8 +550,8 @@ html[data-scheme="dark"] .ui-v2 .if-badge.br{color:var(--v2-teal)}
 }
 .ui-v2 .content.dash.pg-about .ab-intro-body{padding:4px 18px 18px}
 .ui-v2 .content.dash.pg-about .ab-intro-body>p{margin:2px 0 16px;font-size:12px;line-height:1.8;color:var(--v2-muted)}
-/* 关于页 · 品牌瓷砖（GitHub / Gitee / Telegram），替代长列表，匹配仪表盘卡片风格 */
-.ui-v2 .content.dash.pg-about .ab-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+/* 关于页 · 品牌瓷砖（GitHub / Telegram），替代长列表，匹配仪表盘卡片风格 */
+.ui-v2 .content.dash.pg-about .ab-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .ui-v2 .content.dash.pg-about .ab-tile{
     position:relative;min-width:0;border:1px solid var(--v2-line);border-radius:12px;
     background:var(--v2-surface-2);transition:border-color .15s ease,background .15s ease,transform .15s ease;

@@ -85,7 +85,29 @@ func (s *Service) emitHighMemberTags() {
 	if len(allHosts) > 0 {
 		insRows = s.Eng.LoadInsightRowsMulti(context.Background(), allHosts, [][2]int64{{w0, w1}})
 	}
-	week := s.Eng.AnalyzeMany(groups, w0, w1, &cfg, insRows)
+	/* 与 apiPeopleList 一致：仅家庭场景且用途设为「学习」的成员组按独立学习时段判定 study_leisure。 */
+	studyGroups, normalGroups := map[string][]string{}, map[string][]string{}
+	for pid, p := range snap.People {
+		k := strconv.FormatInt(pid, 10)
+		if sc == "home" && snap.DeptKinds[p.DeptID] == "study" {
+			studyGroups[k] = groups[k]
+		} else {
+			normalGroups[k] = groups[k]
+		}
+	}
+	week := map[string]map[string]interface{}{}
+	if len(normalGroups) > 0 {
+		nc := normalConfig(cfg)
+		for k, v := range s.Eng.AnalyzeMany(normalGroups, w0, w1, &nc, insRows) {
+			week[k] = v
+		}
+	}
+	if len(studyGroups) > 0 {
+		scfg := studyConfig(cfg)
+		for k, v := range s.Eng.AnalyzeMany(studyGroups, w0, w1, &scfg, insRows) {
+			week[k] = v
+		}
+	}
 
 	for pid, p := range snap.People {
 		wk := week[strconv.FormatInt(pid, 10)]

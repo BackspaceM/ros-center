@@ -268,7 +268,7 @@ func (s *Server) handleDeviceWrite(w http.ResponseWriter, r *http.Request) {
 		reg.mu.Unlock()
 		reg.save()
 		s.mon.signal()
-		if dpiDst != "" && d.Enabled && !d.Demo {
+		if dpiDst != "" && d.Enabled && !d.Demo && s.routerAutoSetupEnabled() {
 			snap := d
 			go s.applyRouterDPIConfigForDevice(&snap, dpiDst)
 		}
@@ -394,7 +394,7 @@ func (s *Server) handleDeviceWrite(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Pool.Remove(id)
 		reg.save()
 		s.mon.signal()
-		if d.DPIDst != "" && d.Enabled && !d.Demo {
+		if d.DPIDst != "" && d.Enabled && !d.Demo && s.routerAutoSetupEnabled() {
 			go s.applyRouterDPIConfigForDevice(snap, snap.DPIDst)
 		}
 		s.json(w, 200, s.deviceListResponse(reg))

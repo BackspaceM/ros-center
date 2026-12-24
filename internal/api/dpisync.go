@@ -1,8 +1,10 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"net/netip"
 	"sort"
 	"strings"
@@ -13,10 +15,25 @@ import (
 )
 
 const (
-	dpiIPFIXPort = "2055"
-	dpiTZSPPort  = "37008"
-	routerDstKey = "router_setup_dst"
+	dpiIPFIXPort        = "2055"
+	dpiTZSPPort         = "37008"
+	routerDstKey        = "router_setup_dst"
+	routerAutoSetupKey  = "router_auto_setup"
 )
+
+// routerAutoSetupEnabled 与 dpi.Service.RouterAutoSetupEnabled 共用同一设置键：
+// 默认开启；设为 "0" 后停止一切向 RouterOS 自动下发 / 校正采集配置的行为。
+func (s *Server) routerAutoSetupEnabled() bool {
+	if s.cfg.DPI == nil || s.cfg.DPI.DB == nil {
+		return false
+	}
+	v, ok := s.cfg.DPI.DB.GetSetting(routerAutoSetupKey)
+	if !ok {
+		return true
+	}
+	t := strings.ToLower(strings.TrimSpace(v))
+	return t != "0" && t != "false" && t != "off"
+}
 
 // 定期把路由器上的 DHCP 租约 / ARP / IPv6 邻居同步进 DPI 终端库，
 // 用于展示设备主机名与内网地址（IPv4 + ULA IPv6）；
@@ -233,7 +250,7 @@ func normalizeDPIDst(raw string) (string, error) {
 //   - 对每台设置了手动采集目标的设备，逐台按各自的目标下发；
 //   - 未设置手动目标的活跃设备，仍按保存的自动地址校正（过滤回环地址）。
 func (s *Server) reconcileRouterSetup() {
-	if s.cfg.DPI == nil {
+	if s.cfg.DPI == nil || !s.routerAutoSetupEnabled() {
 		return
 	}
 	devs := s.loadDevices().list()
@@ -277,6 +294,9 @@ func (s *Server) reconcileRouterSetup() {
 // applyRouterDPIConfig 供 DPI 自动接入回调使用；设备设置了手动采集目标时优先手动值，
 // 防止前端自动推断的地址覆盖用户配置。
 func (s *Server) applyRouterDPIConfig(dst string) ([]string, error) {
+	if !s.routerAutoSetupEnabled() {
+		return nil, nil
+	}
 	d := s.dpiTargetDevice()
 	if d == nil {
 		return nil, apiError("没有可用的 RouterOS 设备")
@@ -504,4 +524,77 @@ func ensureSniffRules(c *routeros.Client, base, dst string, tolerant bool) (int,
 		changed++
 	}
 	return changed, nil
+}
+
+// apiRouterCleanup 移除本实例在 RouterOS 上下发的采集配置（只删指向本实例地址的条目）：
+// IPFIX 目标（UDP 2055）与 ROSDPI-DNS / ROSDPI-SNI 嗅探规则（sniff-target 为本实例地址）。
+// 不动其他实例的目标/规则，也不动 FastTrack 例外规则。
+func (s *Server) apiRouterCleanup(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Host string `json:"host"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body)
+	dst := strings.TrimSpace(body.Host)
+	if dst == "" && s.cfg.DPI != nil && s.cfg.DPI.DB != nil {
+		if v, ok := s.cfg.DPI.DB.GetSetting(routerDstKey); ok {
+			dst = strings.TrimSpace(v)
+		}
+	}
+	clean, ok := dpi.ResolveSetupDst(dst, s.cfg.DPI.LANIP)
+	if !ok {
+		s.err(w, 400, "清理目标必须是 RouterOS 可达的 IPv4")
+		return
+	}
+	var actions []string
+	devs := s.loadDevices().list()
+	for i := range devs {
+		d := &devs[i]
+		if !d.Enabled || d.Demo {
+			continue
+		}
+		c, err := s.deviceClient(d)
+		if err != nil {
+			continue
+		}
+		got, err := cleanupRouterDPIConfigForDevice(c, clean)
+		if err == nil && len(got) > 0 {
+			actions = append(actions, d.Name+"："+strings.Join(got, "；"))
+		}
+	}
+	s.json(w, 200, map[string]interface{}{"ok": true, "dst": clean, "actions": actions})
+}
+
+func cleanupRouterDPIConfigForDevice(c *routeros.Client, dst string) ([]string, error) {
+	var actions []string
+	for _, base := range []string{"/ip/traffic-flow/target", "/ipv6/traffic-flow/target"} {
+		rows, err := execRows(c, base)
+		if err != nil {
+			continue
+		}
+		for _, r := range rows {
+			if strings.EqualFold(strings.TrimSpace(strV(r, "dst-address")), dst) &&
+				strV(r, "port") == dpiIPFIXPort {
+				if execTrap(c, base+"/remove", "=.id="+strV(r, ".id")) == nil {
+					actions = append(actions, "移除 IPFIX 目标 → "+dst)
+				}
+			}
+		}
+	}
+	for _, base := range []string{"/ip/firewall/mangle", "/ipv6/firewall/mangle"} {
+		rows, err := execRows(c, base)
+		if err != nil {
+			continue
+		}
+		for _, r := range rows {
+			cm := strV(r, "comment")
+			if (cm != "ROSDPI-DNS" && cm != "ROSDPI-SNI") ||
+				!strings.EqualFold(strings.TrimSpace(strV(r, "sniff-target")), dst) {
+				continue
+			}
+			if execTrap(c, base+"/remove", "=.id="+strV(r, ".id")) == nil {
+				actions = append(actions, "移除嗅探规则 "+cm)
+			}
+		}
+	}
+	return actions, nil
 }

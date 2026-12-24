@@ -25,7 +25,7 @@
   }
 
   /* ---------- 数据采集保留策略（RouterOS设置 → 数据采集保留） ---------- */
-  const DP = { data: null, retention: null, err: '', loading: false };
+  const DP = { data: null, retention: null, routerAutoSetup: true, err: '', loading: false };
   function fmtBytes(n) {
     n = num(n); if (n < 1024) return n + ' B';
     if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
@@ -42,7 +42,10 @@
         api('/api/dpi/admin/settings').catch(() => null),
       ]);
       DP.data = data;
-      if (dpiView && dpiView.retention) DP.retention = dpiView.retention;
+      if (dpiView) {
+        if (dpiView.retention) DP.retention = dpiView.retention;
+        if (typeof dpiView.routerAutoSetup === 'boolean') DP.routerAutoSetup = dpiView.routerAutoSetup;
+      }
       DP.err = '';
     } catch (e) { DP.err = (e && e.message) || '加载失败'; }
     DP.loading = false;
@@ -253,17 +256,22 @@
     });
   }
   /* 类别分组标签：通知中心 / 外部推送弹窗共用。 */
-  const NOTIFY_GROUP_LABELS = {
-    system: L('系统通知 · 铃铛中心（含 ROS 日志）', 'System · bell center (incl. ROS logs)'),
-    family: L('家庭成员行为 · DPI 洞察', 'Family activity · DPI insight'),
-    enterprise: L('员工行为 · DPI 洞察', 'Employee activity · DPI insight'),
-  };
+  /* 语言切换会重绘页面，标签须在渲染时按当前语言计算，不能模块加载时缓存 */
+  function notifyGroupLabel(g) {
+    return ({
+      system: L('系统通知 · 铃铛中心（含 ROS 日志）', 'System · bell center (incl. ROS logs)'),
+      family: L('家庭成员行为 · DPI 洞察', 'Family activity · DPI insight'),
+      enterprise: L('员工行为 · DPI 洞察', 'Employee activity · DPI insight'),
+    })[g] || '';
+  }
   /* 通知中心：类别分组表格。每个大类一行，点击行弹出该大类的类别设置（等级 + 是否进入通知中心）。 */
   const BELL_DEFAULT_KINDS = ['device-offline', 'link-quality', 'firmware-update', 'audit', 'log-recovered'];
   function bellDefaultOn(kind) { return BELL_DEFAULT_KINDS.indexOf(kind) >= 0; }
-  const BELL_GROUP_SHORT = {
-    system: L('系统通知', 'System'), family: L('家庭成员行为', 'Family activity'), enterprise: L('员工行为', 'Employee activity'),
-  };
+  function bellGroupShort(g) {
+    return ({
+      system: L('系统通知', 'System'), family: L('家庭成员行为', 'Family activity'), enterprise: L('员工行为', 'Employee activity'),
+    })[g] || '';
+  }
   function notifyBellTableHtml() {
     const N = WEBUI.notify || {};
     const defs = N.allKindDefs || N.kindDefs || [];
@@ -275,7 +283,7 @@
       return { g, items, onCount: items.filter(onOf).length };
     }).filter((x) => x.items.length);
     const rows = groups.map(({ g, items, onCount }) => `<tr class="nkb-group-link" data-act="bell-group-open" data-group="${ex(g)}" title="${esc(L('点击设置该分类的等级与进入通知中心', 'Click to set levels and center entry'))}">
-      <td><span class="nkb-name">${esc(BELL_GROUP_SHORT[g] || NOTIFY_GROUP_LABELS[g] || g)}</span><small class="nkb-sub">${esc(NOTIFY_GROUP_LABELS[g] || '')}</small></td>
+      <td><span class="nkb-name">${esc(bellGroupShort(g) || notifyGroupLabel(g) || g)}</span><small class="nkb-sub">${esc(notifyGroupLabel(g))}</small></td>
       <td><span class="nkb-g-total">${items.length}${esc(L(' 类', ' types'))}</span></td>
       <td><span class="nkb-g-on">${onCount} ${esc(L('进入', 'in center'))}</span></td>
     </tr>`).join('');
@@ -308,7 +316,7 @@
       </tr>`;
     }).join('');
     UI.openModal({
-      title: esc(BELL_GROUP_SHORT[group] || NOTIFY_GROUP_LABELS[group] || group),
+      title: esc(bellGroupShort(group) || notifyGroupLabel(group) || group),
       sub: L('设置每类通知的等级，以及是否进入右上角通知中心 · 修改即时保存', 'Set each type\'s level and whether it enters the bell · saved instantly'),
       wide: true,
       body: `<div class="table-scroll"><table class="dt nkb-table nkl-table"><colgroup><col><col style="width:250px"><col style="width:70px"></colgroup>
@@ -354,7 +362,7 @@
       return { g, items, onCount };
     }).filter((x) => x.items.length);
     const rows = groups.map(({ g, items, onCount }) => `<tr class="nkb-group-link" data-act="rule-group-open" data-group="${ex(g)}" title="${esc(L('点击设置该分类各类通知的等级与推送', 'Click to set levels and push for this group'))}">
-      <td><span class="nkb-name">${esc(BELL_GROUP_SHORT[g] || NOTIFY_GROUP_LABELS[g] || g)}</span><small class="nkb-sub">${esc(NOTIFY_GROUP_LABELS[g] || '')}</small></td>
+      <td><span class="nkb-name">${esc(bellGroupShort(g) || notifyGroupLabel(g) || g)}</span><small class="nkb-sub">${esc(notifyGroupLabel(g))}</small></td>
       <td><span class="nkb-g-total">${items.length}${esc(L(' 类', ' types'))}</span></td>
       <td><span class="nkb-g-on">${onCount} ${esc(L('推送', 'push'))}</span></td>
     </tr>`).join('');
@@ -389,7 +397,7 @@
       </tr>`;
     }).join('');
     UI.openModal({
-      title: esc(BELL_GROUP_SHORT[group] || NOTIFY_GROUP_LABELS[group] || group),
+      title: esc(bellGroupShort(group) || notifyGroupLabel(group) || group),
       sub: L('选择哪些通知推送到外部渠道，并设置等级 · 修改即时保存', 'Choose which types push to external channels and set levels · saved instantly'),
       wide: true,
       body: `<div class="table-scroll"><table class="dt nkb-table nkl-table"><colgroup><col><col style="width:250px"><col style="width:70px"></colgroup>
@@ -688,7 +696,9 @@
     return `${DP.err ? `<div class="${cls}"><div class="notice" style="color:var(--v2-red)">${ex(DP.err)}</div></div>` : ''}
       <section class="card ${cls}"><div class="card-head"><div><h2 class="card-title">${esc(L('各设备采集数据', 'Samples per device'))}</h2>
         <div class="card-sub">${esc(L('数据存于 SQLite · 重启不丢失', 'Stored in SQLite · survives restart'))}</div></div>
-        <button class="btn" type="button" data-act="dp-policy">${ic('sliders')}${esc(L('采集策略', 'Collection policy'))}</button></div>
+        <div class="row-actions">
+          ${DP.routerAutoSetup === false ? `<button class="btn" type="button" data-act="dp-cleanup-setup">${ic('trash')}${esc(L('清理采集下发', 'Clean up setup'))}</button>` : ''}
+          <button class="btn" type="button" data-act="dp-policy">${ic('sliders')}${esc(L('采集策略', 'Collection policy'))}</button></div></div>
         <div class="table-scroll"><table class="dt"><colgroup><col style="width:64%"><col style="width:24%"><col></colgroup>
         <thead><tr><th>${esc(L('设备', 'Device'))}</th><th class="r">${esc(L('占用', 'Size'))}</th><th></th></tr></thead>
         <tbody>${rows || `<tr><td colspan="3" style="text-align:center;color:var(--v2-faint);padding:28px">${esc(L('暂无采集数据', 'No samples yet'))}</td></tr>`}</tbody></table></div>
@@ -740,7 +750,11 @@
         { key: 'rtLog', type: 'number', min: 1, max: 3650, step: 1, value: rtv('log', 31),
           label: L('访问日志', 'Access log'), hint: L('影响：访问记录、成员与设备详情', 'Affects access records & member details') },
         { key: 'rtUnmatched', type: 'number', min: 1, max: 3650, step: 1, value: rtv('unmatched', 2),
-          label: L('未匹配诊断', 'Unmatched diagnostics'), hint: L('影响：未识别流量的排查线索', 'Affects unidentified traffic triage') }
+          label: L('未匹配诊断', 'Unmatched diagnostics'), hint: L('影响：未识别流量的排查线索', 'Affects unidentified traffic triage') },
+        { type: 'heading', label: L('RouterOS 采集下发', 'RouterOS collector setup') },
+        { key: 'routerAutoSetup', type: 'switch', value: DP.routerAutoSetup !== false,
+          label: L('自动下发采集配置', 'Auto-apply collector setup'),
+          hint: L('自动向纳管 RouterOS 下发 IPFIX/TZSP 采集配置并定期校正。多实例部署时仅主采集实例开启，否则嗅探规则会互相覆盖；关闭后不再自动修改 RouterOS，已下发配置保留。', 'Automatically apply & reconcile IPFIX/TZSP setup on managed RouterOS. With multiple instances, enable only on the primary collector, otherwise TZSP sniff rules overwrite each other. Turning off stops changes; existing RouterOS config is kept.') }
       ],
       submitLabel: L('保存并应用', 'Save & apply'),
       onSubmit: async (v) => {
@@ -762,13 +776,33 @@
           await api('/api/data-policy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ policy: v.policy || 'twoyear' }) });
         } catch (e) { ok = false; UI.toast((e && e.message) || L('设备流量策略保存失败', 'Failed to save device policy'), 'danger'); }
         try {
-          await api('/api/dpi/admin/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ retention }) });
+          await api('/api/dpi/admin/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ retention, routerAutoSetup: v.routerAutoSetup !== false }) });
         } catch (e) { ok = false; UI.toast((e && e.message) || L('识别数据保留期保存失败', 'Failed to save DPI retention'), 'danger'); }
         if (!ok) return false;
+        window.__dpiAutoSetupDone = '';
+        if (v.routerAutoSetup !== false && typeof window.autoRouterSetup === 'function') window.autoRouterSetup(true);
         UI.toast(L('采集策略已保存并立即生效', 'Collection policy saved & applied'), 'success');
         loadDataPolicy();
         return true;
       }
+    });
+  }
+  function cleanupOwnRouterSetup() {
+    UI.openConfirm({
+      title: L('清理本实例采集下发', 'Clean up collector setup'),
+      message: L('仅移除 RouterOS 上指向本实例地址的 IPFIX 目标与 ROSDPI 嗅探规则，不影响其他实例与已有统计数据。', 'Only removes IPFIX targets and ROSDPI sniff rules pointing to this instance; other instances and stored data are untouched.'),
+      confirmLabel: L('清理', 'Clean up'),
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const res = await api('/api/dpi/admin/router/cleanup', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ host: location.hostname || '' }),
+          });
+          const n = (res && res.actions || []).length;
+          UI.toast(L('已清理本实例采集下发配置', 'Collector setup cleaned up') + (n ? `（${n}）` : ''), 'ok');
+        } catch (e) { UI.toast((e && e.message) || L('清理失败', 'Cleanup failed'), 'err'); }
+      },
     });
   }
   function clearDeviceSamples(deviceId, name) {
@@ -923,7 +957,7 @@
     const url = '/api/user/avatar?user=' + encodeURIComponent(String(name || '')) + '&t=' + (WEBUI.loadedAt || 0);
     return `<span class="${cls} has-photo"><img src="${esc(url)}" alt="" onerror="this.parentNode.classList.remove('has-photo');this.remove();"><i>${ex(initials(name))}</i></span>`;
   }
-  const ROS_POLICIES = [
+  function rosPolicies() { return [
     ['read', L('读取', 'Read'), L('读取配置与状态', 'Read configuration and status')],
     ['write', L('写入', 'Write'), L('修改配置', 'Modify configuration')],
     ['policy', L('策略', 'Policy'), L('管理用户与权限', 'Manage users and policies')],
@@ -938,7 +972,7 @@
     ['local', L('本机', 'Local'), L('本机终端登录', 'Local terminal login')],
     ['ssh', L('SSH', 'SSH'), L('通过 SSH 登录', 'Log in via SSH')],
     ['web', L('Web', 'Web'), L('通过 WebFig 登录', 'Log in via WebFig')]
-  ];
+  ]; }
   function groupEditable(g) {
     const p = String((g && g.policy) || '').toLowerCase();
     return /\bwrite\b/.test(p) || /\bpolicy\b/.test(p) || /\bfull\b/.test(String((g && g.name) || '').toLowerCase());
@@ -1230,7 +1264,7 @@
     const isNew = !g;
     const editable = isNew || groupEditable(g);
     const policy = String((g && g.policy) || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
-    const rows = ROS_POLICIES.map(([key, zh, desc]) => `<label class="perm-row${editable ? '' : ' is-disabled'}">
+    const rows = rosPolicies().map(([key, zh, desc]) => `<label class="perm-row${editable ? '' : ' is-disabled'}">
       <input type="checkbox" data-p="${key}"${policy.includes(key) ? ' checked' : ''}${editable ? '' : ' disabled'}>
       <span class="perm-name">${esc(zh)}</span><small>${esc(desc)}</small><code>${ex(key)}</code></label>`).join('');
     UI.openModal({
@@ -1923,7 +1957,7 @@
         ${f('user', L('账号', 'User'), d ? d.user : '', 'admin')}
         ${d ? `<label class="ui-field"><span>${esc(L('密码', 'Password'))}<em>*</em></span><input data-f="password" type="password" autocomplete="new-password" placeholder="${esc(d.hasPassword ? '•'.repeat(Math.min(Math.max(Number(d.passwordLength) || 8, 1), 64)) : L('未设置', 'Not set'))}"><small>${esc(L('仅用于连接认证，不会修改路由器账户密码', 'Connection credential only; does not change the router account password'))}</small></label>`
           : f('password', L('密码', 'Password'), '', '', 'password')}
-        <label class="ui-field"><span>${esc(L('流量采集目标（可选）', 'Traffic collector target (optional)'))}</span><input data-f="dpiDst" type="text" value="${ex(d && d.dpiDst ? d.dpiDst : '')}" placeholder="${esc(L('留空自动 · 外网 ROS 填可达 IPv4', 'Blank = auto · routable IPv4 for remote ROS'))}" autocomplete="off"><small>${esc(L('RouterOS 将 IPFIX/TZSP 发往此 IPv4；留空自动推断，外网 ROS 建议填公网 IP 或 WireGuard 地址。', 'RouterOS sends IPFIX/TZSP to this IPv4; leave blank for auto. For remote ROS, use a public IP or WireGuard address.'))}</small></label>
+        <label class="ui-field"><span>${esc(L('流量采集目标（可选）- 用于洞察分类', 'Traffic collector target (optional) - for insight classification'))}</span><input data-f="dpiDst" type="text" value="${ex(d && d.dpiDst ? d.dpiDst : '')}" placeholder="${esc(L('留空自动 · 外网 ROS 填可达 IPv4', 'Blank = auto · routable IPv4 for remote ROS'))}" autocomplete="off"><small>${esc(L('RouterOS 将 IPFIX/TZSP 发往此 IPv4；留空自动推断，外网 ROS 建议填公网 IP 或 WireGuard 地址。', 'RouterOS sends IPFIX/TZSP to this IPv4; leave blank for auto. For remote ROS, use a public IP or WireGuard address.'))}</small></label>
         <label class="ui-switch-row"><input type="checkbox" data-f="tls"${s.tls ? ' checked' : ''}><span class="sw-rail"></span><span class="sw-txt"><b>TLS / API-SSL</b><small>${esc(L('通常端口 8729', 'Usually port 8729'))}</small></span></label>
         <label class="ui-switch-row"><input type="checkbox" data-f="enabled"${d ? (s.enabled !== false ? ' checked' : '') : ''}><span class="sw-rail"></span><span class="sw-txt"><b>${esc(L('启用设备', 'Enable device'))}</b><small>${esc(L('保存后立即建立连接', 'Connect immediately after saving'))}</small></span></label>
       </div>`,
@@ -2394,7 +2428,7 @@
     return parts.slice(0, 8).map((p) => {
       const low = p.toLowerCase();
       const tone = TONE[low] || 'neutral';
-      const meta = ROS_POLICIES.find((m) => m[0] === low);
+      const meta = rosPolicies().find((m) => m[0] === low);
       const zh = meta ? meta[1] : p;
       return `<span class="usr-pol ${tone}" title="${esc(meta ? meta[2] : p)}">${esc(zh)}</span>`;
     }).join('') + (parts.length > 8 ? `<span class="usr-pol more">+${parts.length - 8}</span>` : '');
@@ -3800,6 +3834,10 @@
     }
     if (act === 'dp-policy') {
       openDataPolicyForm();
+      return;
+    }
+    if (act === 'dp-cleanup-setup') {
+      cleanupOwnRouterSetup();
       return;
     }
     if (act.startsWith('notify-')) {

@@ -496,12 +496,12 @@ function openLeaseForm(sec, row) {
   const fields = sec.fields.filter((f) => f.key !== '.id' && f.type !== 'id');
   const val = (k) => (row && row[k] != null ? row[k] : '');
   /* 按 RouterOS 界面顺序分组，字段 key → 分组 */
-  const GROUPS = [
+  function dhcpGroups() { return [
     [L('基本信息', 'General'), 'blue', ['disabled', 'comment', 'address', 'mac-address', 'use-src-mac', 'client-id', 'agent-circuit-id', 'agent-remote-id']],
     [L('服务端与租期', 'Server & lease'), 'green', ['server', 'lease-time', 'block-access', 'always-broadcast']],
     [L('DHCP 选项', 'DHCP options'), 'violet', ['dhcp-option', 'dhcp-option-set', 'rate-limit', 'routes', 'address-lists']],
     [L('队列与其它', 'Queue & more'), 'amber', ['allow-dual-stack-queue', 'insert-queue-before', 'host-name', 'status']],
-  ];
+  ]; }
   const fieldById = new Map(fields.map((f) => [f.key, f]));
   const inputFor = (f) => {
     const v = val(f.key), id = 'f_' + f.key;
@@ -541,7 +541,7 @@ function openLeaseForm(sec, row) {
         <input type="text" id="leaseSearch" placeholder="${esc(L('搜索字段…', 'Search fields…'))}"></div>
     </div>
     <div class="lease-form-wrap">
-      ${GROUPS.map(([title, color, keys]) => {
+      ${dhcpGroups().map(([title, color, keys]) => {
         const cards = keys.map((k) => fieldById.get(k)).filter(Boolean).map(inputFor).join('');
         if (!cards) return '';
         return `<div class="lease-group" data-group-name="${esc(title).toLowerCase()}"><div class="lease-group-title"><i style="background:var(--${color})"></i>${esc(title)} <small>${esc(L('RouterOS 字段', 'RouterOS fields'))}</small></div><div class="lease-grid">${cards}</div></div>`;

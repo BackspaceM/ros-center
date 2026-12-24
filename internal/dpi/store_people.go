@@ -16,16 +16,16 @@ func normScene(s string) string {
 	return "home"
 }
 
-func (s *Store) AddDept(scene, name string) (int64, error) {
-	res, err := s.db.Exec(`INSERT INTO departments(scene, name) VALUES(?,?)`, normScene(scene), name)
+func (s *Store) AddDept(scene, name, kind string) (int64, error) {
+	res, err := s.db.Exec(`INSERT INTO departments(scene, name, kind) VALUES(?,?,?)`, normScene(scene), name, normDeptKind(kind))
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
 }
 
-func (s *Store) RenameDept(scene string, id int64, name string) error {
-	_, err := s.db.Exec(`UPDATE departments SET name = ? WHERE id = ? AND scene = ?`, name, id, normScene(scene))
+func (s *Store) RenameDept(scene string, id int64, name, kind string) error {
+	_, err := s.db.Exec(`UPDATE departments SET name = ?, kind = ? WHERE id = ? AND scene = ?`, name, normDeptKind(kind), id, normScene(scene))
 	return err
 }
 

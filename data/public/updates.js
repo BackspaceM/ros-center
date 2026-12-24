@@ -18,6 +18,27 @@
   function kindLabel(kind) {
     return { docker: 'Docker', desktop: L('桌面版', 'Desktop app'), source: L('源码运行', 'Source') }[kind] || kind || '—';
   }
+  /* 后端原因文案为中文，英文模式下按常见前缀转成英文，避免状态卡混排中文 */
+  const REASON_EN = [
+    [/容器内找不到.*请在 compose 的 volumes 里映射/, 'Docker socket not mounted: add - /var/run/docker.sock:/var/run/docker.sock to compose volumes and recreate'],
+    [/存在但不是 Unix socket/, 'Docker socket path is not a Unix socket; check the volume mapping'],
+    [/无法定位当前容器|定位容器失败/, 'Cannot locate the current container; set ROS_DOCKER_CONTAINER=<name or ID>'],
+    [/读取.*容器配置失败/, 'Failed to read container configuration'],
+    [/数据目录.*未挂载到宿主机/, 'Data directory /app/data is not mounted from the host; add a volume mapping'],
+    [/无法定位当前程序文件/, 'Cannot locate the current executable'],
+    [/暂不支持的架构/, 'Unsupported architecture'],
+    [/程序目录不可读/, 'Program directory is not readable'],
+    [/程序目录不可写|应用目录不可写/, 'Program directory is not writable; use a writable directory or run as administrator'],
+    [/无法读取容器 restart 策略/, 'Cannot read container restart policy; set ROS_RESTART_POLICY=unless-stopped in compose or mount /var/run/docker.sock'],
+    [/容器未设置 restart/, 'Container restart policy must be unless-stopped/always for in-place replacement'],
+    [/无法启动后台自更新/, 'Cannot start background self-update'],
+    [/无法获得 compose 配置/, 'Cannot resolve compose configuration; set ROS_RESTART_POLICY=unless-stopped'],
+  ];
+  function localizeReason(s) {
+    if (!s || L('中', 'EN') !== 'EN') return s;
+    const hit = REASON_EN.find(([re]) => re.test(s));
+    return hit ? hit[1] : s;
+  }
   function scanRow(label, value, tag) {
     return `<div class="ui-scan-row"><span>${esc(label)}</span>${tag ? `<span class="tag">${esc(tag)}</span>` : `<b>${esc(value)}</b>`}</div>`;
   }
@@ -250,7 +271,7 @@
     const r = d.result;
     const canUpdate = can('update:apply') && kind !== 'source' && !!d.available;
     /* 后端旧版本可能只返回 docker.reason，顶层 reason 为空时在这里兜底，避免提示成泛化的“不支持” */
-    const reasonText = (d.reason || (kind === 'docker' && (dk.inplaceReason || dk.reason)) || '').split('\n')[0];
+    const reasonText = localizeReason((d.reason || (kind === 'docker' && (dk.inplaceReason || dk.reason)) || '').split('\n')[0]);
 
     /* 主按钮：能力可用即常驻显示（升级到最新版后仍可手动拉取重建）；未映射 socket / 无权限时隐藏，忙时禁用 */
     const cta = $('updCta');

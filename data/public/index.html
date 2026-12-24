@@ -84,7 +84,7 @@
     <div class="brand">
       <div class="logo" id="sideLogo" aria-hidden="true"><img src="/logo.svg" alt=""></div>
       <div class="brand-txt"><b>ROS Center</b><small id="brandVer">__ROS_VERSION__</small></div>
-      <button class="icon-btn side-collapse" id="collapseBtn" type="button" title="收起侧栏" aria-label="收起侧栏">
+      <button class="icon-btn side-collapse" id="collapseBtn" type="button" data-i18n-title="shell_collapse" data-i18n-aria="shell_collapse" title="收起侧栏" aria-label="收起侧栏">
         <svg class="i"><use href="#i-panel"/></svg>
       </button>
     </div>
@@ -102,10 +102,10 @@
       <select id="deviceSelect" aria-label="Device"></select>
       <span class="device-dot" id="deviceDot"></span>
       <span id="sideMode" hidden></span><b id="sideStream" hidden></b>
-      <button id="settingsShortcut" type="button" title="连接设置"></button>
-      <button id="updateBadge" type="button" hidden title="发现新版本"></button>
-      <button id="exportBtn" type="button" title="获取配置快照"></button>
-      <button id="authLogoutBtn" type="button" title="退出登录" hidden></button>
+      <button id="settingsShortcut" type="button" data-i18n-title="shell_conn" title="连接设置"></button>
+      <button id="updateBadge" type="button" hidden data-i18n-title="shell_newver" title="发现新版本"></button>
+      <button id="exportBtn" type="button" data-i18n-title="shell_export" title="获取配置快照"></button>
+      <button id="authLogoutBtn" type="button" data-i18n-title="shell_logout" title="退出登录" hidden></button>
       <button id="foldAllBtn" type="button"></button>
       <button id="langBtn" type="button"><span id="langLabel">EN</span></button>
       <select id="themeSelect" aria-label="Theme"></select>
@@ -133,7 +133,7 @@
       <div class="topsearch-wrap">
         <label class="topsearch" for="navSearch">
           <svg class="i"><use href="#i-search"/></svg>
-          <input id="navSearch" type="search" placeholder="搜索页面、设备或规则…" autocomplete="off" aria-label="全局搜索">
+          <input id="navSearch" type="search" data-i18n-ph="shell_search" data-i18n-aria="shell_search_aria" placeholder="搜索页面、设备或规则…" autocomplete="off" aria-label="全局搜索">
           <kbd id="searchKbd" title="Command + K / Ctrl + K"><span id="kbdMod">⌘</span>&nbsp;K</kbd>
         </label>
         <div class="search-pop" id="searchPop" hidden></div>
@@ -147,7 +147,7 @@
           <span class="dot" id="devBtnDot"></span>
           <svg class="i chev"><use href="#i-chev-down"/></svg>
         </button>
-        <button class="icon-btn theme-btn" id="modeBtn" type="button" aria-label="外观设置" aria-haspopup="dialog" aria-expanded="false" title="外观设置">
+        <button class="icon-btn theme-btn" id="modeBtn" type="button" data-i18n-title="shell_appearance" data-i18n-aria="shell_appearance" aria-label="外观设置" aria-haspopup="dialog" aria-expanded="false" title="外观设置">
           <svg class="i"><use href="#i-palette"/></svg>
         </button>
         <button class="icon-btn" id="bellBtn" type="button" title="通知 / Notifications" aria-label="Notifications">
@@ -160,10 +160,10 @@
     <div class="compat-bar" id="compatBar" hidden>
       <span class="compat-ico" aria-hidden="true">i</span>
       <span class="compat-text" id="compatText"></span>
-      <button class="compat-close" id="compatClose" type="button" title="关闭提示 / Dismiss" aria-label="关闭提示">×</button>
+      <button class="compat-close" id="compatClose" type="button" data-i18n-title="shell_dismiss" data-i18n-aria="shell_dismiss" title="关闭提示 / Dismiss" aria-label="关闭提示">×</button>
     </div>
     <main class="content" id="content"></main>
-    <div class="mobile-nav-menu" id="mobileNavMenu" hidden><div class="mnm-search"><input type="search" id="mnmSearch" placeholder="搜索菜单…" autocomplete="off"></div><div class="mnm-list" id="mnmList"></div></div>
+    <div class="mobile-nav-menu" id="mobileNavMenu" hidden><div class="mnm-search"><input type="search" id="mnmSearch" data-i18n-ph="shell_search_menu" placeholder="搜索菜单…" autocomplete="off"></div><div class="mnm-list" id="mnmList"></div></div>
   </div>
 </div>
 

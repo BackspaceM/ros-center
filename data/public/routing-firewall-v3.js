@@ -36,12 +36,12 @@
   const SCROLL_SECS = ROUTE_SECS.concat(FIREWALL_SECS, [POLICY_SEC, PORTS_SEC]);
   const isScrollSec = (sec) => SCROLL_SECS.indexOf(sec) >= 0;
   const pageSize = (sec) => (isScrollSec(sec) ? 100000 : PAGE_SIZE);
-  const ROUTE_KIND = {
+  function routeKind() { return {
     connected: [L('直连', 'Connected'), 'info'],
     static: [L('静态', 'Static'), 'neutral'],
     dynamic: [L('动态', 'Dynamic'), 'policy'],
     policy: [L('策略', 'Policy'), 'policy'],
-  };
+  }; }
   const FALLBACK = {
     routes: ['路由表', 'Routes'], ipv6Routes: ['IPv6 路由', 'IPv6 routes'],
     firewallFilter: ['过滤规则', 'Filter rules'], firewallNat: ['NAT 规则', 'NAT rules'],
@@ -773,7 +773,7 @@
     }
     if (isRoute && c.k === '__routetype') {
       const key = routeKindKey(r);
-      return `<span class="badge ${key}">${esc(ROUTE_KIND[key][0])}</span>`;
+      return `<span class="badge ${key}">${esc(routeKind()[key][0])}</span>`;
     }
     if (c.k === '__rule') {
       const title = String(r.comment || r.action || r.chain || r['.id'] || '—');
@@ -864,7 +864,7 @@
     if (R.group === 'routes') {
       /* 设计稿路由页：按真实路由类型筛选，而不是按启用状态 */
       ['connected', 'static', 'dynamic'].forEach((k) => {
-        out.push([k, ROUTE_KIND[k][0], rs.filter((r) => routeKindKey(r) === k).length]);
+        out.push([k, routeKind()[k][0], rs.filter((r) => routeKindKey(r) === k).length]);
       });
     } else if (sec === PORTS_SEC) {
       out.push(['on', L('已启用', 'Enabled'), rs.filter(isOn).length]);
@@ -883,7 +883,7 @@
     let rs = rowsFor(sec).slice();
     if (R.chip === 'on') rs = rs.filter(isOn);
     else if (R.chip === 'off') rs = rs.filter((r) => !isOn(r));
-    else if (ROUTE_KIND[R.chip]) rs = rs.filter((r) => routeKindKey(r) === R.chip);
+    else if (routeKind()[R.chip]) rs = rs.filter((r) => routeKindKey(r) === R.chip);
     const q = R.q.trim().toLowerCase();
     if (q) rs = rs.filter((r) => Object.keys(r).some((k) => String(r[k] == null ? '' : r[k]).toLowerCase().indexOf(q) >= 0));
     return rs;

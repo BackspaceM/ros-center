@@ -123,6 +123,10 @@ const I18N = {
     stats_detail_hint: '今日按小时、本周/本月按天、累计按月，逐网口列出真实用量',
     stats_detail_empty: '该范围暂无真实采样数据', stats_page: '第', stats_of: '/', stats_page_unit: '页',
     stats_prev: '上一页', stats_next: '下一页',
+    shell_collapse: '收起侧栏', shell_conn: '连接设置', shell_newver: '发现新版本',
+    shell_export: '获取配置快照', shell_logout: '退出登录', shell_appearance: '外观设置',
+    shell_dismiss: '关闭提示', shell_search: '搜索页面、设备或规则…', shell_search_aria: '全局搜索',
+    shell_search_menu: '搜索菜单…',
   },
   en: {
     page_title: 'ROS Center', brand: 'ROS', brand_sub: 'Center', search_menu: 'Search menu…',
@@ -245,6 +249,10 @@ const I18N = {
     stats_detail_hint: 'Hourly today, daily for week/month, monthly for all time - listed per interface',
     stats_detail_empty: 'No real samples in this range yet', stats_page: 'Page', stats_of: '/', stats_page_unit: '',
     stats_prev: 'Previous', stats_next: 'Next',
+    shell_collapse: 'Collapse sidebar', shell_conn: 'Connection settings', shell_newver: 'New version available',
+    shell_export: 'Export config snapshot', shell_logout: 'Sign out', shell_appearance: 'Appearance',
+    shell_dismiss: 'Dismiss', shell_search: 'Search pages, devices or rules…', shell_search_aria: 'Global search',
+    shell_search_menu: 'Search menu…',
   },
 };
 const urlLang = new URLSearchParams(location.search).get('lang');
@@ -252,6 +260,8 @@ let lang = urlLang === 'en' || urlLang === 'zh' ? urlLang : (localStorage.getIte
 const t = (k) => I18N[lang][k] || k;
 const tx = (obj) => (obj && (obj[lang] || obj.zh)) || '';
 const L = (zh, en) => (lang === 'zh' ? zh : en);
+/* 供独立脚本（about.js / tabs-nav.js 等）复用同一套语言状态，避免回退成中文 */
+window.L = L;
 
 /* ================= 状态 ================= */
 /* 自动刷新开关 UI 已移除：始终默认启用，不再读取/写入历史偏好 */
@@ -1551,20 +1561,27 @@ function renderRowsById(id) {
   if (sec && typeof renderRows === 'function' && $('tbody')) renderRows(sec);
 }
 
-function applyLang() {
+function applyShellI18n() {
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
   document.querySelectorAll('[data-i18n-title]').forEach((el) => { el.title = t(el.dataset.i18nTitle); });
+  document.querySelectorAll('[data-i18n-aria]').forEach((el) => { el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
   $('langLabel').textContent = lang === 'zh' ? 'EN' : '中文';
   applyTheme(false); // 刷新主题下拉的语言标签
+}
+
+function applyLang() {
+  applyShellI18n();
   paintAutoRefresh();
   updateCompatBar();
   buildNav(); renderPage();
+  if (typeof window.__onboardingRerender === 'function') window.__onboardingRerender();
 }
 
 /* ================= 启动 ================= */
 async function boot() {
+  applyShellI18n();
   $('langBtn').onclick = () => {
     lang = lang === 'zh' ? 'en' : 'zh';
     localStorage.setItem('ros-traffic-lang', lang);

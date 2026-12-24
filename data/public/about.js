@@ -15,17 +15,15 @@
   const ic = (id, cls) => `<svg class="i${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 
   /* 联系方式配置：Telegram 频道/群组填对应链接即可自动显示。
-     官方品牌图标：GitHub/Gitee/Telegram 均使用本地圆角官方 PNG。 */
+     官方品牌图标：GitHub/Telegram 均使用本地圆角官方 PNG。 */
   const LINKS = {
     github: 'https://github.com/BackspaceM/ros-center',
-    gitee: 'https://gitee.com/backspace613/MikroTikPatch',
     telegram: 'https://t.me/ros_center', // 频道
     telegramGroup: 'https://t.me/c/5356650211', // 群组（数字 Chat ID，仅群成员可打开）
   };
   /* 官方品牌图标（圆角方块 + 品牌色底 + 白色图形），与通知渠道图标风格一致 */
   const BRAND_ICON = {
     github: '/icons/github.png',
-    gitee: '/icons/gitee.png',
     telegram: '/icons/telegram.png',
   };
   const brandIcon = (key) => `<img class="ab-brand" src="${esc(BRAND_ICON[key])}" alt="" aria-hidden="true">`;
@@ -131,12 +129,11 @@
         <section class="card ab-intro ab-card">
           <div class="card-head"><div>
             <h2 class="card-title">${esc(L('源码与社区', 'Source & community'))}</h2>
-            <div class="card-sub">${esc(L('GitHub · Gitee · Telegram', 'GitHub · Gitee · Telegram'))}</div>
+            <div class="card-sub">${esc(L('GitHub · Telegram', 'GitHub · Telegram'))}</div>
           </div></div>
           <div class="ab-intro-body">
             <div class="ab-links">
               ${tile({ href: LINKS.github, label: 'GitHub', sub: L('源码 · Issue · Releases', 'Source · issues · releases'), icon: 'github', badge: 'GitHub' })}
-              ${tile({ href: LINKS.gitee, label: 'Gitee', sub: L('国内镜像 · MikroTikPatch', 'CN mirror · MikroTikPatch'), icon: 'gitee', badge: 'Gitee' })}
               ${tile({
                 href: LINKS.telegram,
                 label: 'Telegram',
@@ -158,6 +155,7 @@
             <div class="card-sub">${esc(L('Docker 一键运行，2055/37008 UDP 供流量与 DPI 采集', 'Run with Docker; UDP 2055/37008 for traffic & DPI'))}</div>
           </div>
           <div class="card-head-actions">
+            <button type="button" class="btn ghost ab-replay-ob" data-replay-ob="1">${esc(L('重看新手引导', 'Replay tour'))}</button>
             <button type="button" class="btn ghost ab-copy" data-copy="${esc(QUICK_CMD)}">${esc(L('复制命令', 'Copy'))}</button>
           </div></div>
           <div class="ab-quick-body">
@@ -196,6 +194,9 @@
           window.v2CopyText(b.dataset.copy, L('已复制部署命令', 'Command copied'));
         }
       };
+    });
+    c.querySelectorAll('[data-replay-ob]').forEach((b) => {
+      b.onclick = () => { if (typeof window.startOnboarding === 'function') window.startOnboarding(); };
     });
     /* 版本状态卡从 UI 设置移入，挂载以加载数据（onclick 赋值，幂等可重复调用） */
     if (typeof window.updatesMount === 'function') window.updatesMount();

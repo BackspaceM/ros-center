@@ -33,7 +33,7 @@
 
   const R = {
     section: 'dpiApps', range: 'today',
-    loading: {}, err: {}, loadedAt: {}, inflight: {},
+    loading: {}, err: {}, loadedAt: {}, inflight: {}, settingsErr: '',
     busy: false, suspendRepaint: false, pendingRepaint: false,
     apps: null, aq: '', acat: 'all', apage: 1,
     people: null, ppage: 1, ptab: 'member',
@@ -281,6 +281,19 @@
     R.hostsAt = Date.now();
     return R.hosts;
   }
+  /* 上网行为设置独立预取：与 /people 等重查询并行，避免设置卡被统计接口拖住而一直显示「加载中」；
+     失败时记录错误让卡片显示重试入口，而不是无声地停在加载状态。 */
+  function ensureSettings() {
+    if (R.settings) return Promise.resolve(R.settings);
+    return dpiGet('/admin/settings').then((st) => {
+      R.settings = st;
+      R.settingsErr = '';
+      return st;
+    }).catch((e) => {
+      R.settingsErr = errText(e);
+      return null;
+    });
+  }
   function errText(e) { return String((e && e.message) || e || L('未知错误', 'Unknown error')); }
   function isNotConfigured(msg) { return /未启动|未配置|not configured|DPI_PASSWORD|dpi\.db/i.test(String(msg || '')); }
   function onPage() { return SECTIONS.indexOf(state.section) >= 0; }
@@ -376,7 +389,7 @@
     if (mayRepaint() && !R.apps) repaint();
     try {
       const jobs = [dpiGet('/stats/apps?range=' + encodeURIComponent(R.range))];
-      jobs.push(R.settings ? Promise.resolve(null) : dpiGet('/admin/settings').catch(() => null));
+      jobs.push(ensureSettings());
       const [apps, st] = await Promise.all(jobs);
       R.apps = apps;
       if (st) R.settings = st;
@@ -556,7 +569,7 @@
     if (mayRepaint() && !R.people) repaint();
     try {
       const jobs = [dpiGet('/people?range=' + encodeURIComponent(R.range))];
-      if (!R.settings || !R.settings.insight) jobs.push(dpiGet('/admin/settings').catch(() => null));
+      jobs.push(ensureSettings());
       const res = await Promise.all(jobs);
       R.people = res[0];
       if (res.length > 1 && res[1]) R.settings = res[1];
@@ -588,7 +601,7 @@
   function groupWord() { return isHome() ? L('成员组', 'Member group') : deptWord(); }
 
   // 行为标签 ID → 中文名 + 说明（对应 insight.go 的 tagRules）。
-  const TAG_META = {
+  function tagMeta() { return {
     job:            [L('求职', 'Job search'), L('工作时段访问招聘网站的天数', 'Days visiting job sites during work hours')],
     stock_work:     [L('上班炒股', 'Trading at work'), L('工作时段炒股时长', 'Time on stock sites during work hours')],
     game_work:      [L('上班游戏', 'Games at work'), L('工作时段玩游戏时长', 'Time on games during work hours')],
@@ -599,10 +612,10 @@
     screen_over:    [L('屏幕超时', 'Screen overuse'), L('屏幕使用时间超过每日上限的天数', 'Days screen time exceeded the daily limit')],
     game_over:      [L('游戏超时', 'Game overuse'), L('游戏时长超过每日上限的天数', 'Days game time exceeded the daily limit')],
     short_video_over: [L('短视频超时', 'Short-video overuse'), L('短视频时长超过每日上限的天数', 'Days short-video time exceeded the daily limit')],
-    study_leisure:  [L('学习时娱乐', 'Leisure during study'), L('工作/学习时段内娱乐应用的时长', 'Time on leisure apps during work/study hours')],
-  };
+    study_leisure:  [L('学习时娱乐', 'Leisure during study'), L('学习时段内娱乐应用的时长（仅用途设为「学习」的成员组）', 'Time on leisure apps during study windows (groups marked as study only)')],
+  }; }
   function tagLabel(t) {
-    const meta = TAG_META[t.id] || [t.id, ''];
+    const meta = tagMeta()[t.id] || [t.id, ''];
     const val = esc(String(t.value)) + esc(t.unit === 'days' ? L(' 天', ' d') : t.unit === 'seconds' ? L(' 秒', ' s') : '');
     const tip = meta[1] ? (meta[1] + L(' · 当前 ', ' · now ') + val) : val;
     return `<span class="dpi-tag ${t.level === 'high' ? 'high' : ''}" title="${esc(tip)}">${esc(meta[0])} <b>${val}</b></span>`;
@@ -724,7 +737,7 @@
       const avatars = mem.slice(0, 4).map((p) => '<i class="mini-av">' + esc(String(p.name || '?').trim().charAt(0).toUpperCase()) + '</i>').join('');
       return `<div class="ssid-card dpi-click${canWrite() ? '' : ' is-ro'}" data-act="dpi-dept-edit" data-id="${d.id}" title="${esc(L('点击编辑', 'Click to edit'))}">
         <div class="ssid-head"><span class="ssid-ico">${ic('users')}</span>
-          <div class="ssid-name"><b title="${esc(d.name)}">${esc(d.name)}</b><small>${esc(groupWord())}</small></div>
+          <div class="ssid-name"><b title="${esc(d.name)}">${esc(d.name)}</b><small>${esc(groupWord())}${d.kind === 'study' ? ' · ' + esc(L('学习用途', 'Study')) : ''}</small></div>
           <span class="badge ${online ? 'allow' : 'neutral'}">${online} ${esc(L('在线', 'online'))}</span></div>
         <div class="ssid-stats">
           <div><small>${esc(memberWord())}</small><b>${mem.length}</b></div>
@@ -736,9 +749,12 @@
     }).join('');
     const addBtn = canWrite() ? `<button class="btn primary" type="button" data-act="dpi-dept-add">${ic('plus')}${esc(L('新增', 'Add') + groupWord())}</button>` : '';
     const empty = `<div class="pg-empty" style="padding:24px">${ic('users')}<div>${esc(L('暂无', 'No ') + groupWord())}</div></div>`;
+    const foot = isHome()
+      ? L('点击分组可编辑名称、设置「学习」用途或删除；删除前需先把其中的成员移到别的分组', 'Click a group to rename, mark as "Study" or delete; move members out before deleting')
+      : L('点击部门可编辑名称或删除；删除前需先把其中的员工移到别的部门', 'Click a department to rename or delete; move employees out before deleting');
     return `<div class="toolbar"><span class="spacer"></span>${addBtn}</div>
       <div class="ssid-grid">${cards || empty}</div>
-      <div class="table-foot"><span>${esc(L('点击分组编辑名称或删除；删除前需先把其中的成员移到别的分组', 'Click a group to rename or delete; move members out before deleting'))}</span></div>`;
+      <div class="table-foot"><span>${esc(foot)}</span></div>`;
   }
 
   /* 新增 / 重命名分组：与「新增成员」同款弹窗输入 */
@@ -747,9 +763,15 @@
     const d = id ? (P && P.departments || []).find((x) => String(x.id) === String(id)) : null;
     const isNew = !d;
     const title = (isNew ? L('新增', 'Add ') : L('编辑', 'Edit ')) + groupWord();
+    const kindSel = isHome() ? `<label class="dpi-fld"><span>${esc(L('分组用途', 'Group purpose'))}</span>
+      <select id="dpDeptKind" ${canWrite() ? '' : 'disabled'}>
+        <option value="general"${d && d.kind === 'study' ? '' : ' selected'}>${esc(L('普通成员组', 'General group'))}</option>
+        <option value="study"${d && d.kind === 'study' ? ' selected' : ''}>${esc(L('学习 · 按独立学习时段判定「学习时娱乐」', 'Study · separate study windows for "Leisure during study"'))}</option>
+      </select></label>` : '';
     const body = `<div class="dpi-form">
       <label class="dpi-fld"><span>${esc(groupWord() + L('名称', ' name'))}</span>
         <input id="dpDeptName" value="${esc(d ? d.name : '')}" maxlength="64" placeholder="${esc(L('请输入名称', 'Enter a name'))}"></label>
+      ${kindSel}
     </div>`;
     const delBtn = !isNew && canWrite()
       ? `<button class="btn danger" type="button" id="dpDeptDel">${ic('trash')}${esc(L('删除', 'Delete'))}</button>` : '';
@@ -759,9 +781,11 @@
         m.querySelector('#dpDeptSave').onclick = async () => {
           const name = input ? input.value.trim() : '';
           if (!name) { say(L('请输入名称', 'Enter a name'), 'warn'); return; }
+          const kindEl = m.querySelector('#dpDeptKind');
+          const kind = kindEl ? kindEl.value : 'general';
           try {
-            if (isNew) await dpiSend('/departments', 'POST', { name });
-            else await dpiSend('/departments/' + id, 'PUT', { name });
+            if (isNew) await dpiSend('/departments', 'POST', { name, kind });
+            else await dpiSend('/departments/' + id, 'PUT', { name, kind });
             UI.closeModal(); await loadPeople(); repaint();
             say(isNew ? L('已添加', 'Added') : L('已更新', 'Updated'));
           } catch (err) { say(errText(err), 'warn'); }
@@ -809,6 +833,9 @@
       const byDay = cfg.work_by_day || {};
       const work = {};
       Object.keys(byDay).forEach((k) => { work[k] = (byDay[k] || []).map((r) => [r[0], r[1]]); });
+      const studyByDay = cfg.study_by_day || {};
+      const study = {};
+      Object.keys(studyByDay).forEach((k) => { study[k] = (studyByDay[k] || []).map((r) => [r[0], r[1]]); });
       const thresholds = {};
       Object.keys(cfg.thresholds || {}).forEach((k) => {
         const p = cfg.thresholds[k] || [0, 0];
@@ -818,17 +845,18 @@
         _scn: cfg.scenario,
         night: [cfg.night && cfg.night[0] || '', cfg.night && cfg.night[1] || ''],
         work: work,
+        study: study,
         limits: Object.assign({}, cfg.limits || {}),
         thresholds: thresholds,
       };
     }
     return R.setDraft;
   }
-  const LIMIT_META = {
+  function limitMeta() { return {
     screen: [L('屏幕时间', 'Screen time'), L('娱乐类应用当天累计时长', 'Daily total of leisure apps')],
     game: [L('游戏', 'Gaming'), L('游戏类应用当天累计时长', 'Daily total of game apps')],
     short_video: [L('短视频', 'Short videos'), L('短视频应用当天累计时长', 'Daily total of short-video apps')],
-  };
+  }; }
   const WD_LABELS = [['1', '周一', 'Mon'], ['2', '周二', 'Tue'], ['3', '周三', 'Wed'], ['4', '周四', 'Thu'], ['5', '周五', 'Fri'], ['6', '周六', 'Sat'], ['7', '周日', 'Sun']];
   function winChips(segs) {
     if (!segs || !segs.length) return `<span class="muted">${esc(L('未设置', 'Not set'))}</span>`;
@@ -842,23 +870,33 @@
     const tab = ['time', 'limit', 'tag'].indexOf(R.setTab) >= 0 ? R.setTab : 'time';
     const head = `<section class="card pg-set-card"><div class="card-head"><div><h2 class="card-title">${esc(L('上网行为设置', 'Internet activity settings'))}</h2>
       <div class="card-sub">${esc(L('调整时段、每日上限与行为标签的触发阈值', 'Adjust time windows, daily limits and behavior-tag thresholds'))}</div></div></div>`;
-    if (!cfg) return head + `<div class="dpi-loading">${esc(L('加载中…', 'Loading…'))}</div></section>`;
+    if (!cfg) {
+      if (R.settingsErr) return head + `<div class="dpi-notice" style="margin:12px;color:var(--v2-red)">${esc(R.settingsErr)}
+        <button type="button" class="btn tiny" data-act="dpi-refresh">${esc(L('重试', 'Retry'))}</button></div></section>`;
+      return head + `<div class="dpi-loading">${esc(L('加载中…', 'Loading…'))}</div></section>`;
+    }
     const draft = setDraftOf(cfg);
     const thresholds = cfg.thresholds || {};
-    /* 面板 1 · 时段：每天一行显示已设时段 chip，点击整行弹窗编辑该星期；深夜时段为表内最后一行 */
-    const dayRows = WD_LABELS.map(([v, zh, en]) => `<tr class="dpi-click dpi-win-row${canWrite() ? '' : ' is-ro'}" data-act="dpi-win-edit" data-day="${v}" title="${esc(L('点击设置该天时段', 'Click to set windows'))}">
+    /* 面板 1 · 时段：家庭场景并排「工作时段 / 学习时段」，企业场景只有「工作时段」；
+       学习时段仅用途设为「学习」的成员组生效；深夜时段为表内最后一行 */
+    const home = isHome();
+    const workDays = WD_LABELS.filter(([v]) => (draft.work[v] || []).length).length;
+    const studyDays = WD_LABELS.filter(([v]) => (draft.study[v] || []).length).length;
+    const cellCls = 'dpi-click dpi-win-cell' + (canWrite() ? '' : ' is-ro');
+    const dayRows = WD_LABELS.map(([v, zh, en]) => `<tr class="dpi-win-row">
       <td data-label="${esc(L('星期', 'Day'))}"><b>${esc(L(zh, en))}</b></td>
-      <td data-label="${esc(L('时段', 'Windows'))}">${winChips(draft.work[v] || [])}</td></tr>`).join('');
+      <td class="${cellCls}" data-act="dpi-win-edit" data-day="${v}" data-label="${esc(L('工作时段', 'Work windows'))}" title="${esc(L('点击设置该天工作时段', 'Click to set work windows'))}">${winChips(draft.work[v] || [])}</td>
+      ${home ? `<td class="${cellCls}" data-act="dpi-study-win-edit" data-day="${v}" data-label="${esc(L('学习时段', 'Study windows'))}" title="${esc(L('点击设置该天学习时段（仅学习组）', 'Click to set study windows (study groups only)'))}">${winChips(draft.study[v] || [])}</td>` : ''}</tr>`).join('');
     const n0 = draft.night[0] || '', n1 = draft.night[1] || '';
     const nightRow = `<tr class="dpi-click dpi-win-row dpi-night-row${canWrite() ? '' : ' is-ro'}" data-act="dpi-night-edit" title="${esc(L('点击设置深夜时段', 'Click to set late-night window'))}">
       <td data-label="${esc(L('星期', 'Day'))}"><b>${esc(L('深夜时段', 'Late night'))}</b><small>${esc(L('跨午夜自动处理，用于深夜上网判定', '(crosses midnight, for late-night detection)'))}</small></td>
-      <td data-label="${esc(L('时段', 'Windows'))}"><button class="chip dpi-night-chip${n0 && n1 ? ' on' : ''}" type="button" ${ro}>${esc(n0 && n1 ? n0 + '–' + n1 : L('未设置', 'Not set'))}</button></td></tr>`;
-    const timeTable = `<div class="table-scroll"><table class="dt dpi-set-table"><colgroup><col style="width:110px"><col></colgroup>
-      <thead><tr><th>${esc(L('星期', 'Day'))}</th><th>${esc(L('已设置时段', 'Configured windows'))}</th></tr></thead>
+      <td${home ? ' colspan="2"' : ''} data-label="${esc(L('时段', 'Windows'))}"><button class="chip dpi-night-chip${n0 && n1 ? ' on' : ''}" type="button" ${ro}>${esc(n0 && n1 ? n0 + '–' + n1 : L('未设置', 'Not set'))}</button></td></tr>`;
+    const timeTable = `<div class="table-scroll"><table class="dt dpi-set-table"><colgroup><col style="width:110px"><col>${home ? '<col>' : ''}</colgroup>
+      <thead><tr><th>${esc(L('星期', 'Day'))}</th><th>${esc(L('工作时段', 'Work windows'))} <small class="muted">${esc(L('已设 ' + workDays + ' 天', workDays + ' days set'))}</small></th>${home ? `<th>${esc(L('学习时段', 'Study windows'))} <small class="muted">${esc(L('仅学习组 · 已设 ' + studyDays + ' 天', 'Study groups only · ' + studyDays + ' days set'))}</small></th>` : ''}</tr></thead>
       <tbody>${dayRows}${nightRow}</tbody></table></div>`;
     /* 面板 2 · 每日上限：整行可点，弹窗编辑该项；值存秒，界面显示分钟 */
     const limRow = (key) => {
-      const meta = LIMIT_META[key] || [key, ''];
+      const meta = limitMeta()[key] || [key, ''];
       return `<tr class="dpi-click dpi-set-row${canWrite() ? '' : ' is-ro'}" data-act="dpi-limit-edit" data-key="${key}" title="${esc(L('点击编辑每日上限', 'Click to edit daily limit'))}">
         <td data-label="${esc(L('项目', 'Item'))}"><div class="if-name"><span class="cell"><b>${esc(meta[0])}</b><small>${esc(meta[1])}</small></span></div></td>
         <td data-label="${esc(L('每日上限', 'Daily limit'))}"><span class="dpi-unit"><b class="dpi-set-val">${Math.round(num(draft.limits[key]) / 60)}</b><em>${esc(L('分钟', 'min'))}</em></span></td></tr>`;
@@ -867,8 +905,9 @@
       <thead><tr><th>${esc(L('项目', 'Item'))}</th><th>${esc(L('每日上限', 'Daily limit'))}</th></tr></thead>
       <tbody>${limRow('screen')}${limRow('game')}${limRow('short_video')}</tbody></table></div>`;
     /* 面板 3 · 行为标签阈值：整行可点，弹窗编辑该标签的中危 / 高危 */
-    const thRows = TH_ORDER.filter((id) => Object.prototype.hasOwnProperty.call(thresholds, id)).map((id) => {
-      const meta = TAG_META[id] || [id, ''];
+    const thIds = TH_ORDER.filter((id) => Object.prototype.hasOwnProperty.call(thresholds, id) && (home || id !== 'study_leisure'));
+    const thRows = thIds.map((id) => {
+      const meta = tagMeta()[id] || [id, ''];
       const mins = (TH_UNIT[id] || 'days') === 'minutes';
       const div = mins ? 60 : 1;
       const pair = draft.thresholds[id] || [0, 0];
@@ -883,9 +922,9 @@
       <tbody>${thRows || `<tr><td colspan="4" class="dpi-empty-td">${esc(L('当前场景暂无标签规则', 'No tag rules for this scenario'))}</td></tr>`}</tbody></table></div>`;
     return `${head}
       <div class="panel-tabs" role="tablist">
-        <button class="panel-tab${tab === 'time' ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === 'time'}" data-act="dpi-set-tab" data-tab="time">${esc(L('时段', 'Time windows'))}<span class="pt-count">7</span></button>
+        <button class="panel-tab${tab === 'time' ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === 'time'}" data-act="dpi-set-tab" data-tab="time">${esc(L('时段', 'Time windows'))}<span class="pt-count">8</span></button>
         <button class="panel-tab${tab === 'limit' ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === 'limit'}" data-act="dpi-set-tab" data-tab="limit">${esc(L('每日上限', 'Daily limits'))}<span class="pt-count">3</span></button>
-        <button class="panel-tab${tab === 'tag' ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === 'tag'}" data-act="dpi-set-tab" data-tab="tag">${esc(L('行为标签阈值', 'Thresholds'))}<span class="pt-count">${TH_ORDER.filter((id) => Object.prototype.hasOwnProperty.call(thresholds, id)).length}</span></button>
+        <button class="panel-tab${tab === 'tag' ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === 'tag'}" data-act="dpi-set-tab" data-tab="tag">${esc(L('行为标签阈值', 'Thresholds'))}<span class="pt-count">${thIds.length}</span></button>
       </div>
       <div class="tab-panel${tab === 'time' ? ' on' : ''}" data-panel="time">
         ${timeTable}
@@ -1016,7 +1055,7 @@
     const cfg = (R.settings && R.settings.insight) || null;
     if (!cfg || !canWrite()) return;
     const draft = setDraftOf(cfg);
-    const meta = LIMIT_META[key] || [key, ''];
+    const meta = limitMeta()[key] || [key, ''];
     openNumberModal(L('编辑每日上限', 'Edit daily limit'), meta[1] || '', [
       { key: 'v', label: meta[0], value: Math.round(num(draft.limits[key]) / 60), unit: L('分钟', 'min'), min: 0, max: 1440, step: 5 },
     ], (out) => { draft.limits[key] = out.v * 60; saveInsightSettings(); });
@@ -1026,7 +1065,7 @@
     const cfg = (R.settings && R.settings.insight) || null;
     if (!cfg || !canWrite()) return;
     const draft = setDraftOf(cfg);
-    const meta = TAG_META[id] || [id, ''];
+    const meta = tagMeta()[id] || [id, ''];
     const mins = (TH_UNIT[id] || 'days') === 'minutes';
     const div = mins ? 60 : 1;
     const unit = mins ? L('分钟', 'min') : L('天', 'days');
@@ -1049,9 +1088,22 @@
     const cfg = (R.settings && R.settings.insight) || null;
     if (!cfg || !canWrite()) return;
     const draft = setDraftOf(cfg);
-    const label = (WD_LABELS.find((x) => x[0] === day) || [day, day, day])[1];
+    const wd = WD_LABELS.find((x) => x[0] === day) || [day, day, day];
+    const label = L(wd[1], wd[2]);
     openWindowsModal(label + L(' · 时段设置', ' · Windows'), L('设置当天可上网时段，可添加多段；留空或删除全部表示该天不启用', 'Set allowed windows for this day; empty means disabled'), draft.work[day] || [], (clean) => {
       draft.work[day] = clean;
+      saveInsightSettings();
+    });
+  }
+  /* 点击学习时段星期行：编辑该天学习时段（仅用途设为「学习」的成员组生效） */
+  function openStudyDayEdit(day) {
+    const cfg = (R.settings && R.settings.insight) || null;
+    if (!cfg || !canWrite()) return;
+    const draft = setDraftOf(cfg);
+    const wd = WD_LABELS.find((x) => x[0] === day) || [day, day, day];
+    const label = L(wd[1], wd[2]);
+    openWindowsModal(label + L(' · 学习时段', ' · Study windows'), L('设置当天学习时段，可添加多段；留空表示该天无学习时段', 'Set study windows for this day; empty means disabled'), draft.study[day] || [], (clean) => {
+      draft.study[day] = clean;
       saveInsightSettings();
     });
   }
@@ -1074,6 +1126,8 @@
     const night = [draft.night[0] || '', draft.night[1] || ''];
     const work_by_day = {};
     Object.keys(draft.work).forEach((k) => { work_by_day[k] = (draft.work[k] || []).map((r) => [r[0], r[1]]); });
+    const study_by_day = {};
+    Object.keys(draft.study).forEach((k) => { study_by_day[k] = (draft.study[k] || []).map((r) => [r[0], r[1]]); });
     const limits = Object.assign({}, draft.limits || {});
     const thresholds = {};
     Object.keys(draft.thresholds || {}).forEach((id) => {
@@ -1081,7 +1135,7 @@
       thresholds[id] = [Math.max(0, num(p[0])), Math.max(0, num(p[1]))];
     });
     const payload = Object.assign({}, cfg, {
-      scenario: cfg.scenario, night: night, work_by_day: work_by_day,
+      scenario: cfg.scenario, night: night, work_by_day: work_by_day, study_by_day: study_by_day,
       limits: limits, thresholds: thresholds,
     });
     try {
@@ -1697,7 +1751,7 @@
     if (mayRepaint() && !R.proxy) repaint();
     try {
       const jobs = [dpiGet('/stats/proxy/routes')];
-      jobs.push(R.settings ? Promise.resolve(null) : dpiGet('/admin/settings').catch(() => null));
+      jobs.push(ensureSettings());
       const [rt, st] = await Promise.all(jobs);
       R.proxy = rt;
       if (st) R.settings = st;
@@ -2886,6 +2940,7 @@
     const a = el.dataset.act;
     if (a === 'dpi-refresh') {
       R.settings = null;
+      R.settingsErr = '';
       clearDpi();  /* 手动重试：立即失效共享缓存，强制拉新数据 */
       loadCurrent();
       return;
@@ -2905,6 +2960,7 @@
       return;
     }
     if (a === 'dpi-win-edit') { openDayWindowEdit(el.dataset.day); return; }
+    if (a === 'dpi-study-win-edit') { openStudyDayEdit(el.dataset.day); return; }
     if (a === 'dpi-night-edit') { openNightEdit(); return; }
     if (a === 'dpi-limit-edit') { openLimitEdit(el.dataset.key); return; }
     if (a === 'dpi-th-edit') { openThresholdEdit(el.dataset.id); return; }
@@ -3080,7 +3136,8 @@
     R.section = state.section;
     R.pendingRepaint = false; // 立即 paint 一次，之前的 pending 已无意义
     paint();
-    // 自动接入延后到首屏统计完成后再触发，避免与首屏 GET 抢 RouterOS/SQLite 资源
+    // 设置与重统计并行预取；自动接入延后到首屏完成后再触发，避免抢 RouterOS/SQLite 资源
+    ensureSettings();
     Promise.resolve(loadCurrent()).finally(() => ensureRouterSetup());
     // 应用图标映射单独拉取，加载完成后原地重绘让头像切到图片
     ensureAppIcons().then(() => { if (onPage() && SECTIONS.indexOf(state.section) >= 0) maybeRepaint(); });
@@ -3113,7 +3170,9 @@
         // 先把之前被弹窗/焦点挡住的数据更新补绘出来，不受下面的 activeElement 守卫影响。
         flushRepaint();
         if (modalOpen()) return;
-        if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.pg-dpi')) return;
+        // 仅当焦点在输入控件时暂停，避免点过按钮/标签后永久停止刷新
+        if (document.activeElement && document.activeElement.closest &&
+            document.activeElement.closest('.pg-dpi input, .pg-dpi textarea, .pg-dpi select, .pg-dpi [contenteditable="true"]')) return;
         loadCurrent();
       } }
     });

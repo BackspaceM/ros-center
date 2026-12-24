@@ -275,6 +275,10 @@ func ResolveSetupDst(host string, lanIP func() string) (string, bool) {
 // 目标地址来自浏览器访问地址（即采集端本机 LAN IPv4），保存后调用注入的
 // EnsureRouter 幂等应用配置；后台同步任务也会按保存的地址定期校正。
 func (s *Service) apiRouterSetup(w http.ResponseWriter, r *http.Request) {
+	if !s.RouterAutoSetupEnabled() {
+		writeJSON(w, 200, map[string]interface{}{"ok": true, "disabled": true, "actions": []string{}})
+		return
+	}
 	var body struct {
 		Host string `json:"host"`
 	}
@@ -1192,6 +1196,7 @@ func (s *Service) apiDeviceBind(w http.ResponseWriter, r *http.Request) {
 
 type deptBody struct {
 	Name string `json:"name"`
+	Kind string `json:"kind"` // general / study；学习组成员按独立学习时段判定 study_leisure
 }
 
 func (s *Service) apiDeptAdd(w http.ResponseWriter, r *http.Request) {
@@ -1212,12 +1217,16 @@ func (s *Service) apiDeptAdd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	id, err := s.DB.AddDept(sc, name)
+	kind := req.Kind
+	if sc != "home" {
+		kind = "general" // 企业场景没有「学习」用途
+	}
+	id, err := s.DB.AddDept(sc, name, kind)
 	if err != nil {
 		writeErr(w, 500, "保存失败："+err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]interface{}{"id": id, "name": name})
+	writeJSON(w, 200, map[string]interface{}{"id": id, "name": name, "kind": normDeptKind(kind)})
 }
 
 func (s *Service) apiDeptEdit(w http.ResponseWriter, r *http.Request, idStr string) {
@@ -1248,11 +1257,18 @@ func (s *Service) apiDeptEdit(w http.ResponseWriter, r *http.Request, idStr stri
 			return
 		}
 	}
-	if err := s.DB.RenameDept(sc, id, name); err != nil {
+	kind := strings.TrimSpace(req.Kind)
+	if kind == "" {
+		kind = snap.DeptKinds[id] // 兼容未传 kind 的旧客户端，保留原用途
+	}
+	if sc != "home" {
+		kind = "general" // 企业场景没有「学习」用途
+	}
+	if err := s.DB.RenameDept(sc, id, name, kind); err != nil {
 		writeErr(w, 500, "保存失败："+err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]interface{}{"id": id, "name": name})
+	writeJSON(w, 200, map[string]interface{}{"id": id, "name": name, "kind": normDeptKind(kind)})
 }
 
 func (s *Service) apiDeptDelete(w http.ResponseWriter, r *http.Request, idStr string) {
@@ -1351,8 +1367,32 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 	if len(allHosts) > 0 {
 		insRows = s.Eng.LoadInsightRowsMulti(r.Context(), allHosts, [][2]int64{{start, end}, {w0, w1}})
 	}
-	use := s.Eng.AnalyzeMany(groups, start, end, &cfg, insRows)
-	week := s.Eng.AnalyzeMany(groups, w0, w1, &cfg, insRows)
+	/* 行为标签按成员组用途区分：仅家庭场景、且用途设为「学习」的组才按独立学习时段
+	   判定 study_leisure；企业场景没有学习时段，其余成员组沿用通用时段且不判定该标签。 */
+	studyGroups, normalGroups := map[string][]string{}, map[string][]string{}
+	for pid, p := range snap.People {
+		k := strconv.FormatInt(pid, 10)
+		if sc == "home" && snap.DeptKinds[p.DeptID] == "study" {
+			studyGroups[k] = groups[k]
+		} else {
+			normalGroups[k] = groups[k]
+		}
+	}
+	studyCfg, normalCfg := studyConfig(cfg), normalConfig(cfg)
+	use, week := map[string]map[string]interface{}{}, map[string]map[string]interface{}{}
+	merge := func(dst map[string]map[string]interface{}, src map[string]map[string]interface{}) {
+		for k, v := range src {
+			dst[k] = v
+		}
+	}
+	if len(normalGroups) > 0 {
+		merge(use, s.Eng.AnalyzeMany(normalGroups, start, end, &normalCfg, insRows))
+		merge(week, s.Eng.AnalyzeMany(normalGroups, w0, w1, &normalCfg, insRows))
+	}
+	if len(studyGroups) > 0 {
+		merge(use, s.Eng.AnalyzeMany(studyGroups, start, end, &studyCfg, insRows))
+		merge(week, s.Eng.AnalyzeMany(studyGroups, w0, w1, &studyCfg, insRows))
+	}
 
 	rows := make([]map[string]interface{}, 0, len(snap.People))
 	for pid, p := range snap.People {
@@ -1437,7 +1477,7 @@ func (s *Service) apiPeopleList(w http.ResponseWriter, r *http.Request) {
 
 	depts := make([]map[string]interface{}, 0, len(snap.Depts))
 	for id, name := range snap.Depts {
-		depts = append(depts, map[string]interface{}{"id": id, "name": name})
+		depts = append(depts, map[string]interface{}{"id": id, "name": name, "kind": snap.DeptKinds[id]})
 	}
 	sort.Slice(depts, func(i, j int) bool { return depts[i]["name"].(string) < depts[j]["name"].(string) })
 

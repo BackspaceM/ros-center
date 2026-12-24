@@ -140,6 +140,10 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 			s.err(w, 503, "流量识别服务未启动")
 			return
 		}
+		if p == "/api/dpi/admin/router/cleanup" && r.Method == "POST" {
+			s.apiRouterCleanup(w, r)
+			return
+		}
 		s.cfg.DPI.ServeHTTP(w, r)
 		return
 	}

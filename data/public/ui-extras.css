@@ -116,18 +116,19 @@
 .ui-v2 .content.pg-rf .rf-expand.note .rf-expand-text { line-height: 1.45; }
 
 /* ---------- 6. 新手引导蒙层 ---------- */
-.ob-root { position: fixed; inset: 0; z-index: 9998; background: rgba(10, 14, 22, .55); }
+/* 蒙层本身不铺底色、不拦截点击：由 .ob-hole 的 9999px 外阴影做真实镂空高亮 */
+.ob-root { position: fixed; inset: 0; z-index: 9998; pointer-events: none; }
 .ob-hole {
   position: absolute;
   border: 2px solid var(--v2-accent, #2f6ae8);
   border-radius: 10px;
   box-shadow: 0 0 0 9999px rgba(10, 14, 22, .55);
   pointer-events: none;
-  transition: left .2s ease, top .2s ease, width .2s ease, height .2s ease;
 }
 .ob-card {
   position: absolute;
   z-index: 9999;
+  pointer-events: auto;
   width: 280px;
   box-sizing: border-box;
   padding: 14px 16px;

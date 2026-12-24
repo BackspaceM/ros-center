@@ -68,12 +68,12 @@
   /* 旧路由页入口的目标：仅用于一次性迁移到拓扑键，之后只读不再写 */
   const LEGACY_NH_KEY = () => 'rosCenter.routeNextHop.' + currentDeviceId();
   const QUALITY_HOST_RE = /^[a-zA-Z0-9_.:-]+$/;
-  const QUALITY_IV_OPTS = [
+  function qualityIvOpts() { return [
     { value: '10s', label: L('10 秒', '10 s') },
     { value: '30s', label: L('30 秒', '30 s') },
     { value: '1m', label: L('60 秒', '60 s') },
     { value: '5m', label: L('5 分钟', '5 min') },
-  ];
+  ]; }
   /* 一次性迁移：拓扑键还没有目标时，把旧路由页入口保存的目标迁移过来写回拓扑键。
      仪表盘探测目标保持独立（读仪表盘旧键），不并入拓扑目标；旧路由页键之后只读不再写。 */
   function legacyNhTargets() {
@@ -160,7 +160,7 @@
     const fields = [
       { key: 'warn', label: L('延迟告警（ms）', 'Latency warning (ms)'), type: 'number', value: String(qs.warn), required: true },
       { key: 'critical', label: L('严重阈值（ms）', 'Critical threshold (ms)'), type: 'number', value: String(qs.critical), required: true },
-      { key: 'interval', label: L('检测间隔', 'Probe interval'), type: 'select', value: qs.interval, options: QUALITY_IV_OPTS },
+      { key: 'interval', label: L('检测间隔', 'Probe interval'), type: 'select', value: qs.interval, options: qualityIvOpts() },
       { key: 'dash', label: L('仪表盘探测目标', 'Dashboard probe target'), type: 'text', value: qs.dash, placeholder: L('IP 地址或域名', 'IP address or hostname') },
     ];
     rows.forEach((r, i) => {

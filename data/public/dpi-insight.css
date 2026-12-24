@@ -214,12 +214,19 @@
 /* ---------- 上网行为设置卡（与通知卡片同构：panel-tabs + table.dt + toolbar + table-foot） ----------
    骨架样式（card / panel-tabs / panel-tab / tab-panel / toolbar / table-scroll / dt / table-foot / if-name）
    全部复用 design.css，这里只补设置卡特有的输入框与时段编排细节。 */
-/* 时段行：整行可点，chip 展示已设时段 */
-.ui-v2 .content.pg-dpi .dpi-win-row { cursor: pointer; }
-.ui-v2 .content.pg-dpi .dpi-win-row.is-ro { cursor: default; }
-.ui-v2 .content.pg-dpi .dpi-win-row:hover td { background: var(--v2-surface-2); }
+/* 时段行：一周对照表，工作 / 学习两个单元格分别可点，chip 展示已设时段 */
+.ui-v2 .content.pg-dpi .dpi-win-row .dpi-win-cell { cursor: pointer; }
+.ui-v2 .content.pg-dpi .dpi-win-row .dpi-win-cell.is-ro { cursor: default; }
+.ui-v2 .content.pg-dpi .dpi-win-row .dpi-win-cell:hover { background: var(--v2-surface-2); }
 .ui-v2 .content.pg-dpi .dpi-win-row .chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .ui-v2 .content.pg-dpi .dpi-win-row .chip { height: 22px; padding: 0 9px; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.ui-v2 .content.pg-dpi .dpi-set-table thead th small { font-weight: 400; font-size: 10px; margin-left: 4px; }
+/* 设置卡列宽由 colgroup 决定：覆盖通用 .dt 末列固定 34px 的规则，
+   否则「学习时段 / 每日上限 / 单位」列会被压成 34px 而截断 */
+.ui-v2 .content.dash.pg-dpi .dpi-set-table { width: 100%; min-width: 0; table-layout: fixed; }
+.ui-v2 .content.dash.pg-dpi .dpi-set-table th:last-child,
+.ui-v2 .content.dash.pg-dpi .dpi-set-table td:last-child { width: auto; padding-right: 14px; }
+.ui-v2 .content.dash.pg-dpi .dpi-set-table thead th { white-space: nowrap; }
 /* 深夜时段：作为时段表最后一行，沿用表格底纹与整行编辑 */
 .ui-v2 .content.pg-dpi .dpi-night-row { background: var(--v2-surface-2); }
 .ui-v2 .content.pg-dpi .dpi-night-row td:first-child small { display: block; margin-top: 2px; font-size: 9.5px; font-weight: 400; color: var(--v2-faint); }
