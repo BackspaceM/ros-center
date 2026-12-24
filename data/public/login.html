@@ -484,6 +484,7 @@
     licNote: '将上方机器码发送给管理员，获取许可证后粘贴到此处。',
     licGo: '激 活', licBusy: '激活中…', licCopied: '机器码已复制',
     licOK: '授权成功，正在进入登录…',
+    licHostChanged: '检测到运行环境与首次激活时不同，如非主动迁移请核对授权',
     licReasons: {missing:'尚未激活许可证',malformed:'许可证格式不正确',bad_signature:'许可证无效或已被篡改',
       machine_mismatch:'许可证与本机机器码不匹配',expired:'许可证已过期，请联系管理员续期',unsupported:'许可证套餐无法识别'}
   } : {
@@ -517,6 +518,7 @@
     licNote: 'Send the machine ID above to your administrator, then paste the license here.',
     licGo: 'Activate', licBusy: 'Activating…', licCopied: 'Machine ID copied',
     licOK: 'Activated, redirecting to sign in…',
+    licHostChanged: 'Environment differs from first activation; verify your license if this was not an intentional migration',
     licReasons: {missing:'No license activated',malformed:'License format is invalid',bad_signature:'License is invalid or tampered',
       machine_mismatch:'License does not match this machine',expired:'License expired, contact your administrator',unsupported:'Unknown license tier'}
   };
@@ -606,8 +608,9 @@
     $('licMid').textContent = (st && st.machineId) || '—';
     var reason = (st && st.reason) || 'missing';
     var msg = T.licReasons[reason] || reason;
+    if (st && st.hostChanged) msg += (msg ? ' · ' : '') + T.licHostChanged;
     $('licReason').textContent = msg;
-    $('licReason').hidden = reason === 'missing';
+    $('licReason').hidden = reason === 'missing' && !(st && st.hostChanged);
     $('footText').textContent = T.footLogin;
     focusSoon($('licInput'));
   }

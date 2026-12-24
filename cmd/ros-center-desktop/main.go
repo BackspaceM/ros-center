@@ -161,11 +161,13 @@ func startServer(onStarted func(string)) {
 	if err != nil {
 		log.Printf("[license] init failed: %v (授权门禁将不可用)", err)
 		licMgr = nil
-	} else if licSt := licMgr.Status(); licSt.Required {
+	} else {
+		licSt := licMgr.Status()
 		log.Printf("[license] machine=%s licensed=%v tier=%s reason=%s",
 			licSt.MachineID, licSt.Licensed, licSt.Tier, licSt.Reason)
-	} else {
-		log.Printf("[license] gate disabled (ROS_LICENSE_OFF=1 + secret/license-off.allow) — emergency bypass active")
+		if licSt.HostChanged {
+			log.Printf("[license] 运行环境与首次激活时不同（容器重建/迁移属正常），如非主动变更请核对授权")
+		}
 	}
 
 	srv := api.NewServer(api.Config{

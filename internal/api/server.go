@@ -219,7 +219,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "/api/license/status":
 		// 授权状态：登录门禁页轮询；门禁未启用时也返回（便于前端统一走同一入口）
+		// 先同步一次磁盘与到期状态，确保跨过到期日后状态接口立即反映 expired。
 		if s.lic != nil {
+			s.lic.CheckActive()
 			s.json(w, 200, s.lic.Status())
 		} else {
 			s.json(w, 200, license.Status{Licensed: true, Required: false, Reason: license.ReasonDisabled})
@@ -322,15 +324,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // licenseOK 判断商业授权是否放行。未接入 Manager（nil）视为不启用。
+// 除内存状态外，同步核对磁盘 license 是否仍有效，防止运行时替换/删除文件不生效。
 func (s *Server) licenseOK() bool {
 	if s.lic == nil {
 		return true
 	}
-	return s.lic.Status().Licensed
+	return s.lic.CheckActive()
 }
 
-// licenseDenied 返回统一的未授权响应。
+// licenseDenied 返回统一的未授权响应，并引入小幅延迟以降低快速枚举/试探效率。
 func (s *Server) licenseDenied(w http.ResponseWriter) {
+	jitter := time.Duration(time.Now().UnixNano() % int64(150*time.Millisecond))
+	time.Sleep(250*time.Millisecond + jitter)
 	st := license.Status{Licensed: false, Reason: license.ReasonMissing}
 	if s.lic != nil {
 		st = s.lic.Status()
@@ -502,8 +507,13 @@ func (s *Server) currentUser(r *http.Request) string {
 func (s *Server) access(r *http.Request) authdb.Access {
 	a := s.cfg.DB.EffectiveAccess(s.currentUser(r))
 	// 商业授权套餐作为能力上限（在令牌 scopes 收窄之前）。
+	// 此处是独立于 ServeHTTP 门禁的第二个能力校验点。
 	if s.lic != nil {
-		a.Caps = s.lic.FilterCaps(a.Caps)
+		if !s.lic.CheckActive() {
+			a.Caps = nil
+		} else {
+			a.Caps = s.lic.FilterCaps(a.Caps)
+		}
 	}
 	_, _, scopes := s.authIdentity(r)
 	if len(scopes) > 0 {
@@ -561,7 +571,11 @@ func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
 	if authed && user != "" {
 		a := s.cfg.DB.EffectiveAccess(user)
 		if s.lic != nil {
-			a.Caps = s.lic.FilterCaps(a.Caps)
+			if s.lic.CheckActive() {
+				a.Caps = s.lic.FilterCaps(a.Caps)
+			} else {
+				a.Caps = nil
+			}
 		}
 		role = a.Role
 		caps = a.Caps

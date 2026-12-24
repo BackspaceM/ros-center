@@ -48,7 +48,7 @@ Open `http://<host-ip>:10086`:
 1. **Activate your license**: the first visit shows the license gate. Copy the machine code displayed there, request a matching License from the administrator, paste it and click "Activate". Activation works fully offline, then continues to administrator registration.
 2. **Create the administrator**: no default account — register the first admin, then add your RouterOS under "Devices & firmware".
 
-The machine code is stored in `data/secret/machine-id` and persists with the `data` volume. Backing up/restoring the whole `data` directory or recreating the container with the same volume keeps the activation; switching to a new data volume or migrating the environment requires a re-issued License.
+The machine code persists with the `data` volume. Backing up/restoring the whole `data` directory or recreating the container with the same volume keeps the activation; switching to a new data volume or migrating the environment requires the issuer to revoke the old machine code and issue a new License (copying license files manually is not supported).
 
 Desktop builds for macOS / Windows / Linux (single binary, no terminal window) are on [Releases](https://github.com/BackspaceM/ros-center/releases). Unzip and run — it starts the service and opens `http://127.0.0.1:10086`; it listens on all interfaces by default so other LAN devices can use `http://<host-ip>:10086` (set `HOST=127.0.0.1` for localhost-only). On Windows, running `install-service.bat` as Administrator also opens inbound TCP 10086 (WebUI) and UDP 2055 / 37008 (IPFIX / TZSP collection).
 
@@ -75,8 +75,6 @@ You can also skip WinBox and fetch the files from the ROS terminal (GitHub may b
 ```
 
 **Two prerequisites**: (1) enabling container mode for the first time requires `/system/device-mode/update container=yes` and **one cold reboot of the router** (the script runs the update and tells you to reboot; it never reboots automatically); (2) RouterOS containers have no dockerd, so in-app "one-click image update" is unavailable — upgrade by re-importing the newer script and offline tar.
-
-> Licensing: a fresh container generates a new machine code. To keep your existing License, copy `data/secret/machine-id` and `data/secret/license.txt` into `ros-center/data/secret/` on the router.
 
 ## RouterOS preparation
 

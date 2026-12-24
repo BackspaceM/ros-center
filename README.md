@@ -54,7 +54,7 @@ mkdir -p data && docker compose up -d
 1. **授权激活**：首次访问显示授权页，复制页面上的机器码，向管理员获取对应机器码的 License 文本，粘贴后点击「激活」。离线环境同样可用，激活后进入管理员注册。
 2. **创建管理员**：首次注册管理员账户（无默认账号），然后在「设备与固件」添加 RouterOS。
 
-机器码保存在 `data/secret/machine-id`，随 `data` 卷持久化。整体备份/恢复 `data` 目录或重建容器（沿用同一数据卷）无需重新激活；更换数据卷或迁移环境需重新签发 License。
+机器码随 `data` 卷持久化。整体备份/恢复 `data` 目录或重建容器（沿用同一数据卷）无需重新激活；更换数据卷或迁移环境需联系签发方注销旧机器码并重新签发 License（不支持自行拷贝授权文件迁移）。
 
 桌面版（macOS / Windows / Linux 单文件，无终端黑框）见 [Releases](https://github.com/BackspaceM/ros-center/releases)。解压后直接运行，程序会启动服务并打开 `http://127.0.0.1:10086`；默认监听所有网卡，局域网其它设备可用 `http://<本机IP>:10086` 访问（设 `HOST=127.0.0.1` 可仅本机监听）。Windows 下以管理员运行 `install-service.bat` 安装为服务时，会自动放行 TCP 10086（WebUI）与 UDP 2055 / 37008（IPFIX / TZSP 采集）入站。
 
@@ -81,8 +81,6 @@ mkdir -p data && docker compose up -d
 ```
 
 **两个前提**：① 首次开启容器功能需执行 `/system/device-mode/update container=yes` 并**冷重启一次路由器**（脚本会自动执行该命令并提示重启，不会擅自重启）；② ROS 容器内没有 dockerd，应用内「一键更新镜像」不可用，升级方式是重新导入新版本脚本与离线 tar。
-
-> 授权：新容器会生成新机器码；想沿用现有 License，把原 `data/secret/machine-id` 与 `data/secret/license.txt` 复制到 ROS 的 `ros-center/data/secret/` 即可。
 
 ## RouterOS 侧准备
 

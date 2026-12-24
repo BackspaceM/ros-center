@@ -31,7 +31,9 @@ data/ros-schema/snapshots/*
 !data/ros-schema/snapshots/v7-write-latest.json
 !data/ros-schema/snapshots/v7-latest.json
 
-# 商业授权私钥与签发产物 —— 绝不进仓库（实际存放 /Volumes/个人/签发/ros-center）
+# 商业授权私钥与签发产物 —— 绝不进仓库（由签发方单独保管，运行时通过 LICENSE_KEY / ROS_LICENSE_KEY 指定）
+/deploy/license-server/license-server
+/deploy/license-server/secret/
 *.key
 *.pem
 ros-center-license*
